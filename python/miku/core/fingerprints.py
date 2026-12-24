@@ -199,8 +199,8 @@ CLIENT_FORWARD_HEADER_PROFILES: dict[str, frozenset[str]] = {
     "live_hls_playlist": frozenset(),
     "live_hls_segment": frozenset({"range", "if-range"}),
     "live_flv": frozenset({"range", "if-range"}),
-    "dash_track": frozenset({"if-modified-since", "if-none-match"}),
-    "progressive_vod": frozenset({"range", "if-range", "if-modified-since", "if-none-match"}),
+    "dash_track": frozenset(),
+    "progressive_vod": frozenset({"range", "if-range"}),
 }
 
 

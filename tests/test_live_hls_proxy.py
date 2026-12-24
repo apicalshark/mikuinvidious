@@ -62,7 +62,10 @@ class TestLiveHlsPlaylistRewrite(unittest.IsolatedAsyncioTestCase):
         self.assertIn("key.bin", lines[3])
         self.assertTrue(lines[5].startswith("/proxy/live_hls?sig="))
         self.assertTrue(lines[7].startswith("/proxy/live_hls?sig="))
-        self.assertEqual(lines[9], "http://127.0.0.1/evil.m4s")
+        # Disallowed segment and its paired #EXTINF tag must be stripped (fail-closed)
+        self.assertEqual(len(lines), 8)
+        self.assertNotIn("127.0.0.1", rewritten)
+        self.assertNotIn("evil.m4s", rewritten)
 
     async def test_rewrite_hls_playlist_preserves_content_steering_reserved_and_rewrites_real_uris(self):
         base = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/master/url?token=abc"
@@ -93,17 +96,22 @@ class TestLiveHlsPlaylistRewrite(unittest.IsolatedAsyncioTestCase):
                 "",
                 *(f"https://{h}/live-bvc/variant_{i}.m3u8" for i, h in enumerate(hosts)),
                 f"https://{hosts[0]}/live-bvc/variant_dup.m3u8",
+                "#EXT-X-STREAM-INF:BANDWIDTH=1000000",
                 "http://127.0.0.1/private.m3u8",
+                "#EXT-X-PROGRAM-DATE-TIME:2026-01-01T00:00:00Z",
+                "#EXT-X-BYTERANGE:100@0",
+                "#EXTINF:2.000,",
                 "https://evil.example.com/blocked.m3u8",
                 f"https://user:pass@{hosts[1]}/creds.m3u8",
                 f"ftp://{hosts[2]}/badscheme.m3u8",
+                "http://[::1/unparseable.m3u8",
                 '#EXT-X-MEDIA:TYPE=AUDIO,URI="https://evil.example.com/a.m3u8",URI="https://d2--ov-gotcha207.bilivideo.com/b.m3u8"',
             ]
         )
 
         # Even if is_safe_proxy_url would transiently fail, allowlisted variant hosts
         # must still be rewritten through /proxy/live_hls (which runs _resolve_safe_proxy_ips
-        # before dialing) instead of leaking raw upstream URLs to the browser.
+        # before dialing), while disallowed/unparseable entries and paired descriptors are stripped.
         with patch("miku.media.proxy.is_safe_proxy_url", new=AsyncMock(return_value=False)):
             rewritten = await _rewrite_hls_playlist(playlist, base)
 
@@ -112,14 +120,47 @@ class TestLiveHlsPlaylistRewrite(unittest.IsolatedAsyncioTestCase):
         out_lines = rewritten.splitlines()
         self.assertEqual(out_lines[0], "#EXTM3U")
         self.assertEqual(out_lines[1], "")
+        self.assertEqual(len(out_lines), 9)
         for idx in range(2, 9):
             self.assertTrue(out_lines[idx].startswith("/proxy/live_hls?sig="))
-        self.assertEqual(out_lines[9], "http://127.0.0.1/private.m3u8")
-        self.assertEqual(out_lines[10], "https://evil.example.com/blocked.m3u8")
-        self.assertEqual(out_lines[11], f"https://user:pass@{hosts[1]}/creds.m3u8")
-        self.assertEqual(out_lines[12], f"ftp://{hosts[2]}/badscheme.m3u8")
-        self.assertIn('URI="https://evil.example.com/a.m3u8"', out_lines[13])
-        self.assertIn('URI="/proxy/live_hls?sig=', out_lines[13])
+        for leaked in (
+            "127.0.0.1",
+            "evil.example.com",
+            "user:pass",
+            "ftp://",
+            "unparseable",
+            "#EXT-X-STREAM-INF:",
+            "#EXT-X-PROGRAM-DATE-TIME:",
+            "#EXT-X-BYTERANGE:",
+            "#EXTINF:",
+            "#EXT-X-MEDIA:",
+        ):
+            self.assertNotIn(leaked, rewritten)
+
+    async def test_build_hls_playlist_response_returns_502_on_dropped_critical_tag_or_zero_entries(self):
+        from miku.media.proxy import _build_hls_playlist_response
+
+        base = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/525756/index.m3u8"
+        cases = (
+            (
+                "disallowed_ext_x_map",
+                b'#EXTM3U\n#EXT-X-MAP:URI="https://evil.example.com/init.m4s"\n#EXTINF:2.0,\nseg001.m4s\n',
+            ),
+            (
+                "disallowed_ext_x_key",
+                b'#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="https://evil.example.com/key.bin"\n#EXTINF:2.0,\nseg001.m4s\n',
+            ),
+            (
+                "zero_playable_entries",
+                b"#EXTM3U\n#EXTINF:2.0,\nhttps://evil.example.com/seg001.m4s\n",
+            ),
+        )
+        for label, body in cases:
+            with self.subTest(case=label):
+                conn = FakeCdnConnection(chunks=[body])
+                resp = await _build_hls_playlist_response(conn, base)
+                self.assertEqual(resp.status_code, 502)
+                self.assertTrue(conn.closed)
 
 
 class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):

@@ -9,6 +9,7 @@ from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
 _B23_NEG_CACHE_TTL_SECONDS = 300.0
 _B23_NEG_CACHE_MAX_ENTRIES = 1024
 _B23_CACHEABLE_ERROR_CODES = frozenset({"not_found", "invalid_redirect"})
+B23_SHORT_ID_RE = re.compile(r"^[A-Za-z0-9]{6,12}$")
 _b23_sf: SingleflightGroup[dict] = SingleflightGroup()
 _b23_neg_cache: BoundedNegativeCache[dict] = BoundedNegativeCache(
     max_entries=_B23_NEG_CACHE_MAX_ENTRIES,

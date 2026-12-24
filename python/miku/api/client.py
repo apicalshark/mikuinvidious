@@ -175,15 +175,18 @@ _proxy = ""
 
 
 def normalize_proxy_url(proxy_url: str | None) -> str | None:
-    """Upgrade plain socks5:// proxy URLs to remote-DNS socks5h:// by default."""
+    """Upgrade plain socks5:// and socks4:// proxy URLs to remote-DNS schemes by default."""
     if not proxy_url:
         return None
     raw = proxy_url.strip()
     if not raw:
         return None
     parsed = urlsplit(raw)
-    if parsed.scheme.lower() == "socks5":
+    scheme = parsed.scheme.lower()
+    if scheme == "socks5":
         return urlunsplit(("socks5h", parsed.netloc, parsed.path, parsed.query, parsed.fragment))
+    if scheme == "socks4":
+        return urlunsplit(("socks4a", parsed.netloc, parsed.path, parsed.query, parsed.fragment))
     return raw
 
 

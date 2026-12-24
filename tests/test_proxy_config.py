@@ -545,6 +545,9 @@ class TestNetworkMediaProxy(unittest.IsolatedAsyncioTestCase):
                 Network.set_proxy("socks5h://runtime:1080")
                 self.assertEqual(request_settings.get_proxy(), "socks5h://runtime:1080")
 
+                Network.set_proxy("socks4://runtime:1080")
+                self.assertEqual(request_settings.get_proxy(), "socks4a://runtime:1080")
+
                 Network.set_proxy("")
                 self.assertEqual(request_settings.get_proxy(), "")
 

@@ -79,6 +79,66 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(ok1 and ok2)
             self.assertEqual(mock_gai.call_count, 3)
 
+    async def test_proxy_video_strips_etag_last_modified_and_conditional_request_headers(self):
+        host = "upos-sz-mirrorcos.bilivideo.com"
+        video_url = f"https://{host}/upgcxcode/80.mp4?e=1"
+        public_info = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+        seen_headers: list[dict[str, str]] = []
+
+        async def fake_establish(url, headers, proxy_url):
+            seen_headers.append(dict(headers))
+            return (
+                FakeCdnConnection(url=url, connected=True, chunks=[b"chunk"]),
+                make_cdn_response(
+                    206,
+                    {
+                        "content-type": "video/mp4",
+                        "content-length": "5",
+                        "content-range": "bytes 0-4/100",
+                        "etag": '"track-me-123"',
+                        "last-modified": "Wed, 21 Oct 2015 07:28:00 GMT",
+                        "connection": "close",
+                    },
+                ),
+            )
+
+        redis_map = {"mikuinv_BV1xx411c7xx_0_80": video_url.encode()}
+
+        async def fake_redis_get(cache_key):
+            return redis_map.get(cache_key)
+
+        with (
+            patch.object(dns_cache.socket, "getaddrinfo", return_value=public_info),
+            patch.object(proxy.Network, "get_media_proxy", return_value=None),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(proxy.appredis, "get", side_effect=fake_redis_get),
+            patch.object(proxy, "_establish_cdn_connection", side_effect=fake_establish),
+        ):
+            async with app.test_request_context(
+                "/proxy/video/BV1xx411c7xx_0_80.mp4",
+                headers={
+                    "X-Real-IP": "10.2.0.9",
+                    "Range": "bytes=0-4",
+                    "If-Range": '"range-token"',
+                    "If-None-Match": '"track-me-123"',
+                    "If-Modified-Since": "Wed, 21 Oct 2015 07:28:00 GMT",
+                },
+            ):
+                resp = await proxy.proxy_main("video/BV1xx411c7xx_0_80.mp4")
+                self.assertEqual(resp.status_code, 206)
+                async with resp.response as body:
+                    data = b"".join([c async for c in aiter(body)])
+                self.assertEqual(data, b"chunk")
+
+        self.assertEqual(len(seen_headers), 1)
+        lowered = {k.lower(): v for k, v in seen_headers[0].items()}
+        self.assertEqual(lowered.get("range"), "bytes=0-4")
+        self.assertEqual(lowered.get("if-range"), '"range-token"')
+        self.assertNotIn("if-none-match", lowered)
+        self.assertNotIn("if-modified-since", lowered)
+        self.assertNotIn("ETag", resp.headers)
+        self.assertNotIn("Last-Modified", resp.headers)
+
     async def test_sequential_range_requests_reuse_one_connection_via_next_request(self):
         host = "upos-sz-mirrorcos.bilivideo.com"
         video_url = f"https://{host}/upgcxcode/80.mp4?e=1"

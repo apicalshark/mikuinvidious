@@ -380,6 +380,8 @@ class TestLiveDanmakuHardening(unittest.IsolatedAsyncioTestCase):
                 "socks5://microwarp:9050",
                 "socks5h://user:pass@microwarp",
                 "socks5://[::1]",
+                "socks4://microwarp",
+                "socks4a://uid@microwarp:9050",
             ):
                 live.request_settings.set_proxy(raw_proxy)
                 dm_case = live.LiveDanmaku(123)
@@ -402,8 +404,12 @@ class TestLiveDanmakuHardening(unittest.IsolatedAsyncioTestCase):
                 ("socks5://microwarp:9050", {"rdns": True, "limit": 10}),
                 ("socks5://user:pass@microwarp:1080", {"rdns": True, "limit": 10}),
                 ("socks5://[::1]:1080", {"rdns": True, "limit": 10}),
+                ("socks4://microwarp:1080", {"rdns": True, "limit": 10}),
+                ("socks4://uid@microwarp:9050", {"rdns": True, "limit": 10}),
             ],
         )
+        self.assertEqual(live._normalize_live_proxy_url("socks4://microwarp"), ("socks4://microwarp:1080", True))
+        self.assertEqual(live._normalize_live_proxy_url("socks4a://microwarp:9050"), ("socks4://microwarp:9050", True))
 
 
 class TestVideoInfoCoalescing(unittest.IsolatedAsyncioTestCase):

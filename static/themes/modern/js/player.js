@@ -2932,7 +2932,7 @@ function setupWatchHistoryAndResume(video) {
 
   H.purgeExpired().catch(() => {});
 
-  if (!H.isAutoResumeEnabled() || H.hasExplicitTimestamp()) return;
+  if (!H.isEnabled() || !H.isAutoResumeEnabled() || H.hasExplicitTimestamp()) return;
 
   const vid = String(window.current_vid);
   const idx = Number.isFinite(Number(window.idx)) ? Math.max(0, Math.floor(Number(window.idx))) : 0;

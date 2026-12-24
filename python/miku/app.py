@@ -4,7 +4,6 @@
 import asyncio
 import inspect
 import os
-import re
 import secrets
 from http import HTTPStatus
 from typing import Any
@@ -30,7 +29,7 @@ from miku.core.csrf import csrf_protect
 from miku.core.rate_limit import RATE_LIMITS, add_rate_limit_headers, get_client_ip, rate_limit
 from miku.core.url_signing import sign_download_ticket
 from miku.dash.common import _is_valid_vid, dash_proxy_bp
-from miku.media.b23_resolver import resolve_b23_target
+from miku.media.b23_resolver import B23_SHORT_ID_RE, resolve_b23_target
 from miku.media.proxy import proxy_bp
 from miku.state import (
     app,
@@ -145,6 +144,50 @@ def inject_csp_nonce():
     }
 
 
+def _merge_vary_headers(response, tokens: tuple[str, ...]) -> None:
+    """Case-insensitively merge Vary header tokens without duplicating existing ones."""
+    existing: list[str] = []
+    seen: set[str] = set()
+    for header_val in response.headers.getlist("Vary"):
+        for part in header_val.split(","):
+            token = part.strip()
+            if not token:
+                continue
+            low = token.lower()
+            if low not in seen:
+                seen.add(low)
+                existing.append(token)
+    for token in tokens:
+        low = token.lower()
+        if low not in seen:
+            seen.add(low)
+            existing.append(token)
+    if existing:
+        response.headers["Vary"] = ", ".join(existing)
+
+
+# Quart executes @app.after_request hooks in reverse registration order (LIFO),
+# so registering this hook before set_lang_cookie ensures it runs after
+# set_lang_cookie and add_security_headers.
+@app.after_request
+async def apply_cache_isolation_headers(response):
+    has_set_cookie = bool(response.headers.getlist("Set-Cookie"))
+    has_csp_nonce = bool(getattr(g, "csp_nonce", ""))
+    content_type = (
+        (response.content_type or response.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+    )
+    is_html = content_type == "text/html"
+    has_explicit_cache_control = "Cache-Control" in response.headers
+
+    if has_set_cookie or has_csp_nonce or (is_html and not has_explicit_cache_control):
+        response.headers["Cache-Control"] = "private, no-store"
+
+    if has_set_cookie or (is_html and (not has_explicit_cache_control or has_csp_nonce)):
+        _merge_vary_headers(response, ("Cookie", "Accept-Language"))
+
+    return response
+
+
 @app.after_request
 async def set_lang_cookie(response):
     lang = getattr(g, "set_lang_cookie", None)
@@ -251,7 +294,7 @@ async def set_lang_api():
 @app.route("/b23/<b32tvid>")
 @rate_limit(**RATE_LIMITS["normal"])
 async def b32tv_redirect(b32tvid):
-    if not re.match(r"^[A-Za-z0-9]{6,12}$", b32tvid):
+    if not B23_SHORT_ID_RE.match(b32tvid):
         abort(404)
 
     try:

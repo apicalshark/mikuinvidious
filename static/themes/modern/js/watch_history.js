@@ -303,6 +303,7 @@
   }
 
   async function getEntry(vid, idx) {
+    if (!isEnabled()) return null;
     const key = makeKey(vid, idx);
     const entry = await runTx("readonly", (store) => store.get(key));
     return entry ? normalizeRecord(entry) : null;
@@ -310,6 +311,7 @@
 
   async function getEntriesByVids(vids) {
     const result = new Map();
+    if (!isEnabled()) return result;
     if (!Array.isArray(vids) || vids.length === 0) return result;
     const uniqueVids = [];
     const seen = new Set();

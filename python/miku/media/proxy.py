@@ -78,8 +78,6 @@ _PROXY_MAIN_ALLOWED_HEADERS = frozenset(
         "content-length",
         "content-range",
         "accept-ranges",
-        "etag",
-        "last-modified",
         "cache-control",
     }
 )
@@ -343,9 +341,9 @@ async def _build_hls_playlist_response(
     try:
         playlist_text = await _read_hls_playlist(conn)
         completed = True
-        rewritten = await _rewrite_hls_playlist(playlist_text, target_url)
-    except ValueError:
-        return Response("Upstream playlist too large", status=502)
+        rewritten = await _rewrite_hls_playlist(playlist_text, target_url, strict=True)
+    except ValueError as exc:
+        return Response(str(exc) or "Invalid upstream HLS playlist", status=502)
     finally:
         if completed and reuse_pool is not None and _hls_conn_reusable(conn, resp_headers):
             await reuse_pool.give(target_url, proxy_url, conn)
@@ -1569,8 +1567,22 @@ async def _read_hls_playlist(conn) -> str:
     return buf.decode("utf-8", errors="replace")
 
 
-async def _rewrite_hls_playlist(playlist_text: str, base_url: str) -> str:
+_HLS_ENTRY_DESCRIPTOR_PREFIXES = (
+    "#EXTINF:",
+    "#EXT-X-STREAM-INF:",
+    "#EXT-X-BYTERANGE:",
+    "#EXT-X-PROGRAM-DATE-TIME:",
+)
+_HLS_CRITICAL_URI_TAG_PREFIXES = (
+    "#EXT-X-MAP:",
+    "#EXT-X-KEY:",
+)
+
+
+def _rewrite_hls_playlist_checked(playlist_text: str, base_url: str) -> tuple[str, bool, int]:
     rewritten: list[str] = []
+    dropped_critical = False
+    playable_count = 0
 
     for raw_line in playlist_text.splitlines():
         line = raw_line.rstrip("\r")
@@ -1583,6 +1595,7 @@ async def _rewrite_hls_playlist(playlist_text: str, base_url: str) -> str:
                 is_content_steering = stripped.startswith("#EXT-X-CONTENT-STEERING:")
                 parts: list[str] = []
                 last_end = 0
+                line_invalid = False
                 for match in _HLS_URI_ATTR_RE.finditer(line):
                     parts.append(line[last_end : match.start(1)])
                     raw_uri = match.group(1)
@@ -1592,11 +1605,18 @@ async def _rewrite_hls_playlist(playlist_text: str, base_url: str) -> str:
                         try:
                             abs_uri = urljoin(base_url, raw_uri)
                         except ValueError:
-                            parts.append(raw_uri)
-                        else:
-                            host = is_allowed_url_host(abs_uri, ALLOWED_PROXY_DOMAINS)
-                            parts.append(sign_live_hls_url(abs_uri) if host is not None else raw_uri)
+                            line_invalid = True
+                            break
+                        host = is_allowed_url_host(abs_uri, ALLOWED_PROXY_DOMAINS)
+                        if host is None:
+                            line_invalid = True
+                            break
+                        parts.append(sign_live_hls_url(abs_uri))
                     last_end = match.end(1)
+                if line_invalid:
+                    if stripped.startswith(_HLS_CRITICAL_URI_TAG_PREFIXES):
+                        dropped_critical = True
+                    continue
                 parts.append(line[last_end:])
                 rewritten.append("".join(parts))
             else:
@@ -1606,12 +1626,25 @@ async def _rewrite_hls_playlist(playlist_text: str, base_url: str) -> str:
         try:
             abs_uri = urljoin(base_url, stripped)
         except ValueError:
-            rewritten.append(line)
+            while rewritten and rewritten[-1].strip().startswith(_HLS_ENTRY_DESCRIPTOR_PREFIXES):
+                rewritten.pop()
             continue
         host = is_allowed_url_host(abs_uri, ALLOWED_PROXY_DOMAINS)
-        rewritten.append(sign_live_hls_url(abs_uri) if host is not None else line)
+        if host is None:
+            while rewritten and rewritten[-1].strip().startswith(_HLS_ENTRY_DESCRIPTOR_PREFIXES):
+                rewritten.pop()
+            continue
+        rewritten.append(sign_live_hls_url(abs_uri))
+        playable_count += 1
 
-    return "\n".join(rewritten) + "\n"
+    return "\n".join(rewritten) + "\n", dropped_critical, playable_count
+
+
+async def _rewrite_hls_playlist(playlist_text: str, base_url: str, *, strict: bool = False) -> str:
+    rewritten, dropped_critical, playable_count = _rewrite_hls_playlist_checked(playlist_text, base_url)
+    if strict and (dropped_critical or playable_count == 0):
+        raise ValueError("Upstream playlist contains no valid playable entries")
+    return rewritten
 
 
 async def _live_hls_ip_key(req) -> str:

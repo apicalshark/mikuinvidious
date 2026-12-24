@@ -223,7 +223,9 @@ class TestSocks5RemoteDnsDefault(unittest.TestCase):
             ("socks5h://127.0.0.1:1080", "socks5h://127.0.0.1:1080"),
             ("http://127.0.0.1:8080", "http://127.0.0.1:8080"),
             ("https://proxy.example:8443", "https://proxy.example:8443"),
-            ("socks4://127.0.0.1:1080", "socks4://127.0.0.1:1080"),
+            ("socks4://127.0.0.1:1080", "socks4a://127.0.0.1:1080"),
+            ("SOCKS4://uid@proxy.internal:1080", "socks4a://uid@proxy.internal:1080"),
+            ("socks4a://127.0.0.1:1080", "socks4a://127.0.0.1:1080"),
             ("", None),
             ("   ", None),
             (None, None),
@@ -234,16 +236,23 @@ class TestSocks5RemoteDnsDefault(unittest.TestCase):
 
     def test_request_settings_and_refresher_normalize_socks5(self):
         rs = RequestSettings()
-        rs.set_proxy("socks5://user:pass@127.0.0.1:1080")
-        self.assertEqual(rs.get_proxy(), "socks5h://user:pass@127.0.0.1:1080")
+        prev_proxy = rs.get_proxy()
+        try:
+            rs.set_proxy("socks5://user:pass@127.0.0.1:1080")
+            self.assertEqual(rs.get_proxy(), "socks5h://user:pass@127.0.0.1:1080")
 
-        with tempfile.TemporaryDirectory() as tmpdir:
-            cfg = Path(tmpdir) / "config.toml"
-            cfg.write_text('[proxy]\nproxy_url = "socks5://127.0.0.1:1080"\n', encoding="utf-8")
-            with patch("miku.services.network.configure_bilibili_api_proxy") as mock_cfg:
-                resolved = configure_proxy_from_config(cfg)
-                self.assertEqual(resolved, "socks5h://127.0.0.1:1080")
-                mock_cfg.assert_called_once_with("socks5h://127.0.0.1:1080")
+            rs.set_proxy("socks4://uid@127.0.0.1:1080")
+            self.assertEqual(rs.get_proxy(), "socks4a://uid@127.0.0.1:1080")
+
+            with tempfile.TemporaryDirectory() as tmpdir:
+                cfg = Path(tmpdir) / "config.toml"
+                cfg.write_text('[proxy]\nproxy_url = "socks5://127.0.0.1:1080"\n', encoding="utf-8")
+                with patch("miku.services.network.configure_bilibili_api_proxy") as mock_cfg:
+                    resolved = configure_proxy_from_config(cfg)
+                    self.assertEqual(resolved, "socks5h://127.0.0.1:1080")
+                    mock_cfg.assert_called_once_with("socks5h://127.0.0.1:1080")
+        finally:
+            rs.set_proxy(prev_proxy)
 
 
 class TestSharedBilibiliUrlCleaning(unittest.IsolatedAsyncioTestCase):
@@ -291,6 +300,10 @@ class TestSharedBilibiliUrlCleaning(unittest.IsolatedAsyncioTestCase):
             '<p><a href="https://www.bilibili.com/video/BV1xx411c7mD?p=2&amp;spm_id_from=333.1&amp;vd_source=xyz#reply">vid</a>'
             '<a href="https://www.bilibili.com/blackboard/topic.html?spm_id_from=333.1&amp;vd_source=xyz#top">topic</a>'
             '<a href="https://b23.tv/abc123?foo=bar">short</a>'
+            '<a href="https://sub.b23.tv/AbC12345/?spm_id_from=1#frag">subshort</a>'
+            '<a href="https://b23.tv/ab">too-short</a>'
+            '<a href="https://b23.tv/abc123/extra">multi-seg</a>'
+            '<a href="https://evilb23.tv/abc123">lookalike</a>'
             '<a href="https://example.org/page?utm_source=keep">ext</a></p>'
             "</div>"
         )
@@ -299,7 +312,12 @@ class TestSharedBilibiliUrlCleaning(unittest.IsolatedAsyncioTestCase):
         self.assertIn('href="/blackboard/topic.html#top"', cleaned_article)
         self.assertNotIn("spm_id_from", cleaned_article)
         self.assertNotIn("vd_source", cleaned_article)
-        self.assertIn("https://b23.tv/abc123?foo=bar", cleaned_article)
+        self.assertIn('href="/b23/abc123"', cleaned_article)
+        self.assertIn('href="/b23/AbC12345#frag"', cleaned_article)
+        self.assertNotIn("https://b23.tv/abc123?foo=bar", cleaned_article)
+        self.assertIn('href="https://b23.tv/ab"', cleaned_article)
+        self.assertIn('href="https://b23.tv/abc123/extra"', cleaned_article)
+        self.assertIn('href="https://evilb23.tv/abc123"', cleaned_article)
         self.assertIn("https://example.org/page?utm_source=keep", cleaned_article)
 
         modules = [
@@ -318,7 +336,15 @@ class TestSharedBilibiliUrlCleaning(unittest.IsolatedAsyncioTestCase):
                                             "text": "Watch",
                                             "jump_url": "https://www.bilibili.com/video/BV1xx411c7mD?t=12&spm_id_from=333.9#sec",
                                         },
-                                    }
+                                    },
+                                    {
+                                        "type": "TEXT_NODE_TYPE_RICH",
+                                        "rich": {
+                                            "type": "RICH_TEXT_NODE_TYPE_WEB",
+                                            "text": "Short",
+                                            "jump_url": "https://b23.tv/XyZ987654?share_source=copy_web#part2",
+                                        },
+                                    },
                                 ]
                             },
                         }
@@ -328,7 +354,90 @@ class TestSharedBilibiliUrlCleaning(unittest.IsolatedAsyncioTestCase):
         ]
         cleaned_opus = opus_modules_to_html(modules)
         self.assertIn('href="/video/BV1xx411c7mD?t=12#sec"', cleaned_opus)
+        self.assertIn('href="/b23/XyZ987654#part2"', cleaned_opus)
         self.assertNotIn("spm_id_from", cleaned_opus)
+        self.assertNotIn("share_source", cleaned_opus)
+
+    def test_media_proxy_header_profiles_strip_conditional_headers(self):
+        from miku.core.fingerprints import CLIENT_FORWARD_HEADER_PROFILES, apply_forwarded_client_headers
+
+        self.assertEqual(CLIENT_FORWARD_HEADER_PROFILES["dash_track"], frozenset())
+        self.assertEqual(CLIENT_FORWARD_HEADER_PROFILES["progressive_vod"], frozenset({"range", "if-range"}))
+
+        incoming = {
+            "Range": "bytes=0-10",
+            "If-Range": '"tag"',
+            "If-None-Match": '"etag-1"',
+            "If-Modified-Since": "Wed, 21 Oct 2015 07:28:00 GMT",
+        }
+        dash_out = apply_forwarded_client_headers({}, incoming, "dash_track")
+        self.assertEqual(dash_out, {})
+        vod_out = apply_forwarded_client_headers({}, incoming, "progressive_vod")
+        self.assertEqual(vod_out, {"range": "bytes=0-10", "if-range": '"tag"'})
+
+    async def test_centralized_cache_isolation_and_vary_policy(self):
+        client = app.test_client()
+
+        # 1. HTML pages receive private, no-store and Vary: Cookie, Accept-Language
+        for path in ("/licenses", "/preferences", "/history"):
+            with self.subTest(html_path=path):
+                resp = await client.get(path)
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.headers.get("Cache-Control"), "private, no-store")
+                vary_tokens = [
+                    t.strip().lower() for h in resp.headers.getlist("Vary") for t in h.split(",") if t.strip()
+                ]
+                self.assertIn("cookie", vary_tokens)
+                self.assertIn("accept-language", vary_tokens)
+                self.assertEqual(len(vary_tokens), len(set(vary_tokens)))
+
+        # 2. Set-Cookie responses (via ?lang= or POST /set_lang) enforce private, no-store + Vary
+        resp_lang_query = await client.get("/licenses?lang=ja")
+        self.assertEqual(resp_lang_query.status_code, 200)
+        self.assertTrue(any("lang=ja" in c for c in resp_lang_query.headers.getlist("Set-Cookie")))
+        self.assertEqual(resp_lang_query.headers.get("Cache-Control"), "private, no-store")
+        vary_q = [t.strip().lower() for h in resp_lang_query.headers.getlist("Vary") for t in h.split(",") if t.strip()]
+        self.assertIn("cookie", vary_q)
+        self.assertIn("accept-language", vary_q)
+
+        resp_set_lang = await client.post("/set_lang", headers={"Sec-Fetch-Site": "same-origin"}, form={"lang": "en"})
+        self.assertEqual(resp_set_lang.status_code, 302)
+        self.assertEqual(resp_set_lang.headers.get("Cache-Control"), "private, no-store")
+        vary_post = [
+            t.strip().lower() for h in resp_set_lang.headers.getlist("Vary") for t in h.split(",") if t.strip()
+        ]
+        self.assertIn("cookie", vary_post)
+        self.assertIn("accept-language", vary_post)
+
+        # 3. Static routes preserve explicit Cache-Control without adding Vary: Cookie
+        for static_path in ("/static/favicon.svg", "/site.webmanifest", "/favicon.ico"):
+            with self.subTest(static_path=static_path):
+                resp = await client.get(static_path)
+                self.assertEqual(resp.status_code, 200)
+                self.assertNotEqual(resp.headers.get("Cache-Control"), "private, no-store")
+                vary_tokens = [
+                    t.strip().lower() for h in resp.headers.getlist("Vary") for t in h.split(",") if t.strip()
+                ]
+                self.assertNotIn("cookie", vary_tokens)
+
+        # 4. Vary token merging is case-insensitive and avoids duplicates
+        from miku.app import apply_cache_isolation_headers
+        from quart import Response as QuartResponse
+
+        async with app.test_request_context("/licenses"):
+            r = QuartResponse("<html>ok</html>", content_type="text/html; charset=utf-8")
+            r.headers["Vary"] = "accept-language, Accept-Encoding"
+            r = await apply_cache_isolation_headers(r)
+            self.assertEqual(r.headers.get("Cache-Control"), "private, no-store")
+            self.assertEqual(r.headers.get("Vary"), "accept-language, Accept-Encoding, Cookie")
+
+        # 5. Media proxy responses with explicit Cache-Control are preserved without Vary: Cookie
+        async with app.test_request_context("/dash/test/0/video/80/7/sig"):
+            r_media = QuartResponse(b"chunk", status=206, content_type="video/mp4")
+            r_media.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            r_media = await apply_cache_isolation_headers(r_media)
+            self.assertEqual(r_media.headers.get("Cache-Control"), "public, max-age=31536000, immutable")
+            self.assertNotIn("Vary", r_media.headers)
 
 
 class TestWatchHistoryOptInPage(unittest.TestCase):

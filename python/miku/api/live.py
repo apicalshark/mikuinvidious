@@ -239,7 +239,7 @@ def _normalize_live_proxy_url(proxy_url: str) -> tuple[str, bool]:
     if scheme in ("socks5", "socks5h"):
         scheme = "socks5"
         rdns = True
-    elif scheme == "socks4a":
+    elif scheme in ("socks4", "socks4a"):
         scheme = "socks4"
         rdns = True
 

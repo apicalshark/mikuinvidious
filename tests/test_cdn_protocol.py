@@ -176,9 +176,9 @@ class TestCdnProtocolValidation(unittest.IsolatedAsyncioTestCase):
         fake_writer.start_tls.assert_awaited_once_with(_TLS_CONTEXT, server_hostname="upos-sz-mirrorali.bilivideo.com")
 
     async def test_socks4_and_socks4a_handshakes(self):
-        import ipaddress
-        import socket
         from unittest.mock import patch
+
+        from miku.media.stream import _socks4_handshake
 
         writes_4a = []
         writer_4a = MagicMock()
@@ -221,15 +221,37 @@ class TestCdnProtocolValidation(unittest.IsolatedAsyncioTestCase):
             "https://upos-sz-mirrorali.bilivideo.com/seg.m4s",
             proxy_url="socks4://127.0.0.1:1080",
         )
-        public_v4 = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
         with (
-            patch("miku.media.stream.socket.getaddrinfo", return_value=public_v4),
+            patch(
+                "miku.media.stream.socket.getaddrinfo",
+                side_effect=AssertionError("socks4 must default to remote DNS resolution"),
+            ),
             patch("miku.media.stream.asyncio.open_connection", AsyncMock(return_value=(reader_4, writer_4))),
         ):
             await conn_4.connect()
 
-        expected_4 = b"\x04\x01" + (443).to_bytes(2, "big") + ipaddress.IPv4Address("93.184.216.34").packed + b"\x00"
+        expected_4 = (
+            b"\x04\x01"
+            + (443).to_bytes(2, "big")
+            + b"\x00\x00\x00\x01"
+            + b"\x00"
+            + b"upos-sz-mirrorali.bilivideo.com\x00"
+        )
         self.assertEqual(writes_4[0], expected_4)
+
+        # Direct _socks4_handshake default must also resolve remotely
+        writes_default = []
+        writer_default = MagicMock()
+        writer_default.write = MagicMock(side_effect=writes_default.append)
+        writer_default.drain = AsyncMock()
+        reader_default = MagicMock()
+        reader_default.readexactly = AsyncMock(return_value=b"\x00\x5a\x00\x00\x00\x00\x00\x00")
+        with patch(
+            "miku.media.stream.socket.getaddrinfo",
+            side_effect=AssertionError("_socks4_handshake default must not resolve locally"),
+        ):
+            await _socks4_handshake(writer_default, reader_default, "upos-sz-mirrorali.bilivideo.com", 443, 5.0)
+        self.assertEqual(writes_default[0], expected_4)
 
     async def test_read_response_headers_rejects_non_ascii_http_version_and_is_retryable_in_dash(self):
         from unittest.mock import patch

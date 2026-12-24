@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import os
 import re
-import urllib.parse
 from pathlib import Path
 from typing import Any
 
@@ -18,16 +17,6 @@ _THEME_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
 _HEX_ACCENT_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
 _DEFAULT_THEMES_DIR = str(Path(__file__).resolve().parent.parent.parent.parent / "templates" / "themes")
 _INSTALLED_THEMES_CACHE: dict[str, frozenset[str]] = {}
-
-PRESET_ACCENT_MAP = {
-    "sakura": "#a85383",
-    "bili_pink": "#fb7299",
-    "bili_blue": "#00aeec",
-    "miku": "#39c5bb",
-    "orange": "#ff7a00",
-    "lavender": "#795290",
-    "ocean": "#2563eb",
-}
 
 
 def clear_theme_cache() -> None:
@@ -134,18 +123,6 @@ async def render_template_with_theme(fp: str, **kwargs: Any) -> str:
     )
     commit_url = compute_commit_url(repo_url, shared.GIT_COMMIT)
 
-    cookie_accent = None
-    try:
-        raw_cookie = request.cookies.get("m3_seed")
-        if raw_cookie:
-            unquoted = urllib.parse.unquote(raw_cookie).strip()
-            if unquoted in PRESET_ACCENT_MAP:
-                cookie_accent = PRESET_ACCENT_MAP[unquoted]
-            elif _HEX_ACCENT_RE.match(unquoted):
-                cookie_accent = unquoted.lower()
-    except Exception:
-        pass
-
     raw_default_accent = shared.appconf.get("display", {}).get("default_accent", "#a85383")
     if isinstance(raw_default_accent, str) and _HEX_ACCENT_RE.match(raw_default_accent.strip()):
         site_default_accent = raw_default_accent.strip().lower()
@@ -175,7 +152,6 @@ async def render_template_with_theme(fp: str, **kwargs: Any) -> str:
         git_commit=shared.GIT_COMMIT,
         commit_url=commit_url,
         default_accent=site_default_accent,
-        user_accent=cookie_accent,
         _=gettext,
         gettext=gettext,
         ngettext=ngettext,

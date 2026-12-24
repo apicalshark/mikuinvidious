@@ -1395,7 +1395,7 @@ class TestDashWarmup(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(cache.is_cached_or_pending(tk, 0, 9))
         await cache.close()
 
-    async def test_proxy_dash_bypasses_warmup_on_conditional_request(self):
+    async def test_proxy_dash_serves_warmup_hit_even_with_conditional_request(self):
         vid = "BV1xx411c7mD"
         track = {
             "id": 80,
@@ -1418,11 +1418,20 @@ class TestDashWarmup(unittest.IsolatedAsyncioTestCase):
                 patch.object(dash_stream, "_fetch_dash_track", fetch_mock),
                 patch.object(dash_stream, "_get_dash_warmup_enabled", return_value=True),
             ):
-                async with app.test_request_context(signed, headers={"Range": "bytes=10-19", "If-None-Match": '"v1"'}):
+                async with app.test_request_context(
+                    signed,
+                    headers={
+                        "Range": "bytes=10-19",
+                        "If-None-Match": '"v1"',
+                        "If-Modified-Since": "Wed, 21 Oct 2015 07:28:00 GMT",
+                    },
+                ):
                     resp = await dash_stream.proxy_dash(vid, 0, "video", 80, 7, sig=sig)
-                    self.assertEqual(resp.status_code, 304)
-                    self.assertIsNone(resp.headers.get("X-Dash-Warmup"))
-                    fetch_mock.assert_awaited_once()
+                    self.assertEqual(resp.status_code, 206)
+                    self.assertEqual(resp.headers.get("X-Dash-Warmup"), "HIT")
+                    self.assertNotIn("ETag", resp.headers)
+                    self.assertNotIn("Last-Modified", resp.headers)
+                    fetch_mock.assert_not_awaited()
         finally:
             dash_warmup.dash_warmup_cache.invalidate_video(vid, 0)
 

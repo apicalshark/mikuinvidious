@@ -135,7 +135,7 @@ async def _socks4_handshake(
     target_port,
     timeout,
     *,
-    resolve_remotely: bool = False,
+    resolve_remotely: bool = True,
     userid: str | None = None,
 ):
     uid_bytes = (userid or "").encode("utf-8")
@@ -321,17 +321,7 @@ class CdnConnection:
                                 username=proxy_user,
                                 password=proxy_pass,
                             )
-                        elif proxy_scheme == "socks4":
-                            await _socks4_handshake(
-                                self._writer,
-                                self._reader,
-                                target,
-                                self._port,
-                                self._connect_timeout,
-                                resolve_remotely=False,
-                                userid=proxy_user,
-                            )
-                        elif proxy_scheme == "socks4a":
+                        elif proxy_scheme in ("socks4", "socks4a"):
                             await _socks4_handshake(
                                 self._writer,
                                 self._reader,

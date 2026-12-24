@@ -979,7 +979,8 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
 
         rh_302 = make_cdn_response(302, {"location": "https://third-party.example.com/primary.mp4"})
 
-        # Conditional request (If-None-Match): failover accepts 304 from backup
+        # Client If-None-Match is stripped before upstream forwarding, so unexpected 304
+        # from backup is rejected on failover and playback continues to the 200 mirror.
         primary_conn = conditional_cls(primary_80)
         tried_urls.clear()
         with (
@@ -998,9 +999,11 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
                 async with resp.response as body:
                     data = b"".join([c async for c in aiter(body)])
 
-        self.assertEqual(resp.status_code, 304)
-        self.assertEqual(data, b"")
-        self.assertEqual(tried_urls, [bak_80])
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(data, b"OK")
+        self.assertNotIn("ETag", resp.headers)
+        self.assertNotIn("Last-Modified", resp.headers)
+        self.assertEqual(tried_urls, [bak_80, good_mirror_80])
 
         # Unconditional request: failover rejects unexpected 304 from backup and continues to 200 mirror
         await proxy.progressive_keepalive_pool.close_all()

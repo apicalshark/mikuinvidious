@@ -339,7 +339,7 @@ console.log(JSON.stringify(out));
         self.assertIn('setProperty("--theme-primary"', html)
         self.assertIn('setProperty("--md-sys-color-primary"', html)
 
-    async def test_cookie_m3_seed_in_shared_render(self):
+    async def test_cookie_m3_seed_ignored_by_server_render(self):
         from unittest.mock import AsyncMock, patch
 
         import miku.state as shared
@@ -349,38 +349,23 @@ console.log(JSON.stringify(out));
             with patch.object(shared, "render_template", AsyncMock(return_value="ok")) as render:
                 await shared.render_template_with_theme("search.html")
                 kwargs = dict(render.await_args.kwargs)
-                self.assertEqual(kwargs.get("user_accent"), "#00aeec")
+                self.assertNotIn("user_accent", kwargs)
                 self.assertEqual(kwargs.get("default_accent"), shared.appconf["display"]["default_accent"])
 
-    async def test_crafted_m3_seed_cookies_rejected_and_tojson_escaped(self):
-        from unittest.mock import AsyncMock, patch
-
+    async def test_base_html_reads_localstorage_first_and_escapes_default_accent(self):
         import miku.state as shared
 
-        for bad_seed in ('#"a', '#";xss;//', "#12345z", "#12345"):
-            headers = {"Cookie": f"m3_seed={bad_seed}"}
-            async with shared.app.test_request_context("/search", headers=headers):
-                with patch.object(shared, "render_template", AsyncMock(return_value="ok")) as render:
-                    await shared.render_template_with_theme("search.html")
-                    kwargs = dict(render.await_args.kwargs)
-                    self.assertIsNone(kwargs.get("user_accent"), f"Accepted bad seed: {bad_seed}")
-
-        # Uppercase hex is normalized to lowercase
-        async with shared.app.test_request_context("/search", headers={"Cookie": "m3_seed=%23AABBCC"}):
-            with patch.object(shared, "render_template", AsyncMock(return_value="ok")) as render:
-                await shared.render_template_with_theme("search.html")
-                kwargs = dict(render.await_args.kwargs)
-                self.assertEqual(kwargs.get("user_accent"), "#aabbcc")
-
-        # base.html serializes __ua and __da with | tojson (no outer double quotes)
         html = BASE_HTML.read_text(encoding="utf-8")
-        self.assertIn("var __ua={{ (user_accent or '') | tojson }};", html)
+        self.assertNotIn('name="user-accent"', html)
+        self.assertNotIn("var __ua=", html)
         self.assertIn("var __da={{ (default_accent or '#a85383') | tojson }};", html)
-        self.assertNotIn('var __ua="{{', html)
         self.assertNotIn('var __da="{{', html)
         self.assertEqual(html.count('rel="jslicense"'), 1)
+        ls_idx = html.index('localStorage.getItem("m3_seed")')
+        cookie_idx = html.index("document.cookie.match(/(?:^|;\\s*)m3_seed=([^;]+)/)")
+        self.assertLess(ls_idx, cookie_idx, "base.html must read localStorage before checking any legacy cookie")
 
-        # Rendering base.html with crafted accents safely JSON-escapes inside <script>
+        # Rendering base.html with crafted default_accent safely JSON-escapes inside <script>
         from quart import render_template
 
         async with shared.app.test_request_context("/"):
@@ -397,13 +382,84 @@ console.log(JSON.stringify(out));
                 ngettext=lambda s, p, n: s if n == 1 else p,
                 i18n_catalog={},
                 site_name="MikuInvidious",
-                user_accent='";alert(1);//',
                 default_accent="</script><script>alert(2)</script>",
             )
-            self.assertNotIn('var __ua="";alert(1);//"', rendered)
+            self.assertNotIn('name="user-accent"', rendered)
             self.assertNotIn("</script><script>alert(2)</script>", rendered)
-            self.assertIn("var __ua=", rendered)
             self.assertIn("var __da=", rendered)
+
+    def test_m3_theme_localstorage_only_and_legacy_cookie_migration_expiry(self):
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const m3Code = fs.readFileSync({str(M3_THEME_JS)!r}, "utf8");
+
+function runScenario({{ initialLs, initialCookie, protocol }}) {{
+  const ls = new Map(Object.entries(initialLs || {{}}));
+  const cookieWrites = [];
+  let currentCookie = initialCookie || "";
+  const styleProps = new Map();
+  const root = {{
+    classList: {{ contains: () => false }},
+    dataset: {{}},
+    style: {{
+      setProperty: (k, v) => styleProps.set(k, v),
+      getPropertyValue: (k) => styleProps.get(k) || "",
+      removeProperty: (k) => styleProps.delete(k),
+    }},
+  }};
+  const doc = {{
+    documentElement: root,
+    querySelector: () => null,
+    get cookie() {{ return currentCookie; }},
+    set cookie(v) {{
+      cookieWrites.push(String(v));
+      if (String(v).includes("max-age=0")) {{
+        currentCookie = "";
+      }} else {{
+        currentCookie = String(v);
+      }}
+    }},
+  }};
+  const ctx = {{
+    document: doc,
+    location: {{ protocol: protocol || "https:" }},
+    localStorage: {{
+      getItem: (k) => (ls.has(k) ? ls.get(k) : null),
+      setItem: (k, v) => ls.set(k, String(v)),
+      removeItem: (k) => ls.delete(k),
+    }},
+  }};
+  ctx.window = ctx;
+  vm.runInNewContext(m3Code, ctx);
+  return {{ ctx, ls, cookieWrites }};
+}}
+
+// 1. Legacy cookie migrates to localStorage and expires with Secure on HTTPS
+const s1 = runScenario({{ initialLs: {{}}, initialCookie: "m3_seed=bili_blue", protocol: "https:" }});
+assert.strictEqual(s1.ctx.M3Theme.getStoredSeed(), "#00aeec");
+assert.strictEqual(s1.ls.get("m3_seed"), "#00aeec");
+assert.ok(s1.cookieWrites.some((c) => c === "m3_seed=; max-age=0; path=/; SameSite=Lax; Secure"));
+
+// 2. localStorage takes precedence over legacy cookie, and legacy cookie is still expired
+const s2 = runScenario({{ initialLs: {{ m3_seed: "#39c5bb" }}, initialCookie: "m3_seed=%23ff7a00", protocol: "http:" }});
+assert.strictEqual(s2.ctx.M3Theme.getStoredSeed(), "#39c5bb");
+assert.strictEqual(s2.ls.get("m3_seed"), "#39c5bb");
+assert.ok(s2.cookieWrites.some((c) => c === "m3_seed=; max-age=0; path=/; SameSite=Lax"));
+
+// 3. setSeedColor writes only to localStorage and expires legacy cookie with Secure on HTTPS
+const s3 = runScenario({{ initialLs: {{}}, initialCookie: "", protocol: "https:" }});
+s3.cookieWrites.length = 0;
+s3.ctx.M3Theme.setSeedColor("#fb7299");
+assert.strictEqual(s3.ls.get("m3_seed"), "#fb7299");
+assert.deepStrictEqual(s3.cookieWrites, ["m3_seed=; max-age=0; path=/; SameSite=Lax; Secure"]);
+s3.ctx.M3Theme.setSeedColor("#a85383");
+assert.strictEqual(s3.ls.has("m3_seed"), false);
+assert.strictEqual(s3.cookieWrites[1], "m3_seed=; max-age=0; path=/; SameSite=Lax; Secure");
+"""
+        result = run_node_script(script)
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
 
     async def test_site_allow_download_string_normalized(self):
         from unittest.mock import AsyncMock, patch

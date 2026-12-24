@@ -1752,8 +1752,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
         if not track:
             return Response("Not Found", status=404)
 
-        has_conditional = any(k.lower() in ("if-none-match", "if-modified-since") for k, _ in request.headers.items())
-        if _get_dash_warmup_enabled() and not has_conditional:
+        if _get_dash_warmup_enabled():
             track_key = (str(vid), int(idx), str(media_type), int(qn), int(cid))
             warm_hit = await dash_warmup_cache.get_or_wait(track_key, parsed_range[0], parsed_range[1])
             if warm_hit is not None:

@@ -11,10 +11,16 @@ from miku.state import appconf
 from quart.sessions import SecureCookieSessionInterface
 
 
-def _vary_contains_cookie(resp) -> bool:
-    vary_headers = resp.headers.getlist("Vary")
-    tokens = [token.strip().lower() for header in vary_headers for token in header.split(",")]
-    return "cookie" in tokens
+def _session_was_accessed_tracker():
+    """Wrap SecureCookieSessionInterface.save_session to record whether session was accessed/modified."""
+    orig_save = app.session_interface.save_session
+    records: list[tuple[bool, bool]] = []
+
+    async def tracked_save(app_inst, session, response):
+        records.append((bool(getattr(session, "accessed", False)), bool(getattr(session, "modified", False))))
+        return await orig_save(app_inst, session, response)
+
+    return tracked_save, records
 
 
 class TestStatelessCsrf(unittest.IsolatedAsyncioTestCase):
@@ -86,25 +92,28 @@ class TestStatelessCsrf(unittest.IsolatedAsyncioTestCase):
         async with app.test_request_context("/set_lang", method="POST"):
             self.assertFalse(is_same_origin_request())
 
-    async def test_readonly_and_form_pages_emit_no_session_cookie_or_vary(self):
-        for path, expected_status in (
-            ("/licenses", 200),
-            ("/history", 200),
-            ("/preferences", 200),
-            ("/convert", 200),
-            ("/nonexistent-page-404", 404),
-        ):
-            with self.subTest(path=path):
-                client = app.test_client()
-                resp = await client.get(path)
-                self.assertEqual(resp.status_code, expected_status)
-                self.assertEqual(resp.headers.getlist("Set-Cookie"), [])
-                self.assertFalse(_vary_contains_cookie(resp), f"Unexpected Vary: Cookie on {path}")
-                html = await resp.get_data(as_text=True)
-                self.assertNotIn('name="csrf-token"', html)
-                self.assertNotIn('name="csrf_token"', html)
+    async def test_readonly_and_form_pages_emit_no_session_cookie(self):
+        tracked_save, session_records = _session_was_accessed_tracker()
+        with patch.object(app.session_interface, "save_session", side_effect=tracked_save):
+            for path, expected_status in (
+                ("/licenses", 200),
+                ("/history", 200),
+                ("/preferences", 200),
+                ("/convert", 200),
+                ("/nonexistent-page-404", 404),
+            ):
+                with self.subTest(path=path):
+                    session_records.clear()
+                    client = app.test_client()
+                    resp = await client.get(path)
+                    self.assertEqual(resp.status_code, expected_status)
+                    self.assertEqual(resp.headers.getlist("Set-Cookie"), [])
+                    self.assertEqual(session_records, [(False, False)], f"Session was unexpectedly used on {path}")
+                    html = await resp.get_data(as_text=True)
+                    self.assertNotIn('name="csrf-token"', html)
+                    self.assertNotIn('name="csrf_token"', html)
 
-    async def test_ajax_fragment_routes_emit_no_session_cookie_or_vary(self):
+    async def test_ajax_fragment_routes_emit_no_session_cookie(self):
         empty_comments = SimpleNamespace(data={"page": {"count": 0}, "replies": []}, comments_closed=False)
         fake_torrent = SimpleNamespace(
             title="[Sub] Test Show - 01 [1080p][CHS]",
@@ -114,8 +123,10 @@ class TestStatelessCsrf(unittest.IsolatedAsyncioTestCase):
             size="500 MiB",
         )
         fake_video = SimpleNamespace(get_info=AsyncMock(return_value={"pic": "", "title": "Test"}))
+        tracked_save, session_records = _session_was_accessed_tracker()
 
         with (
+            patch.object(app.session_interface, "save_session", side_effect=tracked_save),
             patch("miku.views.video.video.make_video", return_value=fake_video),
             patch("miku.views.video.cache_get", new=AsyncMock(return_value=None)),
             patch("miku.views.video.cache_set", new=AsyncMock(return_value=None)),
@@ -144,11 +155,12 @@ class TestStatelessCsrf(unittest.IsolatedAsyncioTestCase):
                 "/bangumi/api/nyaa/12345",
             ):
                 with self.subTest(path=path):
+                    session_records.clear()
                     client = app.test_client()
                     resp = await client.get(path)
                     self.assertEqual(resp.status_code, 200)
                     self.assertEqual(resp.headers.getlist("Set-Cookie"), [])
-                    self.assertFalse(_vary_contains_cookie(resp), f"Unexpected Vary: Cookie on {path}")
+                    self.assertEqual(session_records, [(False, False)], f"Session was unexpectedly used on {path}")
 
     async def test_video_page_emits_no_session_cookie_or_csrf_markup(self):
         fake_outcome = {
@@ -170,15 +182,20 @@ class TestStatelessCsrf(unittest.IsolatedAsyncioTestCase):
             "stale": False,
         }
 
-        with patch("miku.views.video._video_sf.do", new=AsyncMock(return_value=fake_outcome)):
+        tracked_save, session_records = _session_was_accessed_tracker()
+        with (
+            patch.object(app.session_interface, "save_session", side_effect=tracked_save),
+            patch("miku.views.video._video_sf.do", new=AsyncMock(return_value=fake_outcome)),
+        ):
             for allow_dl in (True, False):
                 with self.subTest(site_allow_download=allow_dl):
                     with patch.dict(appconf["site"], {"site_allow_download": allow_dl}):
+                        session_records.clear()
                         client = app.test_client()
                         resp = await client.get("/video/BV1xx411c7mD")
                         self.assertEqual(resp.status_code, 200)
                         self.assertEqual(resp.headers.getlist("Set-Cookie"), [])
-                        self.assertFalse(_vary_contains_cookie(resp))
+                        self.assertEqual(session_records, [(False, False)])
                         html = await resp.get_data(as_text=True)
                         self.assertNotIn('name="csrf-token"', html)
                         self.assertNotIn('name="csrf_token"', html)
@@ -198,7 +215,9 @@ class TestStatelessCsrf(unittest.IsolatedAsyncioTestCase):
             "live_format": "flv",
         }
 
+        tracked_save, session_records = _session_was_accessed_tracker()
         with (
+            patch.object(app.session_interface, "save_session", side_effect=tracked_save),
             patch.dict(appconf["site"], {"site_allow_download": False}),
             patch("miku.views.live.cache_get", new=AsyncMock(return_value=cached_live)),
         ):
@@ -206,7 +225,7 @@ class TestStatelessCsrf(unittest.IsolatedAsyncioTestCase):
             resp = await client.get("/live/12345")
             self.assertEqual(resp.status_code, 200)
             self.assertEqual(resp.headers.getlist("Set-Cookie"), [])
-            self.assertFalse(_vary_contains_cookie(resp))
+            self.assertEqual(session_records, [(False, False)])
             html = await resp.get_data(as_text=True)
             self.assertNotIn('name="csrf-token"', html)
 
