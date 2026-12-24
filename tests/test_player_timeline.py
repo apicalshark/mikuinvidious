@@ -471,6 +471,81 @@ class TestTimelineEndpoint(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resp3.status_code, 200)
             self.assertEqual(json.loads(await resp3.get_data(as_text=True)), {"storyboard": None, "chapters": []})
 
+    async def test_timeline_audio_only_skips_videoshot_and_does_not_poison_video_cache(self):
+        from miku.app import app
+
+        inst = MagicMock()
+        inst.get_cid = AsyncMock(return_value=99999)
+        inst.get_videoshot = AsyncMock(
+            return_value={
+                "img_x_len": 10,
+                "img_y_len": 10,
+                "img_x_size": 160,
+                "img_y_size": 90,
+                "image": ["//i0.hdslb.com/bfs/videoshot/audio_test_sheet.jpg"],
+                "index": [0, 5, 10],
+            }
+        )
+        inst.get_view_points = AsyncMock(
+            return_value=[
+                {"type": 2, "from": 0, "to": 45, "content": "Intro"},
+                {"type": 2, "from": 45, "to": 120, "content": "Verse"},
+            ]
+        )
+
+        cache_store = {}
+
+        async def fake_cache_get(key, _ttl):
+            return cache_store.get(key)
+
+        async def fake_cache_set(key, val, _ttl):
+            cache_store[key] = val
+
+        with (
+            patch.object(views_video.video, "make_video", return_value=inst),
+            patch.object(views_video, "cache_get", side_effect=fake_cache_get),
+            patch.object(views_video, "cache_set", side_effect=fake_cache_set),
+        ):
+            client = app.test_client()
+
+            resp_audio = await client.get("/api/component/timeline/BV1xx411c7mD/0?audio_only=1")
+            self.assertEqual(resp_audio.status_code, 200)
+            self.assertEqual(resp_audio.headers.get("X-Cache"), "MISS")
+            data_audio = json.loads(await resp_audio.get_data(as_text=True))
+            self.assertIsNone(data_audio["storyboard"])
+            self.assertEqual(
+                data_audio["chapters"],
+                [
+                    {"from": 0.0, "to": 45.0, "title": "Intro"},
+                    {"from": 45.0, "to": 120.0, "title": "Verse"},
+                ],
+            )
+            self.assertEqual(inst.get_videoshot.await_count, 0)
+            self.assertEqual(inst.get_view_points.await_count, 1)
+
+            resp_audio_hit = await client.get("/api/component/timeline/BV1xx411c7mD/0?audio_only=1")
+            self.assertEqual(resp_audio_hit.status_code, 200)
+            self.assertEqual(resp_audio_hit.headers.get("X-Cache"), "HIT")
+            self.assertIsNone(json.loads(await resp_audio_hit.get_data(as_text=True))["storyboard"])
+            self.assertEqual(inst.get_videoshot.await_count, 0)
+            self.assertEqual(inst.get_view_points.await_count, 1)
+
+            resp_video = await client.get("/api/component/timeline/BV1xx411c7mD/0")
+            self.assertEqual(resp_video.status_code, 200)
+            self.assertEqual(resp_video.headers.get("X-Cache"), "MISS")
+            data_video = json.loads(await resp_video.get_data(as_text=True))
+            self.assertIsNotNone(data_video["storyboard"])
+            self.assertEqual(len(data_video["storyboard"]["images"]), 1)
+            self.assertEqual(inst.get_videoshot.await_count, 1)
+
+            resp_audio_from_full = await client.get("/api/component/timeline/BV1xx411c7mD/0?audio_only=1")
+            self.assertEqual(resp_audio_from_full.status_code, 200)
+            self.assertEqual(resp_audio_from_full.headers.get("X-Cache"), "HIT")
+            data_audio_from_full = json.loads(await resp_audio_from_full.get_data(as_text=True))
+            self.assertIsNone(data_audio_from_full["storyboard"])
+            self.assertEqual(len(data_audio_from_full["chapters"]), 2)
+            self.assertEqual(inst.get_videoshot.await_count, 1)
+
 
 class TestWatchPrefetchHandoff(unittest.TestCase):
     def test_parallel_prefetch_handoff_modes_abort_retry_and_generation_guard(self):
@@ -729,21 +804,38 @@ async function flush() {{
     }}
   }}
 
-  // 2. Mode guards: audio-only skips danmaku; progressive audio and live skip both.
+  // 2. Mode guards: audio-only skips danmaku and requests audio_only timeline; progressive audio and live skip both.
   {{
+    const audioPlayerDef = createDeferred();
+    const audioTlDef = createDeferred();
+    const audioTlUrl = "/api/component/timeline/BV1aud/0?audio_only=1";
     const audioH = runHarness({{
       vid: "BV1aud",
       idx: 0,
       isAudio: true,
       danmakuUrl: "",
-      onFetch() {{ return new Promise(() => {{}}); }},
+      onFetch(rec) {{
+        if (rec.url.startsWith("/api/component/player/")) return audioPlayerDef.promise;
+        if (rec.url === audioTlUrl) return audioTlDef.promise;
+        return Promise.reject(new Error("Unexpected fetch in audio-only mode: " + rec.url));
+      }},
     }});
     audioH.triggerDOMContentLoaded();
-    if (audioH.fetches.filter((f) => f.url === "/api/component/timeline/BV1aud/0").length !== 1) {{
-      throw new Error("Expected audio-only mode to prefetch timeline");
+    if (audioH.fetches.filter((f) => f.url === audioTlUrl).length !== 1) {{
+      throw new Error("Expected audio-only mode to prefetch audio_only timeline");
     }}
     if (audioH.fetches.some((f) => f.url.includes("/res/danmaku/"))) {{
       throw new Error("Expected audio-only mode to skip danmaku prefetch");
+    }}
+    audioTlDef.resolve({{ ok: true, json: async () => ({{ storyboard: null, chapters: [{{ title: "Audio Ch1" }}] }}) }});
+    await flush();
+    audioPlayerDef.resolve({{ ok: true, text: async () => "<video id='player'></video>" }});
+    await flush();
+    if (audioH.fetches.filter((f) => f.url === audioTlUrl).length !== 1) {{
+      throw new Error("Expected player.js to claim prefetched audio_only timeline without duplicate fetch");
+    }}
+    if (audioH.getTimelineDelivered()?.chapters?.[0]?.title !== "Audio Ch1") {{
+      throw new Error("Expected prefetched audio_only chapters to reach MikuPlayerUI.setTimelineData");
     }}
 
     const progH = runHarness({{

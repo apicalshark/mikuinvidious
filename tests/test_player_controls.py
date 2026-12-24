@@ -80,6 +80,8 @@ class TestPlayerControlsTemplates(unittest.TestCase):
         self.assertIn('href="/video/BV1xx411c7mD:2?listen=1&amp;ato=1"', html_mid)
         self.assertIn("data-prev-part", html_mid)
         self.assertIn("data-next-part", html_mid)
+        self.assertNotIn("data-scrubber-preview", html_mid)
+        self.assertIn("data-scrubber-time", html_mid)
 
         html_first = tpl.render(**self._base_ctx(vset=vset, idx=0))
         self.assertNotIn("data-prev-part", html_first)
@@ -353,6 +355,49 @@ scrubber.dispatchEvent(moveMid);
 if (!scrubberPreview.classList.contains("hidden") || !scrubberChapter.classList.contains("hidden") || scrubberTooltip.hasAttribute("data-rich")) {{
   throw new Error("Expected plain timestamp fallback when storyboard and chapters are unavailable");
 }}
+
+// Listen mode ignores storyboard preview on hover, drag, and touch while keeping time and chapter tooltips
+scrubberPreview.style.backgroundImage = "";
+window.MikuPlayerUI.mount(root, video, {{ isAudio: true }});
+window.MikuPlayerUI.setTimelineData({{
+  storyboard: {{
+    images: ["/proxy/pic/s/sig/audio_should_not_load.jpg"],
+    index: [0, 20, 40, 60],
+    img_x_len: 10,
+    img_y_len: 10,
+    img_x_size: 160,
+    img_y_size: 90,
+  }},
+  chapters: [
+    {{ from: 0, to: 100, title: "Intro" }},
+    {{ from: 100, to: 200, title: "Finale" }},
+  ],
+}});
+const audioEnter = new Event("pointerenter");
+audioEnter.pointerType = "mouse";
+audioEnter.clientX = 240;
+scrubber.dispatchEvent(audioEnter);
+const audioDown = new Event("pointerdown");
+audioDown.pointerId = 7;
+audioDown.pointerType = "touch";
+audioDown.clientX = 240;
+scrubber.dispatchEvent(audioDown);
+const audioMove = new Event("pointermove");
+audioMove.pointerId = 7;
+audioMove.clientX = 240;
+scrubber.dispatchEvent(audioMove);
+if (!scrubberPreview.classList.contains("hidden") || scrubberPreview.style.backgroundImage) {{
+  throw new Error("Expected listen mode to never render or load storyboard preview image, got: " + scrubberPreview.style.backgroundImage);
+}}
+if (scrubberTime.textContent !== "2:00" || scrubberChapter.textContent !== "Finale") {{
+  throw new Error("Expected listen mode scrubber tooltip to still show timestamp and chapter, got: " + scrubberTime.textContent + " / " + scrubberChapter.textContent);
+}}
+window.MikuPlayerUI.setTimelineData({{ storyboard: {{ images: ["/proxy/pic/s/sig/audio_should_not_load.jpg"], index: [0] }}, chapters: [] }});
+scrubber.dispatchEvent(audioMove);
+if (!scrubberPreview.classList.contains("hidden") || scrubberTooltip.hasAttribute("data-rich")) {{
+  throw new Error("Expected listen mode without chapters to use plain timestamp tooltip");
+}}
+window.MikuPlayerUI.mount(root, video, {{ isLive: false, isAudio: false }});
 
 // Live fullscreen drawer reparenting without recreating #live-chat-container
 window.MikuPlayerUI.mount(root, video, {{ isLive: true }});

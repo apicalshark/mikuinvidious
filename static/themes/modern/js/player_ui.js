@@ -1657,6 +1657,7 @@
     }
 
     function findStoryboardFrame(time) {
+      if (isAudio) return null;
       const sb = timelineData.storyboard;
       if (!sb || !Array.isArray(sb.images) || !sb.images.length) return null;
       const index = Array.isArray(sb.index) ? sb.index : [];
@@ -1905,7 +1906,8 @@
 
     function setTimelineData(data) {
       timelineData = {
-        storyboard: data && typeof data.storyboard === "object" ? data.storyboard : null,
+        storyboard:
+          !isAudio && data && typeof data.storyboard === "object" ? data.storyboard : null,
         chapters: Array.isArray(data?.chapters) ? data.chapters : [],
       };
       lastPreviewFrame = null;

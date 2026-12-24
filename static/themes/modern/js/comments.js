@@ -282,7 +282,8 @@
         const vid = window.current_vid;
         const idx = window.idx || 0;
 
-        const timelineUrl = `/api/component/timeline/${encodeURIComponent(vid)}/${idx}`;
+        const timelineAudioParam = window.is_audio ? "?audio_only=1" : "";
+        const timelineUrl = `/api/component/timeline/${encodeURIComponent(vid)}/${idx}${timelineAudioParam}`;
         const timelineCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
         const timelineOpts = timelineCtrl ? { signal: timelineCtrl.signal } : undefined;
         const timelinePromise = fetch(timelineUrl, timelineOpts).then((r) =>

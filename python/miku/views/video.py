@@ -541,9 +541,12 @@ def _is_fresh_timeline_cache(cached, empty_ttl: int) -> bool:
 async def api_component_timeline(vid, idx):
     if not _is_valid_vid(vid):
         return _bad_vid_response()
+    audio_only = request.args.get("audio_only") == "1"
     canonical_vid = av2bv(int(vid[2:])) if vid.lower().startswith("av") and vid[2:].isdigit() else vid
     bili_locale = get_request_bili_locale(request.cookies)
-    cache_key = f"video:timeline:{canonical_vid}:{idx}"
+    full_cache_key = f"video:timeline:{canonical_vid}:{idx}"
+    audio_cache_key = f"video:timeline:audio:{canonical_vid}:{idx}"
+    cache_key = audio_cache_key if audio_only else full_cache_key
     video_ttl = cache_minutes("video_minutes") * 60
     ttl = max(video_ttl, 30 * 60)
     empty_ttl = min(ttl, _TIMELINE_EMPTY_CACHE_TTL)
@@ -554,17 +557,29 @@ async def api_component_timeline(vid, idx):
             if bili_locale
             else (_video_data_cache_key(canonical_vid),)
         )
-        batch = await _batch_cache_get((cache_key, *video_keys), max(ttl, video_ttl))
+        timeline_keys = (full_cache_key, audio_cache_key) if audio_only else (full_cache_key,)
+        batch = await _batch_cache_get((*timeline_keys, *video_keys), max(ttl, video_ttl))
         now = time.time()
-        raw_timeline = batch[0] if batch else None
-        cached = raw_timeline if _is_entry_within_ttl(raw_timeline, ttl, now=now) else None
+        cached = None
+        for raw_timeline in batch[: len(timeline_keys)]:
+            candidate = raw_timeline if _is_entry_within_ttl(raw_timeline, ttl, now=now) else None
+            if _is_fresh_timeline_cache(candidate, empty_ttl):
+                cached = candidate
+                break
         prefetched_video_entries = [
-            entry if _is_entry_within_ttl(entry, video_ttl, now=now) else None for entry in batch[1:]
+            entry if _is_entry_within_ttl(entry, video_ttl, now=now) else None for entry in batch[len(timeline_keys) :]
         ]
     else:
-        cached = await cache_get(cache_key, ttl)
+        cached = await cache_get(full_cache_key, ttl)
+        if audio_only and not _is_fresh_timeline_cache(cached, empty_ttl):
+            cached = await cache_get(audio_cache_key, ttl)
     if _is_fresh_timeline_cache(cached, empty_ttl):
-        body = pydantic_core.to_json(_resign_timeline_payload(cached))
+        response_payload = (
+            {"storyboard": None, "chapters": cached.get("chapters") or []}
+            if audio_only
+            else _resign_timeline_payload(cached)
+        )
+        body = pydantic_core.to_json(response_payload)
         return Response(
             body,
             status=200,
@@ -597,12 +612,16 @@ async def api_component_timeline(vid, idx):
             except Exception:
                 return None
 
-        raw_shot, raw_points = await asyncio.gather(
-            _safe_fetch(v.get_videoshot(cid=cid)),
-            _safe_fetch(v.get_view_points(cid=cid)),
-        )
+        if audio_only:
+            raw_shot = None
+            raw_points = await _safe_fetch(v.get_view_points(cid=cid))
+        else:
+            raw_shot, raw_points = await asyncio.gather(
+                _safe_fetch(v.get_videoshot(cid=cid)),
+                _safe_fetch(v.get_view_points(cid=cid)),
+            )
         payload = {
-            "storyboard": _normalize_storyboard(raw_shot),
+            "storyboard": None if audio_only else _normalize_storyboard(raw_shot),
             "chapters": _normalize_chapters(raw_points),
         }
         has_data = payload["storyboard"] is not None or bool(payload["chapters"])
@@ -611,7 +630,7 @@ async def api_component_timeline(vid, idx):
                 await cache_set(cache_key, payload, ttl)
             except Exception:
                 pass
-        elif raw_shot is not None and raw_points is not None:
+        elif (raw_points is not None) if audio_only else (raw_shot is not None and raw_points is not None):
             try:
                 await cache_set(cache_key, payload, empty_ttl)
             except Exception:
