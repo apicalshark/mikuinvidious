@@ -18,11 +18,7 @@
   }
 
   function sanitizeText(value, maxLen) {
-    if (value === null || value === undefined) return "";
-    return String(value)
-      .replace(/\p{Cc}/gu, "")
-      .trim()
-      .slice(0, maxLen || 120);
+    return window.helpers.sanitizeText(value, maxLen || 120);
   }
 
   function formatCreatorId(mid) {

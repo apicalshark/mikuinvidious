@@ -693,6 +693,14 @@ class TestVideoInfoCoalescing(unittest.IsolatedAsyncioTestCase):
         with patch.object(v_ok, "get_info_cached", AsyncMock(return_value={"pages": [{"cid": "12345"}]})):
             self.assertEqual(await v_ok.get_cid(0), 12345)
 
+    def test_constructors_reject_unexpected_keyword_arguments(self):
+        with self.assertRaises(TypeError):
+            live.LiveDanmaku(12345, debug=True)
+        with self.assertRaises(TypeError):
+            live.LiveDanmaku(12345, unknown_option=1)
+        with self.assertRaises(TypeError):
+            bangumi.Bangumi(ssid=12345, unknown_option=1)
+
 
 if __name__ == "__main__":
     unittest.main()

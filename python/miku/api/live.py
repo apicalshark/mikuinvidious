@@ -87,7 +87,6 @@ class LiveRoom:
             if isinstance(real_room_id, int) and not isinstance(real_room_id, bool) and real_room_id > 0
             else None
         )
-        self._ruid = None
 
     def _live_headers(self) -> dict:
         """Browser-exact headers for live pages (origin + room referer)."""
@@ -103,7 +102,6 @@ class LiveRoom:
             "curl": True,
         }
         resp = await Api(**api, credential=self.credential).update_params(**params).result
-        self._ruid = resp.get("uid")
         self._real_id = resp.get("room_id")
         return resp
 
@@ -289,13 +287,11 @@ class LiveDanmaku:
     def __init__(
         self,
         room_display_id,
-        debug=False,
         credential=None,
         max_retry=5,
         retry_after=1.0,
         real_room_id: int | None = None,
         use_credential: bool = False,
-        **kwargs,
     ):
         self.room_display_id = room_display_id
         self.credential = credential if credential is not None else Credential()
@@ -308,7 +304,6 @@ class LiveDanmaku:
         self._session = None
         self._connector = None
         self._heartbeat_task = None
-        self._status = 0
         self._real_id = (
             real_room_id
             if isinstance(real_room_id, int) and not isinstance(real_room_id, bool) and real_room_id > 0
@@ -363,7 +358,6 @@ class LiveDanmaku:
                 await ws.close()
             except Exception:
                 pass
-        self._status = 0
 
     async def connect(self) -> None:
         room = LiveRoom(self.room_display_id, credential=self.credential, real_room_id=self._real_id)
@@ -442,7 +436,6 @@ class LiveDanmaku:
                         await self._ws.send_bytes(
                             self._pack(verify, self.PROTOCOL_VERSION_HEARTBEAT, self.DATAPACK_TYPE_VERIFY)
                         )
-                        self._status = 2
                         self._heartbeat_task = asyncio.create_task(self._heartbeat())
                         await self._recv_loop()
                         ok = True
@@ -612,7 +605,6 @@ class LiveDanmaku:
             except Exception:
                 pass
         self._ws = None
-        self._status = 0
         for task in list(self._tasks):
             if not task.done():
                 task.cancel()

@@ -444,7 +444,7 @@ class TestPgcSeasonCacheAndSingleflight(unittest.IsolatedAsyncioTestCase):
             stale=True,
         )
 
-        async def failing_upstream(_ep_id, _cred):
+        async def failing_upstream(*, ep_id=None, season_id=None, credential=None):
             started.set()
             await release.wait()
             raise RuntimeError("upstream boom")
@@ -510,7 +510,7 @@ class TestPgcSeasonCacheAndSingleflight(unittest.IsolatedAsyncioTestCase):
             patch.object(svc_cache.time, "time", clock),
             patch.object(shared_state, "appredis", fake_redis),
             patch.object(shared_state, "cache_minutes", return_value=60),
-            patch.object(svc_pgc, "_fetch_season_upstream_by_ssid", AsyncMock(return_value={})),
+            patch.object(svc_pgc, "_fetch_season_upstream", AsyncMock(return_value={})),
         ):
             with self.assertRaises(ValueError):
                 await svc_pgc.get_pgc_season_by_ssid(99901)
@@ -534,7 +534,7 @@ class TestPgcSeasonCacheAndSingleflight(unittest.IsolatedAsyncioTestCase):
             patch.object(svc_cache.time, "time", clock),
             patch.object(shared_state, "appredis", fake_redis),
             patch.object(shared_state, "cache_minutes", return_value=60),
-            patch.object(svc_pgc, "_fetch_season_upstream_by_ssid", AsyncMock(return_value=valid_zero_ep)),
+            patch.object(svc_pgc, "_fetch_season_upstream", AsyncMock(return_value=valid_zero_ep)),
         ):
             res_ok = await svc_pgc.get_pgc_season_by_ssid(99903)
         self.assertEqual(res_ok.season["title"], "Upcoming Anime")
@@ -546,7 +546,7 @@ class TestPgcSeasonCacheAndSingleflight(unittest.IsolatedAsyncioTestCase):
             patch.object(svc_cache.time, "time", clock),
             patch.object(shared_state, "appredis", fake_redis),
             patch.object(shared_state, "cache_minutes", return_value=60),
-            patch.object(svc_pgc, "_fetch_season_upstream_by_ssid", AsyncMock(return_value={})),
+            patch.object(svc_pgc, "_fetch_season_upstream", AsyncMock(return_value={})),
         ):
             res_stale = await svc_pgc.get_pgc_season_by_ssid(99903)
         self.assertTrue(res_stale.stale)
@@ -566,8 +566,8 @@ class TestPgcSeasonCacheAndSingleflight(unittest.IsolatedAsyncioTestCase):
             return _sample_season_response()
 
         with patch("miku.api.client.Api", FakeApi.factory(handler=record_api)):
-            ep_res = await svc_pgc._fetch_season_upstream(1001, cred)
-            ssid_res = await svc_pgc._fetch_season_upstream_by_ssid(42001, cred)
+            ep_res = await svc_pgc._fetch_season_upstream(ep_id=1001, credential=cred)
+            ssid_res = await svc_pgc._fetch_season_upstream(season_id=42001, credential=cred)
 
         self.assertEqual(ep_res["season_id"], 42001)
         self.assertEqual(ssid_res["season_id"], 42001)

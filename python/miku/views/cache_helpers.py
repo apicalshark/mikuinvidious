@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -11,6 +12,22 @@ from quart import Response
 
 import miku.state as shared
 from miku.core.singleflight import SingleflightGroup
+
+
+def is_entry_within_ttl(entry: Any, max_age_seconds: float, *, now: float | None = None) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    fetched_at = entry.get("fetched_at")
+    if fetched_at is None:
+        return True
+    if isinstance(fetched_at, bool):
+        return False
+    current_time = time.time() if now is None else now
+    try:
+        age = current_time - float(fetched_at)
+    except TypeError, ValueError:
+        return False
+    return 0 <= age <= max_age_seconds
 
 
 def is_nonempty_list_payload(payload: Any) -> bool:

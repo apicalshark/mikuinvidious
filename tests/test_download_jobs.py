@@ -15,6 +15,7 @@ import miku.dash.download_track as download_track
 import miku.dash.fetch as dash_fetch
 import miku.state as shared
 from fake_cdn import FakeCdnConnection
+from fake_video import FakeVideo
 from miku.app import app
 from miku.core.config import downloads_allowed, get_default_config
 from miku.core.url_signing import sign_download_ticket
@@ -230,22 +231,13 @@ class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
         }
 
         created_video_kwargs = []
-
-        class _FakeVideo:
-            def __init__(self, bvid=None, aid=None, credential=None):
-                created_video_kwargs.append({"bvid": bvid, "aid": aid, "credential": credential})
-
-            def get_bvid(self):
-                return "av170001"
-
-            def get_aid(self):
-                return 170001
-
-            async def get_pages(self):
-                return [{"cid": 555}]
-
-            async def get_dash_playurl(self, page_index=0, cid=None, **kwargs):
-                return {"dash": None}
+        _FakeVideo = FakeVideo.factory(
+            default_bvid="av170001",
+            default_aid=170001,
+            pages=[{"cid": 555}],
+            dash_playurl={"dash": None},
+            record_init=created_video_kwargs,
+        )
 
         seen_calls = []
 

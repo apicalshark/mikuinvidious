@@ -5,14 +5,12 @@
 from __future__ import annotations
 
 import asyncio
-import shutil
-import subprocess
-import tempfile
 import time
 import unittest
 from unittest.mock import patch
 
 import miku.core.rate_limit as rate_limit
+from fake_redis import RedisServerTestCase
 from miku.core.rate_limit import RateLimiter
 from redis.asyncio import Redis
 
@@ -149,32 +147,8 @@ class TestRateLimitMultiBucketMemory(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(custom.calls, [("outer-bucket", 300, 60), ("inner-bucket", 100, 60)])
 
 
-@unittest.skipUnless(shutil.which("redis-server"), "redis-server required")
-class TestRateLimitRedisLua(unittest.IsolatedAsyncioTestCase):
-    async def asyncSetUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.sock = f"{self.tmp.name}/redis.sock"
-        self.proc = subprocess.Popen(
-            ["redis-server", "--port", "0", "--unixsocket", self.sock, "--save", "", "--appendonly", "no"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        self.redis = Redis(unix_socket_path=self.sock, decode_responses=True)
-
-        for _ in range(100):
-            try:
-                await self.redis.ping()
-                break
-            except OSError:
-                await asyncio.sleep(0.01)
-        else:
-            self.fail("Redis did not start")
-
-    async def asyncTearDown(self):
-        await self.redis.aclose()
-        self.proc.terminate()
-        self.proc.wait(timeout=5)
-        self.tmp.cleanup()
+class TestRateLimitRedisLua(RedisServerTestCase):
+    redis_decode_responses = True
 
     async def test_single_bucket_allowed_and_rejected_use_one_round_trip_and_zero_writes_on_reject(self):
         proxy = _CountingRedisProxy(self.redis)

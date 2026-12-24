@@ -31,7 +31,7 @@ from miku.core.dns_cache import (
 )
 from miku.core.fingerprints import apply_forwarded_client_headers
 from miku.core.ip_slots import PerIpSlotLimiter
-from miku.core.rate_limit import RATE_LIMITS, get_client_ip, rate_limit, rate_limits
+from miku.core.rate_limit import RATE_LIMITS, get_client_ip, ip_family_key, rate_limit, rate_limits
 from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
 from miku.core.url_signing import sign_live_hls_url, verify_live_hls_url, verify_signed_pic_subpath
 from miku.dash.fetch import _durl_mem_delete, _durl_mem_get
@@ -1435,17 +1435,7 @@ async def render_proxy_pic(req_path):
     return await _serve_verified_pic(url)
 
 
-async def _image_rate_key(req) -> str:
-    """One image bucket per client IP.
-
-    The default key is ``ip:path``, which gives every distinct cover URL its
-    own allowance — a gallery flood across unique URLs never hits a limit and
-    each image costs a socket. Keying on the route caps images per IP.
-    """
-    return f"{get_client_ip(req)}:image"
-
-
-@rate_limit(**RATE_LIMITS["loose"], key_func=_image_rate_key)
+@rate_limit(**RATE_LIMITS["loose"], key_func=ip_family_key("image"))
 async def _serve_verified_pic_limited(url: str):
     return await _serve_verified_pic(url)
 
@@ -1460,17 +1450,6 @@ async def proxy_pic(subpath):
     if url is None:
         return Response("Forbidden", status=403)
     return await _serve_verified_pic_limited(url)
-
-
-async def _proxy_ip_key(req) -> str:
-    """One coarse bucket per client IP across every ``/proxy/<path>`` URL.
-
-    The default key is ``ip:path``; every vid/quality/room is its own path,
-    so a crawler walking renditions got a fresh allowance per URL and the
-    limit never bound. The per-path limit stays (it throttles hammering one
-    URL); this one caps the IP as a whole.
-    """
-    return f"{get_client_ip(req)}:proxy"
 
 
 # Concurrently open streams per client IP — strictly per-IP, no global
@@ -1745,10 +1724,6 @@ async def _rewrite_hls_playlist(playlist_text: str, base_url: str, *, strict: bo
     return rewritten
 
 
-async def _live_hls_ip_key(req) -> str:
-    return f"{get_client_ip(req)}:live_hls"
-
-
 async def _live_hls_target_key(req) -> str:
     sig = req.args.get("sig") or ""
     return f"{get_client_ip(req)}:live_hls:{sig[:16]}"
@@ -1911,7 +1886,7 @@ async def _connect_hls_with_failover(
 
 @proxy_bp.route("/proxy/live_hls")
 @rate_limits(
-    {"limit": 600, "window": 60, "key_func": _live_hls_ip_key},
+    {"limit": 600, "window": 60, "key_func": ip_family_key("live_hls")},
     {"limit": 120, "window": 60, "key_func": _live_hls_target_key},
 )
 async def proxy_live_hls():
@@ -1986,7 +1961,7 @@ async def proxy_live_hls():
 
 @proxy_bp.route("/proxy/<path:subpath>")
 @rate_limits(
-    {"limit": 300, "window": 60, "key_func": _proxy_ip_key},
+    {"limit": 300, "window": 60, "key_func": ip_family_key("proxy")},
     RATE_LIMITS["proxy"],
 )
 async def proxy_main(subpath):

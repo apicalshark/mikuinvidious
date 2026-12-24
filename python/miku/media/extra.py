@@ -13,10 +13,9 @@ from bs4 import BeautifulSoup
 
 from miku.core.url_signing import sign_pic_target
 from miku.media.b23_resolver import (
-    B23_SHORT_ID_RE,
-    build_local_shortlink_path,
     clean_bilibili_url,
-    match_shortlink_domain,
+    is_bilibili_domain,
+    rewrite_parsed_shortlink,
     strip_bilibili_tracking_params,
 )
 from miku.ui.sanitizer import sanitize_html
@@ -39,22 +38,10 @@ def _rewrite_bilibili_link(raw_url: str) -> str:
         parsed = urlparse(candidate)
     except ValueError:
         return raw_url
-    host = (parsed.hostname or "").lower()
-    short_domain = match_shortlink_domain(host)
-    if short_domain:
-        if parsed.scheme not in ("http", "https"):
-            return raw_url
-        path = parsed.path or ""
-        if not path.startswith("/") or path.startswith("//"):
-            return raw_url
-        short_id = path[1:].rstrip("/")
-        if "/" in short_id or not B23_SHORT_ID_RE.fullmatch(short_id):
-            return raw_url
-        rewritten = build_local_shortlink_path(short_domain, short_id)
-        if parsed.fragment:
-            rewritten = f"{rewritten}#{parsed.fragment}"
-        return rewritten
-    if host != "bilibili.com" and not host.endswith(".bilibili.com"):
+    is_shortlink, shortlink_path = rewrite_parsed_shortlink(parsed)
+    if is_shortlink:
+        return shortlink_path if shortlink_path is not None else raw_url
+    if not is_bilibili_domain(parsed.hostname or ""):
         return raw_url
 
     cleaned = clean_bilibili_url(candidate)

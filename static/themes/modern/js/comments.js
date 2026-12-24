@@ -35,12 +35,6 @@
     const MSG_LOAD_FAILED = I18n.t("Load failed");
     const MSG_LOAD_MORE_COMMENTS = I18n.t("Load more comments");
 
-    function announce(message, politeness) {
-      if (window.helpers && typeof window.helpers.announce === "function") {
-        window.helpers.announce(message, politeness);
-      }
-    }
-
     function focusTarget(el) {
       if (!el) return;
       if (!el.hasAttribute("tabindex") && !el.matches("a[href], button, input, select, textarea")) {
@@ -599,7 +593,7 @@
         body.append(iconWrap, message, retryBtn);
         card.append(heading, body);
         commentsContainer.appendChild(card);
-        announce(commentsFailed, "assertive");
+        window.helpers?.announce?.(commentsFailed, "assertive");
       }
 
       function loadComments() {
@@ -843,7 +837,10 @@
             const st = appendSubPage(slot, pageEl);
             more.dataset.next = String(st.page + 1);
             if (st.addedCount > 0) {
-              announce(I18n.t("Loaded %(count)s more replies", { count: st.addedCount }), "polite");
+              window.helpers?.announce?.(
+                I18n.t("Loaded %(count)s more replies", { count: st.addedCount }),
+                "polite"
+              );
             }
             if (st.isEnd) {
               const hadFocus =
@@ -861,7 +858,7 @@
           .catch(() => {
             setSubErrorState(more, true, ["text-on-surface-variant/70"]);
             label.textContent = MSG_LOAD_FAILED_RETRY;
-            announce(MSG_LOAD_FAILED_RETRY, "assertive");
+            window.helpers?.announce?.(MSG_LOAD_FAILED_RETRY, "assertive");
           })
           .finally(() => {
             delete more.dataset.loading;
@@ -937,7 +934,10 @@
           applyCommentClamping(list);
         }
         if (addedCount > 0) {
-          announce(I18n.t("Loaded %(count)s more comments", { count: addedCount }), "polite");
+          window.helpers?.announce?.(
+            I18n.t("Loaded %(count)s more comments", { count: addedCount }),
+            "polite"
+          );
         }
         const cursorRepeated = cursorEl && cursorEl.dataset.nextOffset === previousNext;
         const isEnd =
@@ -962,7 +962,7 @@
         setLoadMoreErrorState(moreBtn, true);
         if (label) label.textContent = MSG_LOAD_FAILED_RETRY;
         if (moreBtn) moreBtn.disabled = false;
-        announce(MSG_LOAD_FAILED_RETRY, "assertive");
+        window.helpers?.announce?.(MSG_LOAD_FAILED_RETRY, "assertive");
       } finally {
         commentsLoading = false;
       }
@@ -1099,7 +1099,7 @@
           paintSortButtons(prevMode);
           const errorMsg = mode === "2" ? MSG_SORT_FAILED_NEWEST : MSG_SORT_FAILED_HOT;
           setSortErrorBanner(errorMsg, mode);
-          announce(errorMsg, "assertive");
+          window.helpers?.announce?.(errorMsg, "assertive");
         },
       });
     }
@@ -1191,7 +1191,7 @@
             console.error("[comments] inline retry failed:", err);
             inlineRetryBtn.disabled = false;
             if (retryLabel) retryLabel.textContent = MSG_RETRY;
-            announce(MSG_LOAD_FAILED, "assertive");
+            window.helpers?.announce?.(MSG_LOAD_FAILED, "assertive");
           },
         });
         return;
@@ -1232,7 +1232,7 @@
         .catch(() => {
           setSubErrorState(btn, true, ["text-primary"]);
           if (span) span.textContent = MSG_LOAD_FAILED_RETRY;
-          announce(MSG_LOAD_FAILED_RETRY, "assertive");
+          window.helpers?.announce?.(MSG_LOAD_FAILED_RETRY, "assertive");
         })
         .finally(() => {
           delete slot.dataset.loading;

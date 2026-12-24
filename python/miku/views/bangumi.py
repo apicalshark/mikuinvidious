@@ -16,11 +16,22 @@ import miku.state as shared
 from miku.api import bangumi
 from miku.api.bvid import av2bv
 from miku.api.exceptions import ArgsException
-from miku.core.rate_limit import RATE_LIMITS, get_client_ip, rate_limit
+from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
 from miku.core.singleflight import SingleflightGroup
 from miku.media.nyaa import search_nyaa
-from miku.services.pgc import get_pgc_season_by_ep, get_pgc_season_by_ssid, is_usable_pgc_season, season_cache_key
-from miku.views.cache_helpers import cached_singleflight_load, html_cache_response, is_nonempty_list_payload
+from miku.services.pgc import (
+    get_pgc_season_by_ep,
+    get_pgc_season_by_ssid,
+    is_usable_pgc_season,
+    normalize_pgc_seasons,
+    season_cache_key,
+)
+from miku.views.cache_helpers import (
+    cached_singleflight_load,
+    html_cache_response,
+    is_entry_within_ttl,
+    is_nonempty_list_payload,
+)
 
 bangumi_bp = Blueprint("bangumi", __name__, url_prefix="/bangumi")
 _bangumi_sf = SingleflightGroup()
@@ -192,26 +203,6 @@ def _collect_hub_sections(main_raw, extra_raw) -> tuple[list[dict], list[dict]]:
     return sections, flat_episodes
 
 
-def _normalize_sibling_seasons(raw_seasons) -> list[dict]:
-    if not isinstance(raw_seasons, list):
-        return []
-    out: list[dict] = []
-    for item in raw_seasons:
-        if not isinstance(item, dict):
-            continue
-        sid = item.get("season_id")
-        if sid is None:
-            continue
-        out.append(
-            {
-                "season_id": sid,
-                "season_title": str(item.get("season_title") or item.get("title") or "").strip(),
-                "badge": str(item.get("badge") or "").strip(),
-            }
-        )
-    return out
-
-
 def _season_missing_hub_metadata(season: dict) -> bool:
     if not isinstance(season, dict) or not season.get("title"):
         return True
@@ -228,7 +219,7 @@ def _meta_from_season(season: dict) -> dict:
         "new_ep": season.get("new_ep") if isinstance(season.get("new_ep"), dict) else {},
         "rating": season.get("rating") if isinstance(season.get("rating"), dict) else None,
         "stat": season.get("stat") if isinstance(season.get("stat"), dict) else {},
-        "seasons": _normalize_sibling_seasons(season.get("seasons")),
+        "seasons": normalize_pgc_seasons(season.get("seasons")),
     }
 
 
@@ -251,7 +242,7 @@ def _merge_legacy_meta(meta: dict, raw_media: dict) -> dict:
     if not merged.get("stat") and isinstance(raw_media.get("stat"), dict):
         merged["stat"] = raw_media["stat"]
     if not merged.get("seasons") and isinstance(raw_media.get("seasons"), list):
-        merged["seasons"] = _normalize_sibling_seasons(raw_media["seasons"])
+        merged["seasons"] = normalize_pgc_seasons(raw_media["seasons"])
     return merged
 
 
@@ -453,7 +444,7 @@ def _build_bangumi_season(res: dict, ep_id: int, current_ep: dict) -> dict:
         "cover": season_cover,
         "ep_count": len(flat_ep_ids),
         "sections": sections,
-        "seasons": _normalize_sibling_seasons(res.get("seasons")),
+        "seasons": normalize_pgc_seasons(res.get("seasons")),
         "current_ep_id": ep_id,
         "current_ep_label": _format_bangumi_ep_title(current_ep, ep_id),
         "prev_ep_id": prev_ep_id,
@@ -575,31 +566,11 @@ async def _render_nyaa_response_payload(data: dict) -> dict:
     return {"sidebar_html": sidebar_html, "ep_torrents": data["ep_torrents"]}
 
 
-async def _nyaa_ip_key(req) -> str:
-    """One bucket per client IP across every season (path embeds ssid)."""
-    return f"{get_client_ip(req)}:nyaa"
-
-
 _UNSET = object()
 
 
-def _is_entry_within_ttl(entry, max_age_seconds: float, *, now: float) -> bool:
-    if not isinstance(entry, dict):
-        return False
-    fetched_at = entry.get("fetched_at")
-    if fetched_at is None:
-        return True
-    if isinstance(fetched_at, bool):
-        return False
-    try:
-        age = now - float(fetched_at)
-    except TypeError, ValueError:
-        return False
-    return 0 <= age <= max_age_seconds
-
-
 @bangumi_bp.route("/api/nyaa/<int:ssid>")
-@rate_limit(**RATE_LIMITS["search"], key_func=_nyaa_ip_key)
+@rate_limit(**RATE_LIMITS["search"], key_func=ip_family_key("nyaa"))
 async def bangumi_nyaa_api(ssid):
     if not shared.appconf["site"]["nyaa_bangumi"]:
         return jsonify(_empty_nyaa_payload())
@@ -613,8 +584,8 @@ async def bangumi_nyaa_api(ssid):
             max(NYAA_CACHE_TTL, bangumi_ttl),
         )
         now = time.time()
-        cached = raw_nyaa if _is_entry_within_ttl(raw_nyaa, NYAA_CACHE_TTL, now=now) else None
-        prefetched_bg = raw_bg if _is_entry_within_ttl(raw_bg, bangumi_ttl, now=now) else None
+        cached = raw_nyaa if is_entry_within_ttl(raw_nyaa, NYAA_CACHE_TTL, now=now) else None
+        prefetched_bg = raw_bg if is_entry_within_ttl(raw_bg, bangumi_ttl, now=now) else None
     else:
         cached = await shared.cache_get(cache_key, NYAA_CACHE_TTL)
     if _is_valid_nyaa_data(cached):

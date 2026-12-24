@@ -10,7 +10,7 @@ from quart import Response, request
 import miku.media.transformers as transformers
 from miku.api import live, live_area
 from miku.core.ip_slots import PerIpSlotLimiter
-from miku.core.rate_limit import RATE_LIMITS, get_client_ip, rate_limit
+from miku.core.rate_limit import RATE_LIMITS, get_client_ip, ip_family_key, rate_limit
 from miku.core.singleflight import SingleflightGroup
 from miku.media.live_manager import expand_live_url_candidates, normalize_live_cdn_route
 from miku.services.cache import run_with_breaker
@@ -314,13 +314,8 @@ class LiveChatManager:
 live_chat_manager = LiveChatManager()
 
 
-async def _live_chat_rate_key(req) -> str:
-    """Per-IP bucket shared across all /live/chat/<room_id> rooms."""
-    return f"{get_client_ip(req)}:live_chat"
-
-
 @app.route("/live/chat/<int:room_id>")
-@rate_limit(**RATE_LIMITS["strict"], key_func=_live_chat_rate_key)
+@rate_limit(**RATE_LIMITS["strict"], key_func=ip_family_key("live_chat"))
 async def live_chat_sse(room_id):
     slot = live_chat_slots.try_acquire(get_client_ip(request))
     if slot is None:

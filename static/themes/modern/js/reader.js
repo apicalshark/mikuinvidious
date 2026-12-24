@@ -35,12 +35,6 @@
     }
   }
 
-  function announce(msg, politeness) {
-    if (window.helpers && typeof window.helpers.announce === "function") {
-      window.helpers.announce(msg, politeness || "polite");
-    }
-  }
-
   function initCoverGallery(openLightbox) {
     var gallery = document.querySelector("[data-reader-gallery]");
     if (!gallery) return;
@@ -374,7 +368,7 @@
         var finish = function () {
           var span = copyBtn.querySelector("span");
           if (span) span.textContent = copiedLabelText;
-          announce(copiedLabelText, "polite");
+          window.helpers?.announce?.(copiedLabelText, "polite");
           if (resetTimer) window.clearTimeout(resetTimer);
           resetTimer = window.setTimeout(function () {
             if (span) span.textContent = copyLabelText;

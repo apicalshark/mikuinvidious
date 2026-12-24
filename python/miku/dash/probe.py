@@ -19,8 +19,6 @@ from miku.dash.common import (
     _get_dash_cdn_tiers,
     _is_dead_dash_url,
     _is_host_locked_url,
-    _is_mcdn_url,
-    _is_rewritable_bilivideo_host,
     _is_safe_dash_url,
     _is_safe_dash_url_async,
     _note_mirror_bad,
@@ -28,6 +26,7 @@ from miku.dash.common import (
     _note_mirror_ok,
 )
 from miku.dash.fetch import _playurl_url_expiry
+from miku.media.cdn import is_mcdn_url, is_rewritable_bilivideo_host
 from miku.media.stream import (
     CdnConnectError,
     CdnConnection,
@@ -59,7 +58,7 @@ def reset_probe_state() -> None:
 def _is_valid_probe_sample(sample_url: str | None) -> bool:
     if not sample_url or not isinstance(sample_url, str):
         return False
-    if _is_mcdn_url(sample_url) or _is_host_locked_url(sample_url):
+    if is_mcdn_url(sample_url) or _is_host_locked_url(sample_url):
         return False
     try:
         parsed = urlparse(sample_url)
@@ -68,7 +67,7 @@ def _is_valid_probe_sample(sample_url: str | None) -> bool:
     if parsed.scheme not in ("http", "https"):
         return False
     host = (parsed.hostname or "").lower()
-    if not _is_rewritable_bilivideo_host(host):
+    if not is_rewritable_bilivideo_host(host):
         return False
     expiry = _playurl_url_expiry(sample_url)
     if expiry is not None and time.time() > expiry - 10:
@@ -95,7 +94,7 @@ def _pick_pool_representatives(sample_url: str, hosts: Sequence[str] | None = No
     seen_pools: set[str] = set()
     for raw_host in [*catalog, *([sample_host] if sample_host else [])]:
         host = (raw_host or "").strip().lower()
-        if not _is_rewritable_bilivideo_host(host):
+        if not is_rewritable_bilivideo_host(host):
             continue
         pool = _dash_host_pool(host)
         if not pool or pool in seen_pools:
@@ -108,7 +107,7 @@ def _pick_pool_representatives(sample_url: str, hosts: Sequence[str] | None = No
 def _is_valid_extra_probe_url(url: str | None) -> bool:
     if not url or not isinstance(url, str):
         return False
-    if _is_mcdn_url(url) or _is_dead_dash_url(url):
+    if is_mcdn_url(url) or _is_dead_dash_url(url):
         return False
     try:
         parsed = urlparse(url)
@@ -117,7 +116,7 @@ def _is_valid_extra_probe_url(url: str | None) -> bool:
     if parsed.scheme not in ("http", "https"):
         return False
     host = (parsed.hostname or "").lower()
-    if not host or _is_rewritable_bilivideo_host(host):
+    if not host or is_rewritable_bilivideo_host(host):
         return False
     if not _is_safe_dash_url(url):
         return False
@@ -263,7 +262,7 @@ async def _probe_single_host(
     timeout: float,
     sem: asyncio.Semaphore,
 ) -> tuple[str, dict]:
-    if not _is_rewritable_bilivideo_host(host):
+    if not is_rewritable_bilivideo_host(host):
         return host, {"skipped": True}
     probe_url = urlunparse(parsed_sample._replace(netloc=host))
     return await _probe_single_url(host, probe_url, base_headers, proxy_url, range_bytes, timeout, sem)

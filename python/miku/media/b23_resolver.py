@@ -58,6 +58,11 @@ def _is_valid_domain(hostname: str, target_domain: str) -> bool:
     return h == target_domain or h.endswith("." + target_domain)
 
 
+def is_bilibili_domain(hostname: str) -> bool:
+    """Return True when *hostname* is ``bilibili.com`` or a subdomain of it."""
+    return _is_valid_domain(hostname, "bilibili.com")
+
+
 def match_shortlink_domain(hostname: str) -> str | None:
     """Return the canonical shortlink domain if *hostname* matches a Bilibili shortlink host."""
     if not hostname:
@@ -79,6 +84,30 @@ def build_local_shortlink_path(domain: str, short_id: str) -> str:
     if canonical == "b23.tv":
         return f"/b23/{short_id}"
     return f"/b23/{short_id}?host={canonical}"
+
+
+def rewrite_parsed_shortlink(parsed) -> tuple[bool, str | None]:
+    """Rewrite a parsed shortlink URL into a local ``/b23/<short_id>`` path.
+
+    Returns ``(is_shortlink_host, rewritten_path)`` so callers can distinguish
+    non-shortlink hosts ``(False, None)`` from invalid shortlinks ``(True, None)``.
+    """
+    host = (parsed.hostname or "").lower()
+    short_domain = match_shortlink_domain(host)
+    if not short_domain:
+        return False, None
+    if parsed.scheme not in ("http", "https"):
+        return True, None
+    path = parsed.path or ""
+    if not path.startswith("/") or path.startswith("//"):
+        return True, None
+    short_id = path[1:].rstrip("/")
+    if "/" in short_id or not B23_SHORT_ID_RE.fullmatch(short_id):
+        return True, None
+    rewritten = build_local_shortlink_path(short_domain, short_id)
+    if parsed.fragment:
+        rewritten = f"{rewritten}#{parsed.fragment}"
+    return True, rewritten
 
 
 def extract_b23_or_bili_url(text: str) -> str | None:

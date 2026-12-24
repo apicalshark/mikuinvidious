@@ -1,3 +1,64 @@
+{% macro _player_icon(name, cls='', attr='', stroke_width='2') %}
+    {% if name == "play" %}
+        <svg {% if attr %}{{ attr }} {% endif %}class="{{ cls }}"
+             viewBox="0 0 24 24"
+             aria-hidden="true">
+            <path d="M8 5.14v14l11-7-11-7z" />
+        </svg>
+    {% else %}
+        <svg {% if attr %}{{ attr }} {% endif %}class="{{ cls }}"
+             viewBox="0 0 24 24"
+             fill="none"
+             stroke="currentColor"
+             stroke-width="{{ stroke_width }}"
+             stroke-linecap="round"
+             stroke-linejoin="round"
+             aria-hidden="true">
+            {% if name == "chevron_down" %}
+                <path d="m6 9 6 6 6-6" />
+            {% elif name == "replay" %}
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                <path d="M3 3v5h5" />
+            {% elif name == "vol_high" %}
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+            {% elif name == "vol_muted" %}
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                <line x1="22" y1="9" x2="16" y2="15" />
+                <line x1="16" y1="9" x2="22" y2="15" />
+            {% elif name == "loop" %}
+                <polyline points="17 1 21 5 17 9" />
+                <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+                <polyline points="7 23 3 19 7 15" />
+                <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+            {% elif name == "danmaku" %}
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                <line x1="7" y1="9" x2="17" y2="9" />
+                <line x1="7" y1="13" x2="13" y2="13" />
+            {% elif name == "list" %}
+                <line x1="8" y1="6" x2="21" y2="6" />
+                <line x1="8" y1="12" x2="21" y2="12" />
+                <line x1="8" y1="18" x2="21" y2="18" />
+                <line x1="3" y1="6" x2="3.01" y2="6" />
+                <line x1="3" y1="12" x2="3.01" y2="12" />
+                <line x1="3" y1="18" x2="3.01" y2="18" />
+            {% elif name == "close" %}
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+            {% elif name == "check" %}
+                <path d="M20 6 9 17l-5-5" />
+            {% elif name == "sliders" %}
+                <line x1="4" y1="6" x2="20" y2="6" />
+                <line x1="4" y1="12" x2="20" y2="12" />
+                <line x1="4" y1="18" x2="20" y2="18" />
+                <circle cx="9" cy="6" r="2" fill="currentColor" />
+                <circle cx="15" cy="12" r="2" fill="currentColor" />
+                <circle cx="11" cy="18" r="2" fill="currentColor" />
+            {% endif %}
+        </svg>
+    {% endif %}
+{% endmacro %}
 {% macro video_player(vid, vinfo, idx, supported_src, is_live=False, is_dash=False, dash_url='', subtitles=[], paywall=False, is_audio=False, download_options=None, is_progressive_audio=False, vset=None, ato=False, prev_url='', next_url='', ep_id=None) %}
     {% set _part_pages = vset if vset else (vinfo.get('pages') if vinfo is mapping else []) %}
     {% set _part_label = ('P' ~ _part_pages[idx]['page'] ~ ': ' ~ _part_pages[idx]['part']) if (_part_pages and _part_pages|length > 1 and not is_live and idx < _part_pages|length) else '' %}
@@ -87,17 +148,7 @@
                                         aria-controls="chapters-menu"
                                         class="hidden miku-chapter-pill miku-audio-chapter-pill max-w-full cursor-pointer touch-manipulation items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium outline-none transition-colors active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white">
                                     <span data-chapter-pill-label class="truncate"></span>
-                                    <svg data-chapter-pill-chevron
-                                         class="size-3.5 shrink-0 transition-transform duration-150"
-                                         viewBox="0 0 24 24"
-                                         fill="none"
-                                         stroke="currentColor"
-                                         stroke-width="2"
-                                         stroke-linecap="round"
-                                         stroke-linejoin="round"
-                                         aria-hidden="true">
-                                        <path d="m6 9 6 6 6-6" />
-                                    </svg>
+                                    {{ _player_icon('chevron_down', 'size-3.5 shrink-0 transition-transform duration-150', 'data-chapter-pill-chevron') }}
                                 </button>
                             {% endif %}
                         </div>
@@ -107,26 +158,10 @@
             {% if is_live %}
                 <video id="player" poster="{{ vinfo['pic']|pic }}" playsinline crossorigin>
                 </video>
-            {% elif is_dash %}
-                <video id="player"
-                       {% if is_audio %}class="z-2 bg-transparent! opacity-0 pointer-events-none"{% endif %}
-                       data-dash-url="{{ dash_url }}"
-                       {% if not is_audio %}data-danmaku-url="{{ (vid ~ ':' ~ idx) | danmaku_url }}"{% endif %}
-                       {% if not is_audio %}poster="{{ vinfo['pic']|pic }}"{% endif %}
-                       playsinline
-                       crossorigin
-                       preload="none">
-                    {% for sub in subtitles %}
-                        <track kind="subtitles"
-                               srclang="{{ sub['srclang'] }}"
-                               label="{{ sub['label'] }}"
-                               src="{{ (vid ~ ':' ~ idx ~ ':' ~ sub['lan']) | subtitle_url }}" />
-                    {% endfor %}
-                </video>
             {% else %}
                 <video id="player"
                        {% if is_audio %}class="z-2 bg-transparent! opacity-0 pointer-events-none"{% endif %}
-                       {% if supported_src %}src="/proxy/video/{{ vid }}_{{ idx }}_{{ supported_src[0]['quality'] }}{{ supported_src[0]['ext'] if supported_src[0]['ext'] else '' }}"{% endif %}
+                       {% if is_dash %}data-dash-url="{{ dash_url }}"{% elif supported_src %}src="/proxy/video/{{ vid }}_{{ idx }}_{{ supported_src[0]['quality'] }}{{ supported_src[0]['ext'] if supported_src[0]['ext'] else '' }}"{% endif %}
                        {% if not is_audio %}data-danmaku-url="{{ (vid ~ ':' ~ idx) | danmaku_url }}"{% endif %}
                        {% if not is_audio %}poster="{{ vinfo['pic']|pic }}"{% endif %}
                        playsinline
@@ -238,11 +273,7 @@
                             <button type="button"
                                     data-up-next-play
                                     class="flex-1 py-1.5 sm:py-2 px-3 sm:px-4 rounded-full bg-primary text-on-primary text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90 active:scale-95 transition-all cursor-pointer">
-                                <svg class="size-3.5 sm:size-4 fill-current"
-                                     viewBox="0 0 24 24"
-                                     aria-hidden="true">
-                                    <path d="M8 5.14v14l11-7-11-7z" />
-                                </svg>
+                                {{ _player_icon('play', 'size-3.5 sm:size-4 fill-current') }}
                                 <span>{{ _("Play now") }}</span>
                             </button>
                             <button type="button"
@@ -253,17 +284,7 @@
                             <button type="button"
                                     data-up-next-replay
                                     class="py-1.5 sm:py-2 px-2.5 sm:px-3 rounded-full text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface text-xs sm:text-sm font-semibold inline-flex items-center gap-1 active:scale-95 transition-all cursor-pointer">
-                                <svg class="size-3.5 sm:size-4"
-                                     viewBox="0 0 24 24"
-                                     fill="none"
-                                     stroke="currentColor"
-                                     stroke-width="2"
-                                     stroke-linecap="round"
-                                     stroke-linejoin="round"
-                                     aria-hidden="true">
-                                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-                                    <path d="M3 3v5h5" />
-                                </svg>
+                                {{ _player_icon('replay', 'size-3.5 sm:size-4') }}
                                 <span>{{ _("Replay") }}</span>
                             </button>
                         </div>
@@ -386,30 +407,14 @@
                                     aria-label="{{ _('Play') }}"
                                     title="{{ _('Play') }}"
                                     class="{{ 'miku-audio-play-btn relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full outline-none transition-transform duration-150 ease-out motion-reduce:transition-none active:scale-95 shadow-sm focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white' if is_audio else 'relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
-                                <svg data-icon-play
-                                     class="size-5 fill-current"
-                                     viewBox="0 0 24 24"
-                                     aria-hidden="true">
-                                    <path d="M8 5.14v14l11-7-11-7z" />
-                                </svg>
+                                {{ _player_icon('play', 'size-5 fill-current', 'data-icon-play') }}
                                 <svg data-icon-pause
                                      class="hidden size-5 fill-current"
                                      viewBox="0 0 24 24"
                                      aria-hidden="true">
                                     <path d="M6 5h4v14H6zm8 0h4v14h-4z" />
                                 </svg>
-                                <svg data-icon-replay
-                                     class="hidden size-5"
-                                     viewBox="0 0 24 24"
-                                     fill="none"
-                                     stroke="currentColor"
-                                     stroke-width="2"
-                                     stroke-linecap="round"
-                                     stroke-linejoin="round"
-                                     aria-hidden="true">
-                                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-                                    <path d="M3 3v5h5" />
-                                </svg>
+                                {{ _player_icon('replay', 'hidden size-5', 'data-icon-replay') }}
                             </button>
                             {% if is_audio and not is_live %}
                                 <button type="button"
@@ -458,19 +463,7 @@
                                     aria-label="{{ _('Mute') }}"
                                     title="{{ _('Mute') }}"
                                     class="{{ 'miku-audio-ctrl-btn relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white' if is_audio else 'relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
-                                <svg data-icon-vol-high
-                                     class="size-5"
-                                     viewBox="0 0 24 24"
-                                     fill="none"
-                                     stroke="currentColor"
-                                     stroke-width="2"
-                                     stroke-linecap="round"
-                                     stroke-linejoin="round"
-                                     aria-hidden="true">
-                                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                                    <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-                                    <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-                                </svg>
+                                {{ _player_icon('vol_high', 'size-5', 'data-icon-vol-high') }}
                                 <svg data-icon-vol-low
                                      class="hidden size-5"
                                      viewBox="0 0 24 24"
@@ -483,19 +476,7 @@
                                     <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
                                     <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
                                 </svg>
-                                <svg data-icon-vol-muted
-                                     class="hidden size-5"
-                                     viewBox="0 0 24 24"
-                                     fill="none"
-                                     stroke="currentColor"
-                                     stroke-width="2"
-                                     stroke-linecap="round"
-                                     stroke-linejoin="round"
-                                     aria-hidden="true">
-                                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                                    <line x1="22" y1="9" x2="16" y2="15" />
-                                    <line x1="16" y1="9" x2="22" y2="15" />
-                                </svg>
+                                {{ _player_icon('vol_muted', 'hidden size-5', 'data-icon-vol-muted') }}
                             </button>
                             <div data-volume-slider
                                  role="slider"
@@ -544,17 +525,7 @@
                                     aria-controls="chapters-menu"
                                     class="hidden miku-chapter-pill h-10 @max-md:h-9 max-w-28 sm:max-w-44 md:max-w-52 min-w-0 cursor-pointer touch-manipulation items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 @max-md:px-2.5 text-xs font-medium text-white/95 outline-none transition-colors hover:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
                                 <span data-chapter-pill-label class="truncate"></span>
-                                <svg data-chapter-pill-chevron
-                                     class="size-3.5 shrink-0 text-white/75 transition-transform duration-150"
-                                     viewBox="0 0 24 24"
-                                     fill="none"
-                                     stroke="currentColor"
-                                     stroke-width="2"
-                                     stroke-linecap="round"
-                                     stroke-linejoin="round"
-                                     aria-hidden="true">
-                                    <path d="m6 9 6 6 6-6" />
-                                </svg>
+                                {{ _player_icon('chevron_down', 'size-3.5 shrink-0 text-white/75 transition-transform duration-150', 'data-chapter-pill-chevron') }}
                             </button>
                         {% endif %}
                     </div>
@@ -568,19 +539,7 @@
                                     title="{{ _('Loop') }}"
                                     aria-pressed="false"
                                     class="{{ 'miku-bar-btn miku-audio-ctrl-btn relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-[transform,color,background-color] duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white' if is_audio else 'miku-bar-btn relative inline-flex @max-md:hidden size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color,background-color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
-                                <svg class="size-5"
-                                     viewBox="0 0 24 24"
-                                     fill="none"
-                                     stroke="currentColor"
-                                     stroke-width="2"
-                                     stroke-linecap="round"
-                                     stroke-linejoin="round"
-                                     aria-hidden="true">
-                                    <polyline points="17 1 21 5 17 9" />
-                                    <path d="M3 11V9a4 4 0 0 1 4-4h14" />
-                                    <polyline points="7 23 3 19 7 15" />
-                                    <path d="M21 13v2a4 4 0 0 1-4 4H3" />
-                                </svg>
+                                {{ _player_icon('loop', 'size-5') }}
                             </button>
                         {% endif %}
                         {% if not is_audio %}
@@ -590,18 +549,7 @@
                                     title="{{ _('Toggle danmaku') }}"
                                     aria-pressed="true"
                                     class="miku-bar-btn relative inline-flex @max-md:hidden size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
-                                <svg class="size-5"
-                                     viewBox="0 0 24 24"
-                                     fill="none"
-                                     stroke="currentColor"
-                                     stroke-width="2"
-                                     stroke-linecap="round"
-                                     stroke-linejoin="round"
-                                     aria-hidden="true">
-                                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                                    <line x1="7" y1="9" x2="17" y2="9" />
-                                    <line x1="7" y1="13" x2="13" y2="13" />
-                                </svg>
+                                {{ _player_icon('danmaku', 'size-5') }}
                             </button>
                         {% endif %}
                         {% if is_audio and not is_live %}
@@ -677,21 +625,7 @@
                                         <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
                                     </svg>
                                 {% else %}
-                                    <svg class="size-5"
-                                         viewBox="0 0 24 24"
-                                         fill="none"
-                                         stroke="currentColor"
-                                         stroke-width="2"
-                                         stroke-linecap="round"
-                                         stroke-linejoin="round"
-                                         aria-hidden="true">
-                                        <line x1="8" y1="6" x2="21" y2="6" />
-                                        <line x1="8" y1="12" x2="21" y2="12" />
-                                        <line x1="8" y1="18" x2="21" y2="18" />
-                                        <line x1="3" y1="6" x2="3.01" y2="6" />
-                                        <line x1="3" y1="12" x2="3.01" y2="12" />
-                                        <line x1="3" y1="18" x2="3.01" y2="18" />
-                                    </svg>
+                                    {{ _player_icon('list', 'size-5') }}
                                 {% endif %}
                             </button>
                             <button type="button"
@@ -795,17 +729,7 @@
                                 data-chapters-close
                                 aria-label="{{ _('Close') }}"
                                 class="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-white/60 transition-colors hover:bg-white/10 hover:text-white outline-none focus-visible:ring-2 focus-visible:ring-white">
-                            <svg class="size-3.5"
-                                 viewBox="0 0 24 24"
-                                 fill="none"
-                                 stroke="currentColor"
-                                 stroke-width="2"
-                                 stroke-linecap="round"
-                                 stroke-linejoin="round"
-                                 aria-hidden="true">
-                                <line x1="18" y1="6" x2="6" y2="18" />
-                                <line x1="6" y1="6" x2="18" y2="18" />
-                            </svg>
+                            {{ _player_icon('close', 'size-3.5') }}
                         </button>
                     </div>
                     <div id="chapters-list"
@@ -846,17 +770,7 @@
                                 data-stats-close
                                 aria-label="{{ _('Close') }}"
                                 class="inline-flex size-6 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/15 hover:text-white outline-none focus-visible:ring-2 focus-visible:ring-white/70">
-                            <svg class="size-3.5"
-                                 viewBox="0 0 24 24"
-                                 fill="none"
-                                 stroke="currentColor"
-                                 stroke-width="2"
-                                 stroke-linecap="round"
-                                 stroke-linejoin="round"
-                                 aria-hidden="true">
-                                <line x1="18" y1="6" x2="6" y2="18" />
-                                <line x1="6" y1="6" x2="18" y2="18" />
-                            </svg>
+                            {{ _player_icon('close', 'size-3.5') }}
                         </button>
                     </div>
                 </div>
@@ -939,17 +853,7 @@
                                 data-shortcuts-close
                                 aria-label="{{ _('Close keyboard shortcuts') }}"
                                 class="size-8 shrink-0 rounded-full bg-white/10 hover:bg-white/20 text-white/75 hover:text-white inline-flex items-center justify-center transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white">
-                            <svg class="size-4"
-                                 viewBox="0 0 24 24"
-                                 fill="none"
-                                 stroke="currentColor"
-                                 stroke-width="2"
-                                 stroke-linecap="round"
-                                 stroke-linejoin="round"
-                                 aria-hidden="true">
-                                <line x1="18" y1="6" x2="6" y2="18" />
-                                <line x1="6" y1="6" x2="18" y2="18" />
-                            </svg>
+                            {{ _player_icon('close', 'size-4') }}
                         </button>
                     </div>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4">
@@ -1159,17 +1063,7 @@
                                 aria-label="{{ _('Close') }}"
                                 title="{{ _('Close') }}"
                                 class="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-white/75 hover:bg-white/15 hover:text-white active:scale-95 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white">
-                            <svg class="size-4"
-                                 viewBox="0 0 24 24"
-                                 fill="none"
-                                 stroke="currentColor"
-                                 stroke-width="2"
-                                 stroke-linecap="round"
-                                 stroke-linejoin="round"
-                                 aria-hidden="true">
-                                <line x1="18" y1="6" x2="6" y2="18" />
-                                <line x1="6" y1="6" x2="18" y2="18" />
-                            </svg>
+                            {{ _player_icon('close', 'size-4') }}
                         </button>
                     </div>
                     <div data-player-drawer-tabs
@@ -1200,17 +1094,7 @@
                                 data-mobile-sheet-close
                                 aria-label="{{ _('Close') }}"
                                 class="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-white/75 transition-colors hover:bg-white/10 hover:text-white active:scale-95">
-                            <svg class="size-4"
-                                 viewBox="0 0 24 24"
-                                 fill="none"
-                                 stroke="currentColor"
-                                 stroke-width="2"
-                                 stroke-linecap="round"
-                                 stroke-linejoin="round"
-                                 aria-hidden="true">
-                                <line x1="18" y1="6" x2="6" y2="18" />
-                                <line x1="6" y1="6" x2="18" y2="18" />
-                            </svg>
+                            {{ _player_icon('close', 'size-4') }}
                         </button>
                     </div>
                     <div data-mobile-sheet-settings
@@ -1221,32 +1105,8 @@
                                         data-mobile-mute-btn
                                         aria-label="{{ _('Mute') }}"
                                         class="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-white/80 transition-colors hover:bg-white/10 hover:text-white">
-                                    <svg data-mobile-icon-vol-high
-                                         class="size-4"
-                                         viewBox="0 0 24 24"
-                                         fill="none"
-                                         stroke="currentColor"
-                                         stroke-width="2"
-                                         stroke-linecap="round"
-                                         stroke-linejoin="round"
-                                         aria-hidden="true">
-                                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-                                        <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-                                    </svg>
-                                    <svg data-mobile-icon-vol-muted
-                                         class="hidden size-4"
-                                         viewBox="0 0 24 24"
-                                         fill="none"
-                                         stroke="currentColor"
-                                         stroke-width="2"
-                                         stroke-linecap="round"
-                                         stroke-linejoin="round"
-                                         aria-hidden="true">
-                                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                                        <line x1="22" y1="9" x2="16" y2="15" />
-                                        <line x1="16" y1="9" x2="22" y2="15" />
-                                    </svg>
+                                    {{ _player_icon('vol_high', 'size-4', 'data-mobile-icon-vol-high') }}
+                                    {{ _player_icon('vol_muted', 'hidden size-4', 'data-mobile-icon-vol-muted') }}
                                 </button>
                                 <div data-mobile-volume-slider
                                      role="slider"
@@ -1352,33 +1212,26 @@
                                 </span>
                             </button>
                         {% endmacro %}
+                        {% macro _mobile_settings_switch(switch_attr, knob_attr, check_attr, aria_label, checked=false) %}
+                            <button type="button"
+                                    {{ switch_attr }}
+                                    role="switch"
+                                    aria-checked="{{ 'true' if checked else 'false' }}"
+                                    aria-label="{{ aria_label }}"
+                                    class="{{ 'flex h-6 w-11 shrink-0 cursor-pointer items-center justify-end rounded-full bg-[var(--player-primary,#ff97b5)] p-1 transition-colors duration-200' if checked else 'flex h-6 w-11 shrink-0 cursor-pointer items-center justify-start rounded-full bg-white/20 p-1 transition-colors duration-200' }}">
+                                <span {{ knob_attr }}
+                                      class="{{ 'flex size-4 items-center justify-center rounded-full bg-[var(--player-on-primary,#000)] shadow-sm transition-transform duration-200' if checked else 'flex size-4 items-center justify-center rounded-full bg-white/70 shadow-sm transition-transform duration-200' }}">
+                                    {{ _player_icon('check', 'size-2.5 text-[var(--player-primary,#ff97b5)]' if checked else 'hidden size-2.5 text-[var(--player-primary,#ff97b5)]', check_attr, '3') }}
+                                </span>
+                            </button>
+                        {% endmacro %}
                         {% macro _mobile_settings_switch_row(switch_attr, knob_attr, check_attr, label, aria_label, checked=false) %}
                             <div class="flex min-h-10 w-full min-w-0 items-center justify-between gap-2 px-3 py-2">
                                 <span class="flex min-w-0 flex-1 items-center gap-2.5">
                                     {{ caller() }}
                                     <span class="truncate text-[13px] font-medium text-white">{{ label }}</span>
                                 </span>
-                                <button type="button"
-                                        {{ switch_attr }}
-                                        role="switch"
-                                        aria-checked="{{ 'true' if checked else 'false' }}"
-                                        aria-label="{{ aria_label }}"
-                                        class="{{ 'flex h-6 w-11 shrink-0 cursor-pointer items-center justify-end rounded-full bg-[var(--player-primary,#ff97b5)] p-1 transition-colors duration-200' if checked else 'flex h-6 w-11 shrink-0 cursor-pointer items-center justify-start rounded-full bg-white/20 p-1 transition-colors duration-200' }}">
-                                    <span {{ knob_attr }}
-                                          class="{{ 'flex size-4 items-center justify-center rounded-full bg-[var(--player-on-primary,#000)] shadow-sm transition-transform duration-200' if checked else 'flex size-4 items-center justify-center rounded-full bg-white/70 shadow-sm transition-transform duration-200' }}">
-                                        <svg {{ check_attr }}
-                                             class="{{ 'size-2.5 text-[var(--player-primary,#ff97b5)]' if checked else 'hidden size-2.5 text-[var(--player-primary,#ff97b5)]' }}"
-                                             viewBox="0 0 24 24"
-                                             fill="none"
-                                             stroke="currentColor"
-                                             stroke-width="3"
-                                             stroke-linecap="round"
-                                             stroke-linejoin="round"
-                                             aria-hidden="true">
-                                            <path d="M20 6 9 17l-5-5" />
-                                        </svg>
-                                    </span>
-                                </button>
+                                {{ _mobile_settings_switch(switch_attr, knob_attr, check_attr, aria_label, checked) }}
                             </div>
                         {% endmacro %}
                         <div data-mobile-options-card
@@ -1440,46 +1293,14 @@
                             {% if not is_live %}
                                 <div data-mobile-loop-section class="flex min-w-0 flex-col">
                                     {% call _mobile_settings_expandable_row('data-mobile-loop-row', _('Loop'), 'data-mobile-loop-chevron', 'data-mobile-loop-value', _('Off')) %}
-                                        <svg class="size-4 shrink-0 text-white/75"
-                                             viewBox="0 0 24 24"
-                                             fill="none"
-                                             stroke="currentColor"
-                                             stroke-width="2"
-                                             stroke-linecap="round"
-                                             stroke-linejoin="round"
-                                             aria-hidden="true">
-                                            <polyline points="17 1 21 5 17 9" />
-                                            <path d="M3 11V9a4 4 0 0 1 4-4h14" />
-                                            <polyline points="7 23 3 19 7 15" />
-                                            <path d="M21 13v2a4 4 0 0 1-4 4H3" />
-                                        </svg>
+                                        {{ _player_icon('loop', 'size-4 shrink-0 text-white/75') }}
                                     {% endcall %}
                                     <div data-mobile-loop-panel
                                          class="hidden min-w-0 flex-col gap-2 px-3 pt-0.5 pb-2.5">
                                         {% if not is_audio %}
                                             <div class="flex min-w-0 items-center justify-between gap-2">
                                                 <span class="text-xs font-medium text-white/85">{{ _("Loop video") }}</span>
-                                                <button type="button"
-                                                        data-mobile-loop-switch
-                                                        role="switch"
-                                                        aria-checked="false"
-                                                        aria-label="{{ _('Loop') }}"
-                                                        class="flex h-6 w-11 shrink-0 cursor-pointer items-center justify-start rounded-full bg-white/20 p-1 transition-colors duration-200">
-                                                    <span data-mobile-loop-knob
-                                                          class="flex size-4 items-center justify-center rounded-full bg-white/70 shadow-sm transition-transform duration-200">
-                                                        <svg data-mobile-loop-check
-                                                             class="hidden size-2.5 text-[var(--player-primary,#ff97b5)]"
-                                                             viewBox="0 0 24 24"
-                                                             fill="none"
-                                                             stroke="currentColor"
-                                                             stroke-width="3"
-                                                             stroke-linecap="round"
-                                                             stroke-linejoin="round"
-                                                             aria-hidden="true">
-                                                            <path d="M20 6 9 17l-5-5" />
-                                                        </svg>
-                                                    </span>
-                                                </button>
+                                                {{ _mobile_settings_switch('data-mobile-loop-switch', 'data-mobile-loop-knob', 'data-mobile-loop-check', _('Loop')) }}
                                             </div>
                                         {% endif %}
                                         <div class="grid min-w-0 grid-cols-3 gap-1.5">
@@ -1521,36 +1342,11 @@
                                     </svg>
                                 {% endcall %}
                                 {% call _mobile_settings_switch_row('data-mobile-danmaku-switch', 'data-mobile-danmaku-knob', 'data-mobile-danmaku-check', _('Danmaku'), _('Toggle danmaku'), true) %}
-                                    <svg class="size-4 shrink-0 text-white/75"
-                                         viewBox="0 0 24 24"
-                                         fill="none"
-                                         stroke="currentColor"
-                                         stroke-width="2"
-                                         stroke-linecap="round"
-                                         stroke-linejoin="round"
-                                         aria-hidden="true">
-                                        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                                        <line x1="7" y1="9" x2="17" y2="9" />
-                                        <line x1="7" y1="13" x2="13" y2="13" />
-                                    </svg>
+                                    {{ _player_icon('danmaku', 'size-4 shrink-0 text-white/75') }}
                                 {% endcall %}
                                 <div class="flex min-w-0 flex-col">
                                     {% call _mobile_settings_expandable_row('data-mobile-danmaku-settings-row', _('Danmaku settings'), 'data-mobile-danmaku-settings-chevron') %}
-                                        <svg class="size-4 shrink-0 text-white/75"
-                                             viewBox="0 0 24 24"
-                                             fill="none"
-                                             stroke="currentColor"
-                                             stroke-width="2"
-                                             stroke-linecap="round"
-                                             stroke-linejoin="round"
-                                             aria-hidden="true">
-                                            <line x1="4" y1="6" x2="20" y2="6" />
-                                            <line x1="4" y1="12" x2="20" y2="12" />
-                                            <line x1="4" y1="18" x2="20" y2="18" />
-                                            <circle cx="9" cy="6" r="2" fill="currentColor" />
-                                            <circle cx="15" cy="12" r="2" fill="currentColor" />
-                                            <circle cx="11" cy="18" r="2" fill="currentColor" />
-                                        </svg>
+                                        {{ _player_icon('sliders', 'size-4 shrink-0 text-white/75') }}
                                     {% endcall %}
                                     <div data-mobile-danmaku-settings-panel class="hidden min-w-0 flex-col"></div>
                                 </div>
@@ -1620,21 +1416,7 @@
                             <div data-mobile-chapters-section
                                  class="hidden min-w-0 shrink-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-white/[0.04]">
                                 {% call _mobile_settings_expandable_row('data-mobile-chapters-row', _('Chapters'), 'data-mobile-chapters-chevron', 'data-mobile-chapters-value', '', 'mobile-chapters-list') %}
-                                    <svg class="size-4 shrink-0 text-white/75"
-                                         viewBox="0 0 24 24"
-                                         fill="none"
-                                         stroke="currentColor"
-                                         stroke-width="2"
-                                         stroke-linecap="round"
-                                         stroke-linejoin="round"
-                                         aria-hidden="true">
-                                        <line x1="8" y1="6" x2="21" y2="6" />
-                                        <line x1="8" y1="12" x2="21" y2="12" />
-                                        <line x1="8" y1="18" x2="21" y2="18" />
-                                        <line x1="3" y1="6" x2="3.01" y2="6" />
-                                        <line x1="3" y1="12" x2="3.01" y2="12" />
-                                        <line x1="3" y1="18" x2="3.01" y2="18" />
-                                    </svg>
+                                    {{ _player_icon('list', 'size-4 shrink-0 text-white/75') }}
                                 {% endcall %}
                                 <div id="mobile-chapters-list"
                                      data-mobile-chapters-list
@@ -1689,21 +1471,7 @@
                         </div>
                         <div class="flex min-w-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-white/[0.04]">
                             {% call _mobile_settings_expandable_row('data-mobile-caption-settings-row', _('Caption settings'), 'data-mobile-caption-settings-chevron') %}
-                                <svg class="size-4 shrink-0 text-white/75"
-                                     viewBox="0 0 24 24"
-                                     fill="none"
-                                     stroke="currentColor"
-                                     stroke-width="2"
-                                     stroke-linecap="round"
-                                     stroke-linejoin="round"
-                                     aria-hidden="true">
-                                    <line x1="4" y1="6" x2="20" y2="6" />
-                                    <line x1="4" y1="12" x2="20" y2="12" />
-                                    <line x1="4" y1="18" x2="20" y2="18" />
-                                    <circle cx="9" cy="6" r="2" fill="currentColor" />
-                                    <circle cx="15" cy="12" r="2" fill="currentColor" />
-                                    <circle cx="11" cy="18" r="2" fill="currentColor" />
-                                </svg>
+                                {{ _player_icon('sliders', 'size-4 shrink-0 text-white/75') }}
                             {% endcall %}
                             <div data-mobile-caption-settings-panel class="hidden min-w-0 flex-col"></div>
                         </div>

@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import miku.api.client as api_client
 import miku.views.space as views_space
 from fake_api import FakeApi
+from fake_http import FakeHttpClient, FakeHttpResponse
 from fake_redis import FakeRedis
 from miku.api import user
 from miku.api.exceptions import ResponseCodeException
@@ -69,31 +70,25 @@ class SpaceFetchTests(unittest.IsolatedAsyncioTestCase):
     async def test_app_cursor_sends_signed_params_at_transport(self):
         import miku.api.client as api_client
 
-        captured = {}
-
-        class FakeResp:
-            status_code = 200
-            headers = {}
-
-            def json(self):
-                return {
-                    "code": 0,
-                    "data": {
-                        "count": 1,
-                        "item": [{"goto": "av", "param": "170001", "bvid": "BV17x411w7KC", "title": "T"}],
-                    },
-                }
-
-        class FakeClient:
-            async def request(self, **kwargs):
-                captured.update(kwargs)
-                return FakeResp()
+        fake_resp = FakeHttpResponse(
+            200,
+            json_data={
+                "code": 0,
+                "data": {
+                    "count": 1,
+                    "item": [{"goto": "av", "param": "170001", "bvid": "BV17x411w7KC", "title": "T"}],
+                },
+            },
+        )
+        fake_client = FakeHttpClient(response=fake_resp)
 
         with (
-            patch.object(api_client, "get_bili_client", AsyncMock(return_value=FakeClient())),
+            patch.object(api_client, "get_bili_client", AsyncMock(return_value=fake_client)),
             patch.object(api_client, "_get_anonymous_cookies", AsyncMock(return_value={})),
         ):
             res = await user.User(uid=430426421).get_videos_app_cursor(ps=28)
+
+        captured = fake_client.calls[0]
 
         self.assertIsNotNone(res)
         self.assertEqual(captured.get("url"), "https://app.bilibili.com/x/v2/space/archive/cursor")
@@ -1608,27 +1603,20 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
         set_mock = AsyncMock()
         render = AsyncMock(return_value="<html>ok</html>")
 
-        class FakeResp:
-            status_code = 200
-            text = "<html><body>article</body></html>"
-            url = "https://www.bilibili.com/read/cv999"
-
-            async def aclose(self):
-                pass
-
-        class FakeClient:
-            def build_request(self, method, url, headers=None):
-                return (method, url, headers)
-
-            async def send(self, req, follow_redirects=True):
-                return FakeResp()
+        fake_client = FakeHttpClient(
+            response=FakeHttpResponse(
+                200,
+                text="<html><body>article</body></html>",
+                url="https://www.bilibili.com/read/cv999",
+            )
+        )
 
         with (
             patch.object(views_space, "cache_minutes", return_value=10),
             patch.object(views_space, "cache_mget", mget_mock),
             patch.object(views_space, "cache_get", get_mock),
             patch.object(views_space, "cache_set", set_mock),
-            patch.object(views_space.Network, "get_async_client", AsyncMock(return_value=FakeClient())),
+            patch.object(views_space.Network, "get_async_client", AsyncMock(return_value=fake_client)),
             patch.object(views_space, "_resolve_cv_opus_id", AsyncMock(return_value=None)),
             patch.object(views_space, "article_to_html", return_value="<p>hello</p>"),
             patch.object(

@@ -1840,6 +1840,14 @@ window.helpers = window.helpers || {
     schedule.cancel = cancel;
     return schedule;
   },
+
+  sanitizeText: function (value, maxLen) {
+    if (value === null || value === undefined) return "";
+    return String(value)
+      .replace(/\p{Cc}/gu, "")
+      .trim()
+      .slice(0, maxLen || 120);
+  },
 };
 
 // Minimal gettext-style lookup against the server-injected catalog

@@ -12,6 +12,7 @@ import miku.views.home as views_home
 import miku.views.live as views_live
 import miku.views.video as views_video
 from fake_api import FakeApi
+from fake_video import FakeVideo
 from miku.api.exceptions import NetworkException, ResponseCodeException
 
 
@@ -170,28 +171,24 @@ class AudioAndPlayerValidationTests(unittest.IsolatedAsyncioTestCase):
         async def fake_cache_set(key, val, ttl):
             cache_store[key] = val
 
-        class FakeVideo:
-            def __init__(self, *args, **kwargs):
-                pass
-
-            async def get_info(self, **kwargs):
-                return {"bvid": "BV17x411w7KC", "title": "Test", "owner": {"mid": 1, "name": "UP"}}
-
-            async def get_tags(self, idx):
-                tag_indices.append(idx)
-                if idx != 0:
-                    raise ValueError("invalid page index")
-                return [{"tag_name": "miku"}]
-
-            async def get_related(self, **kwargs):
-                return []
-
-            async def get_pages(self):
-                return [{"page": 1, "part": "P1"}, {"page": 2, "part": "P2"}]
+        def _get_tags(idx):
+            tag_indices.append(idx)
+            if idx != 0:
+                raise ValueError("invalid page index")
+            return [{"tag_name": "miku"}]
 
         client = miku.app.app.test_client()
         with (
-            patch.object(views_video.video, "Video", FakeVideo),
+            patch.object(
+                views_video.video,
+                "Video",
+                FakeVideo.factory(
+                    info={"bvid": "BV17x411w7KC", "title": "Test", "owner": {"mid": 1, "name": "UP"}},
+                    tags=_get_tags,
+                    related=[],
+                    pages=[{"page": 1, "part": "P1"}, {"page": 2, "part": "P2"}],
+                ),
+            ),
             patch.object(views_video, "cache_minutes", return_value=10),
             patch.object(views_video, "cache_get", AsyncMock(side_effect=fake_cache_get)),
             patch.object(views_video, "cache_set", AsyncMock(side_effect=fake_cache_set)),

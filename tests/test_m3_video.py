@@ -13,6 +13,7 @@ import miku.views.bangumi as views_bangumi
 import miku.views.video as views_video
 import pydantic_core
 from fake_api import FakeApi
+from fake_video import FakeVideo
 from node_test_helpers import DOM_MOCK_PATH, run_node_script
 from template_test_helpers import create_template_env
 
@@ -1769,19 +1770,9 @@ class VideoMetadataValidationTests(unittest.IsolatedAsyncioTestCase):
         import miku.views.video as views_video
         from miku.app import app
 
-        class FakeVideo:
-            def __init__(self, *args, **kwargs):
-                pass
-
-            async def get_info(self, **kwargs):
-                return {}
-
-            async def get_related(self, **kwargs):
-                return []
-
         client = app.test_client()
         with (
-            patch.object(views_video.video, "Video", FakeVideo),
+            patch.object(views_video.video, "Video", FakeVideo.factory(info={}, related=[])),
             patch.object(views_video, "cache_minutes", return_value=0),
         ):
             resp = await client.get("/video/BV1xx411c7mD", headers={"Accept-Language": "en"})
@@ -1816,19 +1807,9 @@ class VideoMetadataValidationTests(unittest.IsolatedAsyncioTestCase):
             "owner_info": {},
         }
 
-        class FakeVideo:
-            def __init__(self, *args, **kwargs):
-                pass
-
-            async def get_info(self, **kwargs):
-                return {}
-
-            async def get_related(self, **kwargs):
-                return []
-
         client = app.test_client()
         with (
-            patch.object(views_video.video, "Video", FakeVideo),
+            patch.object(views_video.video, "Video", FakeVideo.factory(info={}, related=[])),
             patch.object(views_video, "cache_minutes", return_value=10),
             patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
             patch.object(views_video, "cache_get_stale", AsyncMock(return_value=(stale_payload, True))),
@@ -1846,19 +1827,13 @@ class VideoMetadataValidationTests(unittest.IsolatedAsyncioTestCase):
         import miku.views.video as views_video
         from miku.app import app
 
-        class FakeVideo:
-            def __init__(self, *args, **kwargs):
-                pass
-
-            async def get_info(self, **kwargs):
-                return {"code": -404, "message": "啥都木有"}
-
-            async def get_related(self, **kwargs):
-                return []
-
         client = app.test_client()
         with (
-            patch.object(views_video.video, "Video", FakeVideo),
+            patch.object(
+                views_video.video,
+                "Video",
+                FakeVideo.factory(info={"code": -404, "message": "啥都木有"}, related=[]),
+            ),
             patch.object(views_video, "cache_minutes", return_value=0),
         ):
             resp = await client.get("/video/BV1xx411c7mD")
@@ -1964,25 +1939,13 @@ class VideoMetadataValidationTests(unittest.IsolatedAsyncioTestCase):
             "pages": bad_pages,
         }
 
-        class FakeVideo:
-            def __init__(self, *args, **kwargs):
-                pass
-
-            async def get_info(self, **kwargs):
-                return dict(base_vinfo)
-
-            async def get_related(self, **kwargs):
-                return []
-
-            async def get_tags(self, *args, **kwargs):
-                return list(bad_tags)
-
-            async def get_pages(self, **kwargs):
-                return list(bad_pages)
-
         client = app.test_client()
         with (
-            patch.object(views_video.video, "Video", FakeVideo),
+            patch.object(
+                views_video.video,
+                "Video",
+                FakeVideo.factory(info=base_vinfo, related=[], tags=bad_tags, pages=bad_pages),
+            ),
             patch.object(views_video, "cache_minutes", return_value=0),
             patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value={})),
         ):

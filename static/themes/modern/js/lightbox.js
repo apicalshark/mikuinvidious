@@ -10,12 +10,6 @@
     return key;
   };
 
-  function announce(msg, politeness) {
-    if (window.helpers && typeof window.helpers.announce === "function") {
-      window.helpers.announce(msg, politeness || "polite");
-    }
-  }
-
   function prefersReducedMotion() {
     return Boolean(
       window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -198,7 +192,7 @@
       counterEl.classList.toggle("hidden", !multi);
       if (multi) {
         counterEl.textContent = currentIdx + 1 + " / " + items.length;
-        announce(
+        window.helpers?.announce?.(
           t("Image %(current)s of %(total)s", {
             current: currentIdx + 1,
             total: items.length,

@@ -2304,8 +2304,14 @@ class TestCredentialScopingAndCookieTtl(unittest.IsolatedAsyncioTestCase):
                     "LiveRoom.get_danmu_info",
                     lambda: live.LiveRoom(12345, credential=cred, real_room_id=12345).get_danmu_info(),
                 ),
-                ("PGC._fetch_season_upstream", lambda: pgc_service._fetch_season_upstream(1001, cred)),
-                ("PGC._fetch_season_upstream_by_ssid", lambda: pgc_service._fetch_season_upstream_by_ssid(42001, cred)),
+                (
+                    "PGC._fetch_season_upstream(ep_id)",
+                    lambda: pgc_service._fetch_season_upstream(ep_id=1001, credential=cred),
+                ),
+                (
+                    "PGC._fetch_season_upstream(season_id)",
+                    lambda: pgc_service._fetch_season_upstream(season_id=42001, credential=cred),
+                ),
             ]
             for label, fn in anon_calls:
                 seen_cookies.clear()

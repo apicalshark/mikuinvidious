@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -43,7 +44,7 @@ def _normalize_episode(raw_ep: dict[str, Any]) -> dict[str, Any]:
     return {field: raw_ep[field] for field in _EPISODE_FIELDS if field in raw_ep}
 
 
-def _normalize_seasons(raw_seasons: Any) -> list[dict[str, Any]]:
+def normalize_pgc_seasons(raw_seasons: Any) -> list[dict[str, Any]]:
     if not isinstance(raw_seasons, list):
         return []
     out: list[dict[str, Any]] = []
@@ -151,7 +152,7 @@ def _normalize_season(res: dict[str, Any]) -> dict[str, Any]:
         "stat": stat,
         "episodes": episodes,
         "section": sections,
-        "seasons": _normalize_seasons(res.get("seasons")),
+        "seasons": normalize_pgc_seasons(res.get("seasons")),
         "areas": _normalize_areas(res.get("areas")),
         "styles": _normalize_styles(res.get("styles")),
         "new_ep": _normalize_new_ep(res.get("new_ep")),
@@ -215,6 +216,20 @@ def _parse_cached_ep_meta(entry: Any) -> dict[str, Any] | None:
     }
 
 
+async def _read_cached_season_by_id(
+    season_id: int,
+    ttl_seconds: int,
+) -> tuple[dict[str, Any] | None, bool]:
+    try:
+        season_raw, season_is_stale = await shared.cache_get_stale(season_cache_key(season_id), ttl_seconds)
+    except Exception:
+        return None, False
+    season = _parse_cached_season(season_raw)
+    if season is None:
+        return None, False
+    return season, season_is_stale
+
+
 async def _lookup_cached_season(
     ep_id: int,
     ttl_seconds: int,
@@ -230,11 +245,7 @@ async def _lookup_cached_season(
     season_id = ep_entry.get("season_id")
     if season_id is None:
         return None, None
-    try:
-        season_raw, season_is_stale = await shared.cache_get_stale(season_cache_key(season_id), ttl_seconds)
-    except Exception:
-        return None, None
-    season = _parse_cached_season(season_raw)
+    season, season_is_stale = await _read_cached_season_by_id(season_id, ttl_seconds)
     if season is None:
         return None, None
     episode = find_episode(season, ep_id)
@@ -253,11 +264,7 @@ async def _lookup_cached_season_by_ssid(
 ) -> tuple[PgcSeasonResult | None, PgcSeasonResult | None]:
     if ttl_seconds <= 0:
         return None, None
-    try:
-        season_raw, season_is_stale = await shared.cache_get_stale(season_cache_key(season_id), ttl_seconds)
-    except Exception:
-        return None, None
-    season = _parse_cached_season(season_raw)
+    season, season_is_stale = await _read_cached_season_by_id(season_id, ttl_seconds)
     if season is None:
         return None, None
     result = PgcSeasonResult(season=season, episode=None, from_cache=True, stale=season_is_stale)
@@ -287,11 +294,18 @@ async def _write_season_and_episodes(season: dict[str, Any], ttl_seconds: int) -
             pass
 
 
-async def _fetch_season_upstream(ep_id: int, credential: Any = None) -> dict[str, Any]:
+async def _fetch_season_upstream(
+    *,
+    ep_id: int | None = None,
+    season_id: int | None = None,
+    credential: Any = None,
+) -> dict[str, Any]:
     from miku.api.client import Api
 
+    if (ep_id is None) == (season_id is None):
+        raise ValueError("Specify exactly one of ep_id or season_id")
     api = Api(_PGC_SEASON_URL, "GET", verify=False, use_credential=False, credential=credential)
-    api.params = {"ep_id": ep_id}
+    api.params = {"ep_id": ep_id} if ep_id is not None else {"season_id": season_id}
     data = await api.request()
     if not isinstance(data, dict):
         raise ValueError("Invalid PGC season payload")
@@ -301,18 +315,49 @@ async def _fetch_season_upstream(ep_id: int, credential: Any = None) -> dict[str
     return res
 
 
-async def _fetch_season_upstream_by_ssid(season_id: int, credential: Any = None) -> dict[str, Any]:
-    from miku.api.client import Api
+async def _load_pgc_season(
+    *,
+    sf_key: str,
+    lookup_cached: Callable[[int], Awaitable[tuple[PgcSeasonResult | None, PgcSeasonResult | None]]],
+    fetch_upstream: Callable[[Any], Awaitable[dict[str, Any]]],
+    build_result: Callable[[dict[str, Any]], tuple[PgcSeasonResult, bool]],
+    credential: Any = None,
+    skip_cache_read: bool = False,
+) -> PgcSeasonResult:
+    ttl_seconds = _pgc_cache_ttl_seconds()
+    stale_result: PgcSeasonResult | None = None
+    if not skip_cache_read:
+        fresh, stale_result = await lookup_cached(ttl_seconds)
+        if fresh is not None:
+            return fresh
 
-    api = Api(_PGC_SEASON_URL, "GET", verify=False, use_credential=False, credential=credential)
-    api.params = {"season_id": season_id}
-    data = await api.request()
-    if not isinstance(data, dict):
-        raise ValueError("Invalid PGC season payload")
-    res = data.get("result", data)
-    if not isinstance(res, dict):
-        raise ValueError("Invalid PGC season payload")
-    return res
+    cred = shared.appcred if credential is None else credential
+
+    async def _load() -> PgcSeasonResult:
+        try:
+            raw_season = await fetch_upstream(cred)
+        except Exception:
+            if stale_result is not None:
+                return stale_result
+            raise
+
+        season = _normalize_season(raw_season)
+        try:
+            result, should_cache = build_result(season)
+        except Exception:
+            if stale_result is not None:
+                return stale_result
+            raise
+        if ttl_seconds > 0 and should_cache:
+            await _write_season_and_episodes(result.season, ttl_seconds)
+        return result
+
+    try:
+        return await _pgc_season_sf.do(sf_key, _load)
+    except Exception:
+        if stale_result is not None:
+            return stale_result
+        raise
 
 
 async def get_pgc_season_by_ep(
@@ -322,35 +367,19 @@ async def get_pgc_season_by_ep(
     _skip_cache_read: bool = False,
 ) -> PgcSeasonResult:
     """Fetch normalized PGC season data for an episode with Redis caching, stale fallback, and singleflight."""
-    ttl_seconds = _pgc_cache_ttl_seconds()
-    stale_result: PgcSeasonResult | None = None
-    if not _skip_cache_read:
-        fresh, stale_result = await _lookup_cached_season(ep_id, ttl_seconds)
-        if fresh is not None:
-            return fresh
 
-    cred = shared.appcred if credential is None else credential
-
-    async def _load() -> PgcSeasonResult:
-        try:
-            raw_season = await _fetch_season_upstream(ep_id, cred)
-        except Exception:
-            if stale_result is not None:
-                return stale_result
-            raise
-
-        season = _normalize_season(raw_season)
+    def _build(season: dict[str, Any]) -> tuple[PgcSeasonResult, bool]:
         episode = find_episode(season, ep_id)
-        if ttl_seconds > 0 and episode is not None:
-            await _write_season_and_episodes(season, ttl_seconds)
-        return PgcSeasonResult(season=season, episode=episode, from_cache=False, stale=False)
+        return PgcSeasonResult(season=season, episode=episode, from_cache=False, stale=False), episode is not None
 
-    try:
-        return await _pgc_season_sf.do(_ep_cache_key(ep_id), _load)
-    except Exception:
-        if stale_result is not None:
-            return stale_result
-        raise
+    return await _load_pgc_season(
+        sf_key=_ep_cache_key(ep_id),
+        lookup_cached=lambda ttl: _lookup_cached_season(ep_id, ttl),
+        fetch_upstream=lambda cred: _fetch_season_upstream(ep_id=ep_id, credential=cred),
+        build_result=_build,
+        credential=credential,
+        skip_cache_read=_skip_cache_read,
+    )
 
 
 async def get_pgc_season_by_ssid(
@@ -360,40 +389,22 @@ async def get_pgc_season_by_ssid(
     _skip_cache_read: bool = False,
 ) -> PgcSeasonResult:
     """Fetch normalized PGC season data by season_id with Redis caching, stale fallback, and singleflight."""
-    ttl_seconds = _pgc_cache_ttl_seconds()
-    stale_result: PgcSeasonResult | None = None
-    if not _skip_cache_read:
-        fresh, stale_result = await _lookup_cached_season_by_ssid(season_id, ttl_seconds)
-        if fresh is not None:
-            return fresh
 
-    cred = shared.appcred if credential is None else credential
-
-    async def _load() -> PgcSeasonResult:
-        try:
-            raw_season = await _fetch_season_upstream_by_ssid(season_id, cred)
-        except Exception:
-            if stale_result is not None:
-                return stale_result
-            raise
-
-        season = _normalize_season(raw_season)
+    def _build(season: dict[str, Any]) -> tuple[PgcSeasonResult, bool]:
         if not is_usable_pgc_season(season):
-            if stale_result is not None:
-                return stale_result
             raise ValueError("Empty PGC season payload")
         if season.get("season_id") is None:
             season["season_id"] = season_id
-        if ttl_seconds > 0:
-            await _write_season_and_episodes(season, ttl_seconds)
-        return PgcSeasonResult(season=season, episode=None, from_cache=False, stale=False)
+        return PgcSeasonResult(season=season, episode=None, from_cache=False, stale=False), True
 
-    try:
-        return await _pgc_season_sf.do(season_cache_key(season_id), _load)
-    except Exception:
-        if stale_result is not None:
-            return stale_result
-        raise
+    return await _load_pgc_season(
+        sf_key=season_cache_key(season_id),
+        lookup_cached=lambda ttl: _lookup_cached_season_by_ssid(season_id, ttl),
+        fetch_upstream=lambda cred: _fetch_season_upstream(season_id=season_id, credential=cred),
+        build_result=_build,
+        credential=credential,
+        skip_cache_read=_skip_cache_read,
+    )
 
 
 async def get_pgc_episode_meta(

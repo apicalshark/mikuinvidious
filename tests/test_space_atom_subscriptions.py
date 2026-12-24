@@ -1108,6 +1108,7 @@ globalThis.I18n = win.I18n;
 globalThis.localStorage = win.localStorage;
 globalThis.sessionStorage = win.sessionStorage;
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
 
 if (lsGetCount !== 1) {{
@@ -1173,6 +1174,7 @@ globalThis.I18n = win.I18n;
 globalThis.localStorage = win.localStorage;
 globalThis.sessionStorage = win.sessionStorage;
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
 
 const merge = win.MikuSubscriptions.mergeSortedVideos;
@@ -1252,15 +1254,6 @@ const win = Object.assign(new EventTarget(), {{
     if (!vars) return k;
     return Object.entries(vars).reduce((acc, [vk, vv]) => acc.replace("%(" + vk + ")s", String(vv)), k);
   }} }},
-  helpers: {{
-    getInitial: (s) => (s || "?")[0],
-    formatCount: (n) => String(n),
-    formatDate: (d) => String(d || ""),
-    createScrollPaginator: () => ({{
-      update(items) {{ lastPaginatorItems = items.slice(); }},
-      getRenderedCount() {{ return lastPaginatorItems.length; }},
-    }}),
-  }},
   localStorage: {{
     getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
     setItem: (k, v) => lsMap.set(k, String(v)),
@@ -1289,6 +1282,16 @@ globalThis.I18n = win.I18n;
 globalThis.localStorage = win.localStorage;
 globalThis.sessionStorage = win.sessionStorage;
 
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+Object.assign(win.helpers, {{
+  getInitial: (s) => (s || "?")[0],
+  formatCount: (n) => String(n),
+  formatDate: (d) => String(d || ""),
+  createScrollPaginator: () => ({{
+    update(items) {{ lastPaginatorItems = items.slice(); }},
+    getRenderedCount() {{ return lastPaginatorItems.length; }},
+  }}),
+}});
 eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
 
 (async () => {{

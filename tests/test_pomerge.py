@@ -147,7 +147,7 @@ class TestPotExtractionDriftCheck(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             text = out_pot.read_text(encoding="utf-8")
-            self.assertIn("static/themes/modern/js/comments.js:75", text)
+            self.assertRegex(text, r"static/themes/modern/js/comments\.js:\d+")
             self.assertIn('msgid_plural "%(count)s replies"', text)
 
     def test_check_pot_drift_cleans_up_temp_file_on_extraction_error(self):

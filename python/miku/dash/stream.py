@@ -11,7 +11,7 @@ from quart import Response, request
 from miku.core.dns_cache import get_pinned_ips
 from miku.core.fingerprints import apply_forwarded_client_headers
 from miku.core.ip_slots import PerIpSlotLimiter
-from miku.core.rate_limit import get_client_ip, rate_limits
+from miku.core.rate_limit import get_client_ip, ip_family_key, rate_limits
 from miku.core.url_signing import verify_dash_track_sig
 from miku.dash.common import (
     _CONTENT_RANGE_RE,
@@ -40,8 +40,6 @@ from miku.dash.common import (
     _interleave_by_pool,
     _is_dead_dash_url,
     _is_host_lock_key_active,
-    _is_mcdn_url,
-    _is_rewritable_bilivideo_host,
     _is_safe_dash_url,
     _is_safe_dash_url_async,
     _is_tier1_direct_dash_url,
@@ -78,6 +76,7 @@ from miku.dash.fetch import (
 )
 from miku.dash.probe import _is_valid_extra_probe_url, _is_valid_probe_sample, maybe_schedule_dash_probe
 from miku.dash.warmup import dash_warmup_cache, schedule_next_segment_prefetch
+from miku.media.cdn import is_mcdn_url, is_rewritable_bilivideo_host
 from miku.media.stream import (
     CdnConnectError,
     CdnConnection,
@@ -120,8 +119,8 @@ def _resolve_dash_raw_urls_and_seed(track: dict) -> tuple[list[str], str | None]
         (
             u
             for u in raw_urls
-            if _is_rewritable_bilivideo_host(urlparse(u).hostname)
-            and not _is_mcdn_url(u)
+            if is_rewritable_bilivideo_host(urlparse(u).hostname)
+            and not is_mcdn_url(u)
             and not _is_dead_dash_url(u)
             and _is_safe_dash_url(u)
         ),
@@ -172,7 +171,7 @@ def _dash_candidate_urls(track: dict) -> list:
             isinstance(url, str)
             and url
             and _is_tier1_direct_dash_url(url, region=region)
-            and not _is_mcdn_url(url)
+            and not is_mcdn_url(url)
             and not _is_dead_dash_url(url)
         ):
             raw_direct_set.add(url)
@@ -180,7 +179,7 @@ def _dash_candidate_urls(track: dict) -> list:
         if not isinstance(url, str) or not url or url in seen or not _is_safe_dash_url(url):
             continue
         seen.add(url)
-        if _is_mcdn_url(url):
+        if is_mcdn_url(url):
             mcdn_urls.append(url)
         elif _is_dead_dash_url(url):
             dead_urls.append(url)
@@ -1574,11 +1573,6 @@ async def _retry_proxy_with_fresh_playurl(
     return fetched, new_urls, track
 
 
-async def _dash_ip_key(req) -> str:
-    """Coarse per-IP bucket across all DASH fragment requests (abuse guard)."""
-    return f"{get_client_ip(req)}:dash"
-
-
 async def _dash_frag_key(req) -> str:
     """Per-fragment rate-limit bucket: path + Range header.
 
@@ -1634,7 +1628,7 @@ async def proxy_dash(vid, idx, media_type, qn, cid, sig=None):
 
 
 @rate_limits(
-    {"limit": 600, "window": 60, "key_func": _dash_ip_key},
+    {"limit": 600, "window": 60, "key_func": ip_family_key("dash")},
     {"limit": 100, "window": 60, "key_func": _dash_frag_key},
 )
 async def _proxy_dash_impl(vid, idx, media_type, qn, cid):

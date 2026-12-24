@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import brotli
 from fake_cdn import FakeCdnConnection
+from fake_http import FakeStreamClient, FakeStreamResponse
 from miku.api.live import LiveDanmaku
 
 
@@ -1185,24 +1186,9 @@ class TestLiveStreamLoop(unittest.IsolatedAsyncioTestCase):
 
         seen_follow_redirects = []
 
-        class _FakeStreamResp:
-            def __init__(self, status_code, headers):
-                self.status_code = status_code
-                self.headers = headers
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *args):
-                return False
-
-        class _FakeClient:
-            def __init__(self, location):
-                self.location = location
-
-            def stream(self, method, url, headers=None, follow_redirects=True):
-                seen_follow_redirects.append(follow_redirects)
-                return _FakeStreamResp(302, {"location": self.location})
+        def _unsafe_redirect(method, url, headers=None, follow_redirects=True):
+            seen_follow_redirects.append(follow_redirects)
+            return FakeStreamResponse(302, headers={"location": "http://127.0.0.1/internal"})
 
         unsafe_checks = []
 
@@ -1213,7 +1199,7 @@ class TestLiveStreamLoop(unittest.IsolatedAsyncioTestCase):
         with (
             patch(
                 "miku.media.live_manager.Network.get_media_async_client",
-                AsyncMock(return_value=_FakeClient("http://127.0.0.1/internal")),
+                AsyncMock(return_value=FakeStreamClient(_unsafe_redirect)),
             ),
             patch.object(media_proxy, "is_safe_proxy_url", side_effect=fake_is_safe),
         ):
@@ -1233,18 +1219,17 @@ class TestLiveStreamLoop(unittest.IsolatedAsyncioTestCase):
         stream2.clients["c2"] = q2
         hop_count = 0
 
-        class _LoopRedirectClient:
-            def stream(self, method, url, headers=None, follow_redirects=True):
-                nonlocal hop_count
-                hop_count += 1
-                return _FakeStreamResp(
-                    302, {"location": f"https://d1--cn-gotcha01.bilivideo.com/live/hop{hop_count}.flv"}
-                )
+        def _loop_redirect(method, url, headers=None, follow_redirects=True):
+            nonlocal hop_count
+            hop_count += 1
+            return FakeStreamResponse(
+                302, headers={"location": f"https://d1--cn-gotcha01.bilivideo.com/live/hop{hop_count}.flv"}
+            )
 
         with (
             patch(
                 "miku.media.live_manager.Network.get_media_async_client",
-                AsyncMock(return_value=_LoopRedirectClient()),
+                AsyncMock(return_value=FakeStreamClient(_loop_redirect)),
             ),
             patch.object(media_proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
         ):
@@ -1260,35 +1245,15 @@ class TestLiveStreamLoop(unittest.IsolatedAsyncioTestCase):
         import miku.media.proxy as media_proxy
         from miku.media.live_manager import LiveStream
 
-        class _FakeStreamResp:
-            def __init__(self, status_code, headers, chunks=()):
-                self.status_code = status_code
-                self.headers = headers
-                self._chunks = chunks
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *args):
-                return False
-
-            async def aiter_bytes(self, chunk_size=16384):
-                for chunk in self._chunks:
-                    yield chunk
-
         # 1. Single-candidate malformed IPv6 or out-of-range port -> immediate 502 without retries
         for bad_location in ("http://[invalid", "http://example.com:99999/stream"):
             with self.subTest(bad_location=bad_location):
                 attempts = 0
 
-                class _BadRedirectClient:
-                    def __init__(self, loc):
-                        self._loc = loc
-
-                    def stream(self, method, url, headers=None, follow_redirects=True):
-                        nonlocal attempts
-                        attempts += 1
-                        return _FakeStreamResp(302, {"location": self._loc})
+                def _bad_redirect(method, url, headers=None, follow_redirects=True, _loc=bad_location):
+                    nonlocal attempts
+                    attempts += 1
+                    return FakeStreamResponse(302, headers={"location": _loc})
 
                 stream = LiveStream("https://d1--cn-gotcha01.bilivideo.com/live/1003.flv", {}, {})
                 stream.is_running = True
@@ -1296,7 +1261,7 @@ class TestLiveStreamLoop(unittest.IsolatedAsyncioTestCase):
                 with (
                     patch(
                         "miku.media.live_manager.Network.get_media_async_client",
-                        AsyncMock(return_value=_BadRedirectClient(bad_location)),
+                        AsyncMock(return_value=FakeStreamClient(_bad_redirect)),
                     ),
                     patch.object(
                         media_proxy,
@@ -1315,12 +1280,11 @@ class TestLiveStreamLoop(unittest.IsolatedAsyncioTestCase):
         url_good = "https://d1--cn-gotcha02.bilivideo.com/live/good.flv"
         seen_urls: list[str] = []
 
-        class _FailoverClient:
-            def stream(self, method, url, headers=None, follow_redirects=True):
-                seen_urls.append(url)
-                if url == url_bad:
-                    return _FakeStreamResp(302, {"location": "http://[invalid"})
-                return _FakeStreamResp(200, {}, chunks=(b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00",))
+        def _failover_stream(method, url, headers=None, follow_redirects=True):
+            seen_urls.append(url)
+            if url == url_bad:
+                return FakeStreamResponse(302, headers={"location": "http://[invalid"})
+            return FakeStreamResponse(200, headers={}, chunks=(b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00",))
 
         stream_multi = LiveStream(url_bad, {}, {}, backup_urls=[url_good])
         stream_multi.is_running = True
@@ -1328,7 +1292,7 @@ class TestLiveStreamLoop(unittest.IsolatedAsyncioTestCase):
         with (
             patch(
                 "miku.media.live_manager.Network.get_media_async_client",
-                AsyncMock(return_value=_FailoverClient()),
+                AsyncMock(return_value=FakeStreamClient(_failover_stream)),
             ),
             patch.object(
                 media_proxy,

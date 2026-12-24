@@ -889,7 +889,7 @@
     let pointerInBar = false;
     let scrubPointerId = null;
     let pendingSeekTime = null;
-    let scrubRafId = null;
+    let scrubberMoveScheduler = null;
     let pendingPointerClientX = null;
     let cachedScrubberRect = null;
     let cachedTooltipWidth = 0;
@@ -1577,28 +1577,8 @@
       }
     }
 
-    function getRaf() {
-      if (typeof requestAnimationFrame === "function") return requestAnimationFrame;
-      if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
-        return window.requestAnimationFrame;
-      }
-      return null;
-    }
-
-    function getCancelRaf() {
-      if (typeof cancelAnimationFrame === "function") return cancelAnimationFrame;
-      if (typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") {
-        return window.cancelAnimationFrame;
-      }
-      return null;
-    }
-
     function cancelScrubberMoveFrame() {
-      if (scrubRafId !== null) {
-        const cancelRaf = getCancelRaf();
-        if (cancelRaf) cancelRaf(scrubRafId);
-        scrubRafId = null;
-      }
+      scrubberMoveScheduler?.cancel();
       pendingPointerClientX = null;
     }
 
@@ -5264,23 +5244,19 @@
         updateScrubberVisual(pendingSeekTime, dur);
       };
 
-      const scheduleScrubberPointerMove = (clientX) => {
-        pendingPointerClientX = clientX;
-        const raf = getRaf();
-        if (!raf) {
-          const x = pendingPointerClientX;
-          pendingPointerClientX = null;
-          applyScrubberPointerMove(x);
-          return;
-        }
-        if (scrubRafId !== null) return;
-        scrubRafId = raf(() => {
-          scrubRafId = null;
+      scrubberMoveScheduler = window.helpers.createRafScheduler(
+        () => {
           if (pendingPointerClientX === null) return;
           const x = pendingPointerClientX;
           pendingPointerClientX = null;
           applyScrubberPointerMove(x);
-        });
+        },
+        { signal }
+      );
+
+      const scheduleScrubberPointerMove = (clientX) => {
+        pendingPointerClientX = clientX;
+        scrubberMoveScheduler();
       };
 
       scrubber.addEventListener(

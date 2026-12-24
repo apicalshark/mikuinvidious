@@ -447,12 +447,8 @@ function mountRetryOverlay({
   overlay.append(iconWrap, msg, actions);
   container.appendChild(overlay);
 
-  if (
-    typeof window !== "undefined" &&
-    window.helpers &&
-    typeof window.helpers.announce === "function"
-  ) {
-    window.helpers.announce(message, "assertive");
+  if (typeof window !== "undefined") {
+    window.helpers?.announce?.(message, "assertive");
   }
 
   return overlay;
@@ -520,16 +516,6 @@ class StreamRecoveryController {
       if (mikuPlayer) return mikuPlayer;
     }
     return this.video.parentElement || null;
-  }
-
-  _announce(message, politeness) {
-    if (
-      typeof window !== "undefined" &&
-      window.helpers &&
-      typeof window.helpers.announce === "function"
-    ) {
-      window.helpers.announce(message, politeness);
-    }
   }
 
   _clearPlaybackListeners() {
@@ -680,7 +666,9 @@ class StreamRecoveryController {
       }
     }
 
-    this._announce(statusText, "polite");
+    if (typeof window !== "undefined") {
+      window.helpers?.announce?.(statusText, "polite");
+    }
   }
 
   _hideAutoplayOverlay() {
@@ -728,8 +716,8 @@ class StreamRecoveryController {
       });
     }
 
-    if (!this._overlayEl) {
-      this._announce(failMessage, "assertive");
+    if (!this._overlayEl && typeof window !== "undefined") {
+      window.helpers?.announce?.(failMessage, "assertive");
     }
   }
 
@@ -1115,9 +1103,7 @@ class LiveStreamManager {
       }
     }
     overlay.style.display = "flex";
-    if (window.helpers && typeof window.helpers.announce === "function") {
-      window.helpers.announce(I18n.t("Live stream has ended"), "polite");
-    }
+    window.helpers?.announce?.(I18n.t("Live stream has ended"), "polite");
   }
 
   destroy(isFinal = true) {
