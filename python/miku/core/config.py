@@ -309,7 +309,7 @@ def get_default_config() -> dict[str, Any]:
             "username": os.environ.get("REDIS_USERNAME"),
             "password": os.environ.get("REDIS_PASSWORD"),
             "redis_url": os.environ.get("REDIS_URL"),
-            "cache_cooldown_seconds": _float_env("REDIS_CACHE_COOLDOWN_SECONDS", 30.0),
+            "cache_cooldown_seconds": _float_env("REDIS_CACHE_COOLDOWN_SECONDS", 3.0),
         },
         "rate_limit": {
             "enabled": os.environ.get("RATE_LIMIT_ENABLED", "false").lower() == "true",
@@ -449,7 +449,7 @@ def load_config(config_path: str | Path | None = None) -> dict[str, Any]:
     if not isinstance(conf.get("redis"), dict):
         conf["redis"] = {}
     if "REDIS_CACHE_COOLDOWN_SECONDS" in os.environ:
-        conf["redis"]["cache_cooldown_seconds"] = _float_env("REDIS_CACHE_COOLDOWN_SECONDS", 30.0)
+        conf["redis"]["cache_cooldown_seconds"] = _float_env("REDIS_CACHE_COOLDOWN_SECONDS", 3.0)
 
     # Initialize locale allowlist
     from miku.ui.i18n import set_supported_locales
