@@ -872,17 +872,14 @@ async def _render_video_page(vid: str, idx: int, *, is_audio: bool):
         async def precache_dash():
             try:
                 from miku.dash.fetch import (
-                    cache_dash_data,
+                    _load_dash_data,
                     fetch_durl_supported_src,
                     has_valid_dash_tracks,
-                    video_get_dash_for_qn,
                 )
 
                 async with asyncio.timeout(8.0):
-                    data = await video_get_dash_for_qn(v, effective_idx)
-                if has_valid_dash_tracks(data):
-                    await cache_dash_data(vid, effective_idx, data)
-                elif data and (data.get("durl") or data.get("durls")):
+                    data = await _load_dash_data(vid, effective_idx, include_non_dash=True)
+                if data and not has_valid_dash_tracks(data) and (data.get("durl") or data.get("durls")):
                     try:
                         async with asyncio.timeout(25.0):
                             await fetch_durl_supported_src(v, vid, effective_idx, play_data=data)

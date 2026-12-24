@@ -19,6 +19,8 @@ class BangumiNullFieldTests(unittest.IsolatedAsyncioTestCase):
             resp = await client.get("/bangumi/")
 
         self.assertEqual(resp.status_code, 200)
+        body = await resp.get_data(as_text=True)
+        self.assertNotIn("bangumi.min.js", body)
 
     async def test_bangumi_view_falls_back_to_section_when_main_section_is_null(self):
         class FakeBangumi:
@@ -69,6 +71,8 @@ class BangumiNullFieldTests(unittest.IsolatedAsyncioTestCase):
         body = await resp.get_data(as_text=True)
         self.assertIn("Test Season", body)
         self.assertIn("Fallback Episode", body)
+        self.assertNotIn("player.css", body)
+        self.assertIn("bangumi.min.js", body)
 
     async def test_bangumi_view_handles_null_media_episodes(self):
         class FakeBangumi:

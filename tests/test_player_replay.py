@@ -1068,18 +1068,25 @@ vm.runInNewContext(
   if (
     doc._activeCount("fullscreenchange") !== 1 ||
     doc._activeCount("webkitfullscreenchange") !== 1 ||
-    win._activeCount("resize") !== 1 ||
+    win._activeCount("resize") !== 0 ||
     video._activeCount("loadedmetadata") !== 1 ||
     video._activeCount("resize") !== 1
   ) {{
-    throw new Error("Expected exactly 1 active listener per event type");
+    throw new Error("Expected active listeners without redundant window.resize when ResizeObserver is present");
   }}
 
   const beforeOldResizes = dmInstances[0].resizes;
   const beforeNewResizes = dmInstances[1].resizes;
-  win.dispatchEvent(new Event("resize"));
+  // Unchanged dimensions skip redundant dm.resize()
+  video.dispatchEvent(new Event("resize"));
+  if (dmInstances[1].resizes !== beforeNewResizes) {{
+    throw new Error("Expected unchanged controller dimensions to skip redundant dm.resize()");
+  }}
+  // Changed dimensions notify only the active Danmaku instance
+  controller.getBoundingClientRect = () => ({{ width: 1280, height: 720 }});
+  video.dispatchEvent(new Event("resize"));
   if (dmInstances[0].resizes !== beforeOldResizes || dmInstances[1].resizes !== beforeNewResizes + 1) {{
-    throw new Error("Expected resize event to notify only the active Danmaku instance");
+    throw new Error("Expected resize event with changed dimensions to notify only the active Danmaku instance");
   }}
 
   elements.set("player", video);

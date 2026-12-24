@@ -203,12 +203,22 @@ class _LoopClientEntry:
     proxy: str | None
 
 
+@dataclass
+class _FallbackClientEntry:
+    client: AsyncSession
+    resolve_entry: str
+    expires_at: float
+
+
 # Per-event-loop registries. ALL Bilibili web-API traffic on a loop shares one
 # Chrome-impersonating AsyncSession bound to that loop; keeping clients
 # loop-scoped prevents closed/foreign loop errors in tests and sync() worker
 # threads while preserving keepalive pooling.
 _registry_lock = threading.Lock()
 _loop_clients: WeakKeyDictionary[asyncio.AbstractEventLoop, _LoopClientEntry] = WeakKeyDictionary()
+_loop_fallback_clients: WeakKeyDictionary[asyncio.AbstractEventLoop, dict[tuple[str, int], _FallbackClientEntry]] = (
+    WeakKeyDictionary()
+)
 _loop_client_locks: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = WeakKeyDictionary()
 _loop_wbi_locks: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = WeakKeyDictionary()
 _loop_anon_sf: WeakKeyDictionary[asyncio.AbstractEventLoop, Singleflight] = WeakKeyDictionary()
@@ -216,7 +226,7 @@ _loop_anon_sf: WeakKeyDictionary[asyncio.AbstractEventLoop, Singleflight] = Weak
 
 def _prune_closed_loops_locked() -> None:
     """Drop entries for closed event loops (caller must hold _registry_lock)."""
-    for reg in (_loop_clients, _loop_client_locks, _loop_wbi_locks, _loop_anon_sf):
+    for reg in (_loop_clients, _loop_fallback_clients, _loop_client_locks, _loop_wbi_locks, _loop_anon_sf):
         for lp in list(reg.keys()):
             if lp.is_closed():
                 reg.pop(lp, None)
@@ -324,6 +334,104 @@ def _format_curl_resolve_entry(host: str, port: int, addr_infos: list[Any]) -> s
     return f"{host}:{port}:{','.join(ips)}"
 
 
+def _get_live_fallback_entry(
+    loop: asyncio.AbstractEventLoop,
+    target: tuple[str, int],
+) -> _FallbackClientEntry | None:
+    now = time.monotonic()
+    with _registry_lock:
+        _prune_closed_loops_locked()
+        per_loop = _loop_fallback_clients.get(loop)
+        if not per_loop:
+            return None
+        entry = per_loop.get(target)
+        if entry is None or _is_client_closed(entry.client) or now >= entry.expires_at:
+            return None
+        return entry
+
+
+async def _evict_fallback_client(
+    loop: asyncio.AbstractEventLoop,
+    target: tuple[str, int],
+    expected: _FallbackClientEntry,
+) -> None:
+    lock = _get_loop_lock(_loop_client_locks, loop)
+    old_client: AsyncSession | None = None
+    async with lock:
+        with _registry_lock:
+            per_loop = _loop_fallback_clients.get(loop)
+            if per_loop is not None and per_loop.get(target) is expected:
+                per_loop.pop(target, None)
+                if not _is_client_closed(expected.client):
+                    old_client = expected.client
+    if old_client is not None:
+        try:
+            await old_client.close()
+        except Exception:
+            pass
+
+
+async def _get_or_create_fallback_client(
+    loop: asyncio.AbstractEventLoop,
+    target: tuple[str, int],
+    resolve_entry: str,
+) -> _FallbackClientEntry:
+    lock = _get_loop_lock(_loop_client_locks, loop)
+    old_client: AsyncSession | None = None
+    async with lock:
+        now = time.monotonic()
+        expires_at = now + dns_cache.DNS_CACHE_TTL
+        with _registry_lock:
+            _prune_closed_loops_locked()
+            per_loop = _loop_fallback_clients.get(loop)
+            if per_loop is None:
+                per_loop = {}
+                _loop_fallback_clients[loop] = per_loop
+            existing = per_loop.get(target)
+            if (
+                existing is not None
+                and not _is_client_closed(existing.client)
+                and existing.resolve_entry == resolve_entry
+            ):
+                existing.expires_at = expires_at
+                return existing
+            if existing is not None and not _is_client_closed(existing.client):
+                old_client = existing.client
+            new_client = _build_bili_session(
+                None,
+                loop=loop,
+                curl_options={CurlOpt.RESOLVE: [resolve_entry]},
+                max_clients=50,
+            )
+            new_entry = _FallbackClientEntry(
+                client=new_client,
+                resolve_entry=resolve_entry,
+                expires_at=expires_at,
+            )
+            per_loop[target] = new_entry
+    if old_client is not None:
+        try:
+            await old_client.close()
+        except Exception:
+            pass
+    return new_entry
+
+
+async def _resolve_fallback_entry_for_target(
+    loop: asyncio.AbstractEventLoop,
+    target: tuple[str, int],
+) -> _FallbackClientEntry | None:
+    host, port = target
+    try:
+        addr_infos = await dns_cache.resolve_host(host)
+    except Exception:
+        addr_infos = None
+    resolve_entry = _format_curl_resolve_entry(host, port, addr_infos)
+    if resolve_entry is None:
+        return None
+    return await _get_or_create_fallback_client(loop, target, resolve_entry)
+
+
 async def _request_with_dns_fallback(
     client: AsyncSession,
     method: str,
@@ -331,30 +439,38 @@ async def _request_with_dns_fallback(
     **kwargs: Any,
 ):
     """Execute a ``curl_cffi`` request, falling back to system DNS + ``CURLOPT_RESOLVE`` on direct ``DNSError``."""
+    loop = asyncio.get_running_loop()
+    proxy = request_settings.get_proxy()
+    target = None if proxy else _parse_resolve_target(url)
+    if target is not None:
+        cached_entry = _get_live_fallback_entry(loop, target)
+        if cached_entry is not None:
+            try:
+                return await cached_entry.client.request(method=method, url=url, **kwargs)
+            except curl_exceptions.RequestException:
+                await _evict_fallback_client(loop, target, cached_entry)
+                refreshed_entry = await _resolve_fallback_entry_for_target(loop, target)
+                if refreshed_entry is None:
+                    raise
+                return await refreshed_entry.client.request(method=method, url=url, **kwargs)
+
     try:
         return await client.request(method=method, url=url, **kwargs)
     except curl_exceptions.DNSError:
         if request_settings.get_proxy():
             raise
-        target = _parse_resolve_target(url)
+        if target is None:
+            target = _parse_resolve_target(url)
         if target is None:
             raise
-        host, port = target
-        try:
-            addr_infos = await dns_cache.resolve_host(host)
-        except Exception:
-            addr_infos = None
-        resolve_entry = _format_curl_resolve_entry(host, port, addr_infos)
-        if resolve_entry is None:
+        fb_entry = await _resolve_fallback_entry_for_target(loop, target)
+        if fb_entry is None:
             raise
-        loop = asyncio.get_running_loop()
-        async with _build_bili_session(
-            None,
-            loop=loop,
-            curl_options={CurlOpt.RESOLVE: [resolve_entry]},
-            max_clients=1,
-        ) as fallback_client:
-            return await fallback_client.request(method=method, url=url, **kwargs)
+        try:
+            return await fb_entry.client.request(method=method, url=url, **kwargs)
+        except curl_exceptions.RequestException:
+            await _evict_fallback_client(loop, target, fb_entry)
+            raise
 
 
 async def get_bili_client() -> AsyncSession:
@@ -387,15 +503,21 @@ async def close_bili_client(loop: asyncio.AbstractEventLoop | None = None) -> No
     running_loop = asyncio.get_running_loop()
     target_loop = running_loop if loop is None else loop
     entry: _LoopClientEntry | None = None
+    fallback_entries: dict[tuple[str, int], _FallbackClientEntry] | None = None
     with _registry_lock:
         _prune_closed_loops_locked()
         if target_loop is running_loop and not target_loop.is_closed():
             entry = _loop_clients.pop(target_loop, None)
+            fallback_entries = _loop_fallback_clients.pop(target_loop, None)
             _loop_client_locks.pop(target_loop, None)
             _loop_wbi_locks.pop(target_loop, None)
             _loop_anon_sf.pop(target_loop, None)
     if entry is not None and not _is_client_closed(entry.client):
         await entry.client.close()
+    if fallback_entries:
+        for fb_entry in fallback_entries.values():
+            if not _is_client_closed(fb_entry.client):
+                await fb_entry.client.close()
 
 
 # ---------------------------------------------------------------------------

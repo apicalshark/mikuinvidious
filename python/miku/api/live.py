@@ -76,10 +76,14 @@ _LIVE_ORIGIN = "https://live.bilibili.com"
 
 
 class LiveRoom:
-    def __init__(self, room_display_id, credential=None):
+    def __init__(self, room_display_id, credential=None, *, real_room_id: int | None = None):
         self.room_display_id = room_display_id
         self.credential = credential if credential is not None else Credential()
-        self._real_id = None
+        self._real_id = (
+            real_room_id
+            if isinstance(real_room_id, int) and not isinstance(real_room_id, bool) and real_room_id > 0
+            else None
+        )
         self._ruid = None
 
     def _live_headers(self) -> dict:
@@ -276,7 +280,16 @@ class LiveDanmaku:
     DATAPACK_TYPE_VERIFY = 7
     DATAPACK_TYPE_VERIFY_SUCCESS_RESPONSE = 8
 
-    def __init__(self, room_display_id, debug=False, credential=None, max_retry=5, retry_after=1.0, **kwargs):
+    def __init__(
+        self,
+        room_display_id,
+        debug=False,
+        credential=None,
+        max_retry=5,
+        retry_after=1.0,
+        real_room_id: int | None = None,
+        **kwargs,
+    ):
         self.room_display_id = room_display_id
         self.credential = credential if credential is not None else Credential()
         self.max_retry = max_retry
@@ -288,7 +301,11 @@ class LiveDanmaku:
         self._connector = None
         self._heartbeat_task = None
         self._status = 0
-        self._real_id = None
+        self._real_id = (
+            real_room_id
+            if isinstance(real_room_id, int) and not isinstance(real_room_id, bool) and real_room_id > 0
+            else None
+        )
         self.err_reason = ""
         self.logger = logging.getLogger(f"LiveDanmaku_{room_display_id}")
 
@@ -351,7 +368,7 @@ class LiveDanmaku:
         self._status = 0
 
     async def connect(self) -> None:
-        room = LiveRoom(self.room_display_id, credential=self.credential)
+        room = LiveRoom(self.room_display_id, credential=self.credential, real_room_id=self._real_id)
         self._real_id = await room.get_room_id()
         conf = await room.get_danmu_info()
         token = conf["token"]
@@ -456,7 +473,10 @@ class LiveDanmaku:
             await asyncio.sleep(30)
 
     async def _handle_data(self, data: bytes) -> None:
-        infos = self._unpack(data)
+        if len(data) >= 16 and struct.unpack(">H", data[6:8])[0] == self.PROTOCOL_VERSION_BROTLI_JSON:
+            infos = await asyncio.to_thread(self._unpack, data)
+        else:
+            infos = self._unpack(data)
         for info in infos:
             payload = info.get("data")
             if info.get("datapack_type") == self.DATAPACK_TYPE_NOTICE and isinstance(payload, dict):

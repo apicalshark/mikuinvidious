@@ -557,11 +557,17 @@ class TestDnsRebindingRegressions(unittest.IsolatedAsyncioTestCase):
             return_value=[{"lan": "zh-CN", "subtitle_url": f"https://aisubtitle.hdslb.com:{self.port}/sub.json"}]
         )
         res._subtitle_neg_cache.clear()
+        dns_cache.clear_cache()
+        fake_pipe = MagicMock()
+        fake_pipe.setex = MagicMock()
+        fake_pipe.execute = AsyncMock(return_value=[])
         try:
             with (
                 patch("socket.getaddrinfo", side_effect=rebinding_getaddrinfo),
                 patch.object(res.shared, "appcred", fake_cred),
                 patch.object(res.appredis, "get", AsyncMock(return_value=None)),
+                patch.object(res.appredis, "mget", AsyncMock(side_effect=lambda keys: [None] * len(keys))),
+                patch.object(res.appredis, "pipeline", MagicMock(return_value=fake_pipe)),
                 patch.object(res, "make_video", return_value=fake_video),
                 patch.object(res.shared.Network, "get_media_async_client", AsyncMock(return_value=sub_client)),
             ):
@@ -572,6 +578,7 @@ class TestDnsRebindingRegressions(unittest.IsolatedAsyncioTestCase):
         finally:
             await sub_client.aclose()
             res._subtitle_neg_cache.clear()
+            dns_cache.clear_cache()
 
         self.assertEqual(self.loopback_hits, 0)
         self.assertEqual(resp.status_code, 502)

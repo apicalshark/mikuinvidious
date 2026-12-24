@@ -22,6 +22,9 @@ class ImageCache:
         max_size_bytes: int | None = None,
         ttl_seconds: int | None = None,
         atime_update_interval: int = 3600,
+        max_pending_writes: int = 128,
+        max_pending_bytes: int = 32 * 1024 * 1024,
+        max_concurrent_writes: int = 8,
     ):
         if cache_dir is None:
             cache_dir = os.environ.get("IMAGE_CACHE_DIR", os.path.join("data", "img_cache"))
@@ -37,10 +40,17 @@ class ImageCache:
             ttl_seconds = ttl_days * 86400
         self.ttl_seconds = ttl_seconds
         self.atime_update_interval = atime_update_interval
+        self.max_pending_writes = max(1, int(max_pending_writes))
+        self.max_pending_bytes = max(1, int(max_pending_bytes))
+        self.max_concurrent_writes = max(1, int(max_concurrent_writes))
 
         self._op_counter = 0
         self._prune_lock = asyncio.Lock()
         self._prune_tasks: set[asyncio.Task] = set()
+        self._pending_writes: dict[str, tuple[bytes, str]] = {}
+        self._pending_write_bytes = 0
+        self._write_tasks: set[asyncio.Task] = set()
+        self._write_semaphore = asyncio.Semaphore(self.max_concurrent_writes)
         self._closed = False
         self._ensure_writable()
 
@@ -128,6 +138,9 @@ class ImageCache:
         Returns (content, content_type) on hit, or None on miss or expiration.
         """
         key = self._url_to_key(url)
+        pending = self._pending_writes.get(key)
+        if pending is not None:
+            return pending
         path = self._get_path(key)
         return await asyncio.to_thread(self._get_sync, path)
 
@@ -165,16 +178,57 @@ class ImageCache:
         except Exception as e:
             print(f"[ImageCache] Failed to write cache for {url}: {e}")
 
+    async def _write_behind(self, key: str, url: str, content: bytes, content_type: str) -> None:
+        try:
+            async with self._write_semaphore:
+                await self.set(url, content, content_type)
+        finally:
+            removed = self._pending_writes.pop(key, None)
+            if removed is not None:
+                self._pending_write_bytes = max(0, self._pending_write_bytes - len(removed[0]))
+
+    def schedule_set(self, url: str, content: bytes, content_type: str) -> bool:
+        """Schedule a bounded write-behind disk cache write off the request path."""
+        if self._closed:
+            return False
+        key = self._url_to_key(url)
+        if key in self._pending_writes:
+            return True
+        payload_len = len(content)
+        if len(self._write_tasks) >= self.max_pending_writes:
+            return False
+        if self._pending_write_bytes + payload_len > self.max_pending_bytes:
+            return False
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return False
+        self._pending_writes[key] = (content, content_type)
+        self._pending_write_bytes += payload_len
+        task = loop.create_task(self._write_behind(key, url, content, content_type))
+        self._write_tasks.add(task)
+        task.add_done_callback(self._write_tasks.discard)
+        return True
+
+    async def drain_writes(self) -> None:
+        """Wait for all currently scheduled background write tasks to complete."""
+        tasks = list(self._write_tasks)
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+
     async def close(self) -> None:
-        """Cancel and drain any pending background prune tasks."""
+        """Cancel and drain any pending background write and prune tasks."""
         self._closed = True
-        tasks = list(self._prune_tasks)
+        tasks = [*self._write_tasks, *self._prune_tasks]
         for task in tasks:
             if not task.done():
                 task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+        self._write_tasks.clear()
         self._prune_tasks.clear()
+        self._pending_writes.clear()
+        self._pending_write_bytes = 0
 
     async def prune_if_needed(self) -> None:
         """Prune oldest cache files if total disk usage exceeds max_size_bytes."""

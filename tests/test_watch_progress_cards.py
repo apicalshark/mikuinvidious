@@ -115,6 +115,16 @@ class WatchProgressCardTemplateTests(unittest.TestCase):
         self.assertNotIn("watch_progress_cards.min.js", html)
         self.assertNotIn("watch_queue.min.js", html)
 
+    def test_media_card_badges_omit_backdrop_blur(self):
+        for path in (
+            MODERN_TEMPLATES / "components" / "m3_components.html",
+            MODERN_TEMPLATES / "bangumi_index.html",
+            VIDEO_HTML,
+            WATCH_PROGRESS_CARDS_JS,
+        ):
+            content = path.read_text(encoding="utf-8")
+            self.assertNotIn("backdrop-blur-md", content, f"Unexpected backdrop-blur-md in {path.name}")
+
 
 class WatchProgressCardBehaviorTests(unittest.TestCase):
     def test_batched_lookup_and_card_hydration(self):

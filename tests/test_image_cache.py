@@ -251,6 +251,64 @@ class TestImageCache(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await self.cache.get(url), (b"payload", "image/jpeg"))
             self.assertEqual(mock_utime.call_count, 1)
 
+    async def test_schedule_set_serves_from_pending_writes_and_drains_to_disk(self):
+        import threading
+
+        loop = asyncio.get_running_loop()
+        gate = threading.Event()
+        started = asyncio.Event()
+        orig_set_sync = self.cache._set_sync
+
+        def blocked_set_sync(tmp_path, target_path, payload):
+            loop.call_soon_threadsafe(started.set)
+            gate.wait(timeout=5.0)
+            return orig_set_sync(tmp_path, target_path, payload)
+
+        url = "https://i0.hdslb.com/bfs/write_behind.jpg"
+        with patch.object(self.cache, "_set_sync", side_effect=blocked_set_sync):
+            scheduled = self.cache.schedule_set(url, b"pending-bytes", "image/jpeg")
+            self.assertTrue(scheduled)
+            await asyncio.wait_for(started.wait(), timeout=2.0)
+
+            hit = await self.cache.get(url)
+            self.assertEqual(hit, (b"pending-bytes", "image/jpeg"))
+
+            gate.set()
+            await self.cache.drain_writes()
+
+        self.assertEqual(len(self.cache._pending_writes), 0)
+        self.assertEqual(self.cache._pending_write_bytes, 0)
+        disk_hit = await self.cache.get(url)
+        self.assertEqual(disk_hit, (b"pending-bytes", "image/jpeg"))
+
+    async def test_schedule_set_enforces_caps_and_close_cancels_pending_writes(self):
+        gate = asyncio.Event()
+        started = asyncio.Event()
+
+        async def slow_set(url, content, content_type):
+            started.set()
+            await gate.wait()
+
+        capped = ImageCache(
+            cache_dir=self.test_dir,
+            max_pending_writes=2,
+            max_pending_bytes=10,
+            max_concurrent_writes=1,
+        )
+        with patch.object(capped, "set", side_effect=slow_set):
+            self.assertTrue(capped.schedule_set("https://i0.hdslb.com/bfs/1.jpg", b"12345", "image/jpeg"))
+            await asyncio.wait_for(started.wait(), timeout=2.0)
+            self.assertFalse(capped.schedule_set("https://i0.hdslb.com/bfs/big.jpg", b"123456", "image/jpeg"))
+            self.assertTrue(capped.schedule_set("https://i0.hdslb.com/bfs/2.jpg", b"12345", "image/jpeg"))
+            self.assertFalse(capped.schedule_set("https://i0.hdslb.com/bfs/3.jpg", b"1", "image/jpeg"))
+
+            await capped.close()
+
+        self.assertEqual(len(capped._write_tasks), 0)
+        self.assertEqual(len(capped._pending_writes), 0)
+        self.assertEqual(capped._pending_write_bytes, 0)
+        self.assertFalse(capped.schedule_set("https://i0.hdslb.com/bfs/after.jpg", b"1", "image/jpeg"))
+
 
 class TestProxyPicDiskCacheIntegration(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -281,14 +339,15 @@ class TestProxyPicDiskCacheIntegration(unittest.IsolatedAsyncioTestCase):
         ):
             url_path = sign_pic_target("i0.hdslb.com/bfs/archive/hit_test.jpg")
 
-            # 1. First request: Cache MISS -> fetches from upstream
+            # 1. First request: Cache MISS -> fetches from upstream and schedules disk write
             resp1 = await render_proxy_pic(url_path)
             self.assertEqual(resp1.status_code, 200)
             self.assertEqual(resp1.headers.get("X-Cache"), "MISS")
             self.assertEqual(await resp1.get_data(), b"\xff\xd8\xff\xe0\x00\x10JFIFfirstfetch")
             self.assertEqual(mock_send.call_count, 1)
 
-            # Verify file exists in disk cache
+            # Drain background write and verify file exists in disk cache
+            await custom_cache.drain_writes()
             cached_files = [f for f in os.listdir(self.test_dir) if f.endswith(".cache")]
             self.assertEqual(len(cached_files), 1)
 

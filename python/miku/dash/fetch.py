@@ -10,7 +10,7 @@ import pydantic_core
 
 from miku import state as shared
 from miku.api import video
-from miku.core.singleflight import Singleflight
+from miku.core.singleflight import Singleflight, SingleflightGroup
 from miku.dash.common import (
     DASH_CACHE_TTL,
     DASH_FETCH_TIMEOUT,
@@ -562,6 +562,9 @@ def _select_durl_results(results: list, play_data: dict | None) -> list:
     return picked
 
 
+_durl_sf: SingleflightGroup[list] = SingleflightGroup()
+
+
 async def fetch_durl_supported_src(
     v,
     vid: str,
@@ -583,94 +586,100 @@ async def fetch_durl_supported_src(
     With ``force=True`` the list cache is bypassed and every quality is
     re-resolved (used to recover from the stale-list race below).
     """
-    if not force:
-        cached = await _dash_redis_get(f"mikuinv_{vid}_{idx}")
-        if cached:
-            data = safe_json_loads(cached)
-            if isinstance(data, list) and data:
-                return data
 
-    durls_list = play_data.get("durls") if isinstance(play_data, dict) else None
-    if isinstance(durls_list, list) and durls_list:
-        fmt_desc: dict[int, str] = {}
-        for f in (play_data or {}).get("support_formats") or []:
-            if not isinstance(f, dict) or f.get("quality") is None:
-                continue
-            try:
-                desc = f.get("new_description") or f.get("display_desc")
-                if desc:
-                    fmt_desc[int(f["quality"])] = desc
-            except TypeError, ValueError:
-                continue
-        valid_items: list[tuple[int, str, dict]] = []
-        seen_qns: set[int] = set()
-        for item in durls_list:
-            if not isinstance(item, dict):
-                continue
-            raw_qn = item.get("quality")
-            if isinstance(raw_qn, bool) or not isinstance(raw_qn, int) or raw_qn <= 0:
-                continue
-            if raw_qn in seen_qns:
-                continue
-            norm_durl = _normalize_durl_segments(item.get("durl"))
-            if not norm_durl or not isinstance(norm_durl[0].get("url"), str) or not norm_durl[0]["url"]:
-                continue
-            seen_qns.add(raw_qn)
-            desc = fmt_desc.get(raw_qn) or str(raw_qn)
-            valid_items.append((raw_qn, desc, {**item, "quality": raw_qn, "durl": norm_durl}))
-        if valid_items:
-            cached_entries = await asyncio.gather(
-                *[_cache_durl_entry(vid, idx, qn, desc, node) for qn, desc, node in valid_items]
-            )
-            supported = sorted(
-                [e for e in cached_entries if e],
-                key=lambda r: r["quality"],
-                reverse=True,
-            )
-            if supported:
+    async def _fetch_uncached() -> list:
+        durls_list = play_data.get("durls") if isinstance(play_data, dict) else None
+        if isinstance(durls_list, list) and durls_list:
+            fmt_desc: dict[int, str] = {}
+            for f in (play_data or {}).get("support_formats") or []:
+                if not isinstance(f, dict) or f.get("quality") is None:
+                    continue
                 try:
-                    await appredis.setex(f"mikuinv_{vid}_{idx}", 1800, pydantic_core.to_json(supported))
-                except Exception as exc:
-                    print(f"[DashProxy] could not cache durl list for {vid}:{idx} ({exc.__class__.__name__})")
-                return supported
+                    desc = f.get("new_description") or f.get("display_desc")
+                    if desc:
+                        fmt_desc[int(f["quality"])] = desc
+                except TypeError, ValueError:
+                    continue
+            valid_items: list[tuple[int, str, dict]] = []
+            seen_qns: set[int] = set()
+            for item in durls_list:
+                if not isinstance(item, dict):
+                    continue
+                raw_qn = item.get("quality")
+                if isinstance(raw_qn, bool) or not isinstance(raw_qn, int) or raw_qn <= 0:
+                    continue
+                if raw_qn in seen_qns:
+                    continue
+                norm_durl = _normalize_durl_segments(item.get("durl"))
+                if not norm_durl or not isinstance(norm_durl[0].get("url"), str) or not norm_durl[0]["url"]:
+                    continue
+                seen_qns.add(raw_qn)
+                desc = fmt_desc.get(raw_qn) or str(raw_qn)
+                valid_items.append((raw_qn, desc, {**item, "quality": raw_qn, "durl": norm_durl}))
+            if valid_items:
+                cached_entries = await asyncio.gather(
+                    *[_cache_durl_entry(vid, idx, qn, desc, node) for qn, desc, node in valid_items]
+                )
+                supported = sorted(
+                    [e for e in cached_entries if e],
+                    key=lambda r: r["quality"],
+                    reverse=True,
+                )
+                if supported:
+                    try:
+                        await appredis.setex(f"mikuinv_{vid}_{idx}", 1800, pydantic_core.to_json(supported))
+                    except Exception as exc:
+                        print(f"[DashProxy] could not cache durl list for {vid}:{idx} ({exc.__class__.__name__})")
+                    return supported
 
-    qualities = _durl_quality_list(play_data, max_qualities)
+        qualities = _durl_quality_list(play_data, max_qualities)
 
-    # Reuse the durl already fetched for the first quality (avoids one request).
-    initial_durl = (play_data or {}).get("durl") if isinstance(play_data, dict) else None
-    initial_qn = None
-    try:
-        initial_qn = int((play_data or {}).get("quality") or 0)
-    except TypeError, ValueError:
+        # Reuse the durl already fetched for the first quality (avoids one request).
+        initial_durl = (play_data or {}).get("durl") if isinstance(play_data, dict) else None
         initial_qn = None
-
-    async def resolve_one(qn: int, desc: str) -> dict | None:
-        if initial_durl and initial_qn == qn:
-            node = play_data
-        else:
-            node = await _fetch_single_durl(v, idx, qn, ep_id=ep_id, cid=cid)
-        entry = await _cache_durl_entry(vid, idx, qn, desc, node)
-        if entry is None:
-            return None
-        # PGC durl endpoints answer every quality request with the same
-        # single-quality node (e.g. everything resolves to qn 32 wearing
-        # each other's labels). Track the request so selection can prefer
-        # exact matches and relabel mismatches by the quality actually served.
-        entry["_requested_qn"] = qn
-        return entry
-
-    results = await asyncio.gather(*[resolve_one(qn, desc) for qn, desc in qualities])
-    supported = sorted(
-        _select_durl_results(results, play_data),
-        key=lambda r: r["quality"],
-        reverse=True,
-    )
-    if supported:
         try:
-            await appredis.setex(f"mikuinv_{vid}_{idx}", 1800, pydantic_core.to_json(supported))
-        except Exception as exc:
-            print(f"[DashProxy] could not cache durl list for {vid}:{idx} ({exc.__class__.__name__})")
-    return supported
+            initial_qn = int((play_data or {}).get("quality") or 0)
+        except TypeError, ValueError:
+            initial_qn = None
+
+        async def resolve_one(qn: int, desc: str) -> dict | None:
+            if initial_durl and initial_qn == qn:
+                node = play_data
+            else:
+                node = await _fetch_single_durl(v, idx, qn, ep_id=ep_id, cid=cid)
+            entry = await _cache_durl_entry(vid, idx, qn, desc, node)
+            if entry is None:
+                return None
+            # PGC durl endpoints answer every quality request with the same
+            # single-quality node (e.g. everything resolves to qn 32 wearing
+            # each other's labels). Track the request so selection can prefer
+            # exact matches and relabel mismatches by the quality actually served.
+            entry["_requested_qn"] = qn
+            return entry
+
+        results = await asyncio.gather(*[resolve_one(qn, desc) for qn, desc in qualities])
+        supported = sorted(
+            _select_durl_results(results, play_data),
+            key=lambda r: r["quality"],
+            reverse=True,
+        )
+        if supported:
+            try:
+                await appredis.setex(f"mikuinv_{vid}_{idx}", 1800, pydantic_core.to_json(supported))
+            except Exception as exc:
+                print(f"[DashProxy] could not cache durl list for {vid}:{idx} ({exc.__class__.__name__})")
+        return supported
+
+    if force:
+        return await _fetch_uncached()
+
+    cached = await _dash_redis_get(f"mikuinv_{vid}_{idx}")
+    if cached:
+        data = safe_json_loads(cached)
+        if isinstance(data, list) and data:
+            return data
+
+    return await _durl_sf.do((vid, idx, ep_id, cid, max_qualities), _fetch_uncached)
 
 
 def _choose_durl_entry(supported: list, want: int) -> tuple:

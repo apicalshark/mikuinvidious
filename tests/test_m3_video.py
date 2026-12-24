@@ -1238,11 +1238,28 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
             return_value=[{"lan": "zh-CN", "lan_doc": "Chinese", "subtitle_url": "//aisubtitle.hdslb.com/a.json"}]
         )
 
+        def fake_redis_pipeline(transaction=True):
+            ops = []
+            pipe = MagicMock()
+            pipe.setex = lambda key, ttl, val: ops.append((key, ttl, val)) or pipe
+
+            async def _exec():
+                for key, ttl, val in ops:
+                    await fake_redis_setex(key, ttl, val)
+                return [True] * len(ops)
+
+            pipe.execute = AsyncMock(side_effect=_exec)
+            return pipe
+
         with (
             patch.object(shared_state, "appcred", fake_cred),
             patch.object(media_res.shared, "appcred", fake_cred),
             patch.object(media_res.appredis, "get", AsyncMock(side_effect=fake_redis_get)),
+            patch.object(
+                media_res.appredis, "mget", AsyncMock(side_effect=lambda ks: [redis_store.get(k) for k in ks])
+            ),
             patch.object(media_res.appredis, "setex", AsyncMock(side_effect=fake_redis_setex)),
+            patch.object(media_res.appredis, "pipeline", side_effect=fake_redis_pipeline),
             patch.object(media_res, "make_video", return_value=fake_video),
         ):
             first = await views_video._get_subtitles(fake_video, 0)
@@ -1369,6 +1386,19 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
 
         import miku.dash.fetch as dash_fetch
 
+        def fake_redis_pipeline2(transaction=True):
+            ops = []
+            pipe = MagicMock()
+            pipe.setex = lambda key, ttl, val: ops.append((key, ttl, val)) or pipe
+
+            async def _exec():
+                for key, ttl, val in ops:
+                    await fake_redis_setex(key, ttl, val)
+                return [True] * len(ops)
+
+            pipe.execute = AsyncMock(side_effect=_exec)
+            return pipe
+
         with (
             patch.object(views_video.video, "Video", return_value=fake_video),
             patch.object(views_video, "cache_minutes", return_value=10),
@@ -1376,7 +1406,11 @@ class TestPlayerHydrationCachingAndConcurrency(unittest.IsolatedAsyncioTestCase)
             patch.object(dash_fetch.appredis, "get", AsyncMock(side_effect=fake_redis_get)),
             patch.object(dash_fetch.appredis, "setex", AsyncMock(side_effect=fake_redis_setex)),
             patch.object(media_res.appredis, "get", AsyncMock(side_effect=fake_redis_get)),
+            patch.object(
+                media_res.appredis, "mget", AsyncMock(side_effect=lambda ks: [redis_store.get(k) for k in ks])
+            ),
             patch.object(media_res.appredis, "setex", AsyncMock(side_effect=fake_redis_setex)),
+            patch.object(media_res.appredis, "pipeline", side_effect=fake_redis_pipeline2),
             patch.object(shared_state, "appcred", fake_cred),
             patch.object(media_res.shared, "appcred", fake_cred),
             patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(side_effect=delayed_dash)),

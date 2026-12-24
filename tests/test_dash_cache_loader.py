@@ -806,6 +806,129 @@ class DashCompiledCachePlanTests(unittest.IsolatedAsyncioTestCase):
             cache.clear()
             self.assertEqual(len(cache), 0)
 
+    async def test_precache_dash_routes_through_load_dash_data_and_preserves_durl_fallback(self):
+        import miku.views.video as views_video
+
+        vid = "BV1xx411c7mD"
+        durl_payload = {
+            "quality": 64,
+            "durl": [{"url": "https://upos-sz-mirrorcos.bilivideo.com/prog.mp4", "backup_url": []}],
+            "support_formats": [{"quality": 64, "new_description": "720P"}],
+        }
+        fake_video = MagicMock()
+        fake_video.get_info = AsyncMock(
+            return_value={
+                "bvid": vid,
+                "aid": 170001,
+                "title": "Test Video",
+                "pic": "https://i0.hdslb.com/a.jpg",
+                "owner": {"mid": 1, "name": "UP", "face": "https://i0.hdslb.com/f.jpg"},
+                "stat": {"view": 1, "danmaku": 0, "reply": 0, "like": 0, "coin": 0, "favorite": 0, "share": 0},
+                "pages": [{"cid": 123, "page": 1, "part": "P1"}],
+            }
+        )
+        fake_video.get_tags = AsyncMock(return_value=[])
+        fake_video.get_related = AsyncMock(return_value=[])
+        fake_video.get_pages = AsyncMock(return_value=[{"cid": 123, "page": 1, "part": "P1"}])
+
+        load_dash_mock = AsyncMock(return_value=durl_payload)
+        fetch_durl_mock = AsyncMock(return_value=[{"quality": 64, "new_description": "720P", "ext": ".mp4"}])
+        video_get_dash_mock = AsyncMock()
+        created_tasks: list[asyncio.Task] = []
+        orig_create_task = asyncio.create_task
+
+        def capture_task(coro, *args, **kwargs):
+            task = orig_create_task(coro, *args, **kwargs)
+            created_tasks.append(task)
+            return task
+
+        with (
+            patch.object(views_video.video, "Video", return_value=fake_video),
+            patch.object(views_video, "cache_minutes", return_value=0),
+            patch.object(views_video, "_fetch_owner_meta", AsyncMock(return_value={})),
+            patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="<html>ok</html>")),
+            patch.object(dash_fetch, "_load_dash_data", load_dash_mock),
+            patch.object(dash_fetch, "fetch_durl_supported_src", fetch_durl_mock),
+            patch.object(dash_fetch, "video_get_dash_for_qn", video_get_dash_mock),
+            patch.object(views_video.asyncio, "create_task", side_effect=capture_task),
+        ):
+            client = miku.app.app.test_client()
+            resp = await client.get(f"/video/{vid}")
+            self.assertEqual(resp.status_code, 200)
+            if created_tasks:
+                await asyncio.gather(*created_tasks)
+
+        load_dash_mock.assert_awaited_once_with(vid, 0, include_non_dash=True)
+        video_get_dash_mock.assert_not_awaited()
+        fetch_durl_mock.assert_awaited_once_with(fake_video, vid, 0, play_data=durl_payload)
+
+    async def test_fetch_durl_supported_src_coalesces_concurrent_calls_and_survives_cancellation(self):
+        fake_redis = FakeRedis()
+        started = asyncio.Event()
+        release = asyncio.Event()
+        upstream_calls = 0
+
+        async def slow_single_durl(v, idx, qn, *, ep_id=None, cid=None):
+            nonlocal upstream_calls
+            upstream_calls += 1
+            started.set()
+            await release.wait()
+            return {
+                "quality": qn,
+                "durl": [{"url": f"https://upos-sz-mirrorcos.bilivideo.com/{qn}.mp4", "backup_url": []}],
+            }
+
+        play_data = {"support_formats": [{"quality": 64, "new_description": "720P"}]}
+        fake_video = MagicMock()
+
+        with (
+            patch.object(dash_fetch, "appredis", fake_redis),
+            patch.object(dash_fetch, "_fetch_single_durl", AsyncMock(side_effect=slow_single_durl)),
+        ):
+            t1 = asyncio.create_task(
+                dash_fetch.fetch_durl_supported_src(fake_video, self.vid, 0, play_data=play_data, max_qualities=1)
+            )
+            t2 = asyncio.create_task(
+                dash_fetch.fetch_durl_supported_src(fake_video, self.vid, 0, play_data=play_data, max_qualities=1)
+            )
+            await asyncio.wait_for(started.wait(), timeout=2.0)
+            await asyncio.sleep(0)
+
+            t1.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await t1
+
+            release.set()
+            result = await asyncio.wait_for(t2, timeout=2.0)
+
+        self.assertEqual(upstream_calls, 1)
+        self.assertEqual(result, [{"quality": 64, "new_description": "720P", "ext": ".mp4"}])
+
+    async def test_resolve_durl_download_force_true_bypasses_cached_list(self):
+        fake_redis = FakeRedis()
+        fake_redis.store[f"mikuinv_{self.vid}_0"] = '[{"quality": 64, "new_description": "720P", "ext": ".mp4"}]'
+        dash_fetch._durl_mem.clear()
+        fresh_url = "https://upos-sz-mirrorcos.bilivideo.com/fresh_64.mp4"
+
+        async def fake_single_durl(v, idx, qn, *, ep_id=None, cid=None):
+            return {"quality": qn, "durl": [{"url": fresh_url, "backup_url": []}]}
+
+        play_data = {
+            "quality": 64,
+            "durl": [{"url": "https://upos-sz-mirrorcos.bilivideo.com/stale_64.mp4", "backup_url": []}],
+            "support_formats": [{"quality": 64, "new_description": "720P"}],
+        }
+        fake_video = MagicMock()
+
+        with (
+            patch.object(dash_fetch, "appredis", fake_redis),
+            patch.object(dash_fetch, "_fetch_single_durl", AsyncMock(side_effect=fake_single_durl)) as fetch_spy,
+        ):
+            url, qn, ext = await dash_fetch._resolve_durl_download(fake_video, self.vid, 0, 64, play_data=play_data)
+
+        self.assertEqual((url, qn, ext), (fresh_url, 64, ".mp4"))
+        self.assertGreaterEqual(fetch_spy.await_count, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -827,3 +827,142 @@ if ("width" in queuedComment || "height" in queuedComment) {{
 }}
 """
         assert_node_script(self, test_script)
+
+    def test_opacity_slider_input_skips_storage_writes_and_full_panel_resync_until_commit(self):
+        test_script = f"""
+const fs = require("fs");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const storage = new Map();
+let settingsSaveCalls = 0;
+globalThis.Element = MockEl;
+globalThis.Node = MockEl;
+globalThis.I18n = {{ t: (s) => s }};
+globalThis.localStorage = {{
+  getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+  setItem: (k, v) => {{
+    if (k === "miku_danmaku_settings") settingsSaveCalls += 1;
+    storage.set(k, String(v));
+  }},
+  removeItem: (k) => storage.delete(k),
+}};
+globalThis.matchMedia = () => ({{ matches: false, addEventListener() {{}}, removeEventListener() {{}} }});
+globalThis.performance = {{ now: () => 1000 }};
+globalThis.requestAnimationFrame = (cb) => cb();
+
+const doc = new MockEl("document");
+doc.body = new MockEl("body");
+doc.documentElement = new MockEl("html");
+doc.appendChild(doc.body);
+doc.createElement = (tag) => new MockEl(tag);
+doc.createDocumentFragment = () => new MockEl("fragment");
+doc.getElementById = (id) => doc.querySelector("#" + id);
+doc.fullscreenElement = null;
+globalThis.document = doc;
+globalThis.window = Object.assign(new EventTarget(), {{
+  innerWidth: 1024,
+  innerHeight: 768,
+  matchMedia: globalThis.matchMedia,
+  localStorage: globalThis.localStorage,
+  requestAnimationFrame: globalThis.requestAnimationFrame,
+  getComputedStyle: () => ({{ getPropertyValue: () => "" }}),
+}});
+
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
+
+const root = new MockEl("div", {{ id: "player-wrapper" }});
+const dmContainer = new MockEl("div", {{ id: "danmaku-container" }});
+let opacityWrites = 0;
+let _opacity = "";
+Object.defineProperty(dmContainer.style, "opacity", {{
+  get: () => _opacity,
+  set: (v) => {{
+    opacityWrites += 1;
+    _opacity = v;
+  }},
+}});
+const settingsBtn = new MockEl("button", {{ id: "quality-btn" }});
+const settingsMenu = new MockEl("div", {{ id: "quality-menu", classes: ["hidden"] }});
+const settingsList = new MockEl("div", {{ id: "quality-list" }});
+settingsMenu.appendChild(settingsList);
+const video = new MockEl("video", {{ id: "player" }});
+video.duration = 120;
+video.currentTime = 0;
+video.paused = true;
+video.textTracks = [];
+video.play = () => Promise.resolve();
+
+root.append(dmContainer, settingsBtn, settingsMenu, video);
+doc.body.appendChild(root);
+
+window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+// Seed a keyword so we can verify keyword chips are NOT rebuilt during opacity drag
+window.MikuPlayerUI.updateDanmakuSettings({{ keywords: ["spoiler"] }}, "filter");
+
+settingsBtn.click();
+const mainView = settingsList.querySelector("[data-menu-view]:not([hidden])");
+const dmNavBtn = mainView.querySelectorAll("button:not(:disabled)")[0];
+dmNavBtn.click();
+const dmView = settingsList.querySelector("[data-menu-view]:not([hidden])");
+const opacitySlider = dmView.querySelector("[data-danmaku-opacity-slider]");
+const opacityValue = dmView.querySelector("[data-danmaku-opacity-value]");
+const chipsEl = dmView.querySelector("[data-danmaku-keyword-chips]");
+const initialChipNode = chipsEl.children[0];
+if (!initialChipNode) {{
+  throw new Error("Expected initial keyword chip rendered before opacity drag");
+}}
+
+const savesBefore = settingsSaveCalls;
+const opacityWritesBefore = opacityWrites;
+
+for (const val of ["90", "80", "70", "60", "55"]) {{
+  opacitySlider.value = val;
+  opacitySlider.dispatchEvent(new Event("input"));
+}}
+
+if (settingsSaveCalls !== savesBefore) {{
+  throw new Error("Expected opacity input drag to avoid localStorage.setItem, got " + (settingsSaveCalls - savesBefore) + " writes");
+}}
+if (opacityWrites !== opacityWritesBefore + 5) {{
+  throw new Error("Expected exactly 1 container opacity write per input step (5 total), got " + (opacityWrites - opacityWritesBefore));
+}}
+if (opacityValue.textContent !== "55%" || window.MikuPlayerUI.getDanmakuSettings().opacity !== 55 || _opacity !== "0.55") {{
+  throw new Error("Expected live in-memory and UI opacity update to 55%");
+}}
+if (chipsEl.children[0] !== initialChipNode) {{
+  throw new Error("Expected opacity input drag NOT to rebuild keyword chip DOM");
+}}
+
+// Committing via change persists exactly once
+opacitySlider.value = "55";
+opacitySlider.dispatchEvent(new Event("change"));
+if (settingsSaveCalls !== savesBefore + 1) {{
+  throw new Error("Expected change event to persist once, got " + (settingsSaveCalls - savesBefore));
+}}
+const persisted = JSON.parse(storage.get("miku_danmaku_settings"));
+if (persisted.opacity !== 55) {{
+  throw new Error("Expected persisted opacity 55, got " + persisted.opacity);
+}}
+
+// Subsequent blur when clean is a no-op
+opacitySlider.dispatchEvent(new Event("blur"));
+if (settingsSaveCalls !== savesBefore + 1) {{
+  throw new Error("Expected blur after change not to trigger duplicate persist");
+}}
+
+// Dirty input followed by blur (without change) persists once
+opacitySlider.value = "42";
+opacitySlider.dispatchEvent(new Event("input"));
+opacitySlider.dispatchEvent(new Event("blur"));
+if (settingsSaveCalls !== savesBefore + 2) {{
+  throw new Error("Expected blur after dirty input to persist once, got " + (settingsSaveCalls - savesBefore));
+}}
+const persistedAfterBlur = JSON.parse(storage.get("miku_danmaku_settings"));
+if (persistedAfterBlur.opacity !== 42) {{
+  throw new Error("Expected persisted opacity 42 after blur, got " + persistedAfterBlur.opacity);
+}}
+
+window.MikuPlayerUI.destroy();
+"""
+        assert_node_script(self, test_script)

@@ -97,11 +97,17 @@ class LiveChatRoom:
         manager: LiveChatManager,
         idle_grace: float = LIVE_CHAT_IDLE_GRACE,
         queue_maxsize: int = LIVE_CHAT_QUEUE_MAXSIZE,
+        real_room_id: int | None = None,
     ):
         self.room_id = room_id
         self.manager = manager
         self.idle_grace = idle_grace
         self.queue_maxsize = queue_maxsize
+        self._real_room_id = (
+            real_room_id
+            if isinstance(real_room_id, int) and not isinstance(real_room_id, bool) and real_room_id > 0
+            else None
+        )
         self.subscribers: set[asyncio.Queue] = set()
         self._stop_event = asyncio.Event()
         self._conn_task: asyncio.Task | None = None
@@ -112,7 +118,10 @@ class LiveChatRoom:
             self._stop_event.clear()
             self._conn_task = asyncio.create_task(self._run_upstream())
 
-    def broadcast(self, msg: dict) -> None:
+    def broadcast(self, msg: dict | str) -> None:
+        if not self.subscribers:
+            return
+        frame = msg if isinstance(msg, str) else f"data: {pydantic_core.to_json(msg).decode('utf-8')}\n\n"
         for q in list(self.subscribers):
             if q.full():
                 try:
@@ -120,7 +129,7 @@ class LiveChatRoom:
                 except asyncio.QueueEmpty:
                     pass
             try:
-                q.put_nowait(msg)
+                q.put_nowait(frame)
             except asyncio.QueueFull:
                 pass
 
@@ -152,13 +161,14 @@ class LiveChatRoom:
         from miku.api import live as b_live
 
         cred = appcred if isinstance(appcred, Credential) else None
+        resolved_real_id = self._real_room_id
         while not self._stop_event.is_set():
             dm_client = None
             try:
-                dm_client = b_live.LiveDanmaku(self.room_id, credential=cred)
+                dm_client = b_live.LiveDanmaku(self.room_id, credential=cred, real_room_id=resolved_real_id)
 
                 @dm_client.on("DANMU_MSG")
-                async def on_danmaku(event):
+                def on_danmaku(event):
                     try:
                         info = event["data"]["info"]
                         self.broadcast({"user": info[2][1], "text": info[1]})
@@ -172,6 +182,10 @@ class LiveChatRoom:
                 print(f"[LiveChat] Connection error for room {self.room_id}: {e}")
             finally:
                 if dm_client:
+                    learned_id = getattr(dm_client, "_real_id", None)
+                    if isinstance(learned_id, int) and not isinstance(learned_id, bool) and learned_id > 0:
+                        resolved_real_id = learned_id
+                        self._real_room_id = learned_id
                     try:
                         await dm_client.disconnect()
                     except Exception:
@@ -224,6 +238,7 @@ class LiveChatManager:
     ):
         self.rooms: dict[int, LiveChatRoom] = {}
         self._canonical_ids: dict[int, int] = {}
+        self._lookup_sf: SingleflightGroup[int | None] = SingleflightGroup()
         self.idle_grace = idle_grace
         self.queue_maxsize = queue_maxsize
         self.max_rooms = max_rooms
@@ -237,17 +252,22 @@ class LiveChatManager:
         existing = self.rooms.get(room_id)
         if existing is not None and not existing._stop_event.is_set():
             return room_id
-        lookup = self._lookup_real_room_id or _lookup_real_room_id
-        try:
-            async with asyncio.timeout(LIVE_CHAT_LOOKUP_TIMEOUT):
-                real_id = await lookup(room_id)
-            if isinstance(real_id, int) and real_id > 0:
-                self._canonical_ids[room_id] = real_id
-                self._canonical_ids[real_id] = real_id
-                return real_id
-        except Exception:
-            pass
-        return room_id
+
+        async def _do_lookup() -> int | None:
+            lookup = self._lookup_real_room_id or _lookup_real_room_id
+            try:
+                async with asyncio.timeout(LIVE_CHAT_LOOKUP_TIMEOUT):
+                    real_id = await lookup(room_id)
+                if isinstance(real_id, int) and not isinstance(real_id, bool) and real_id > 0:
+                    self._canonical_ids[room_id] = real_id
+                    self._canonical_ids[real_id] = real_id
+                    return real_id
+            except Exception:
+                pass
+            return None
+
+        real_id = await self._lookup_sf.do(room_id, _do_lookup)
+        return real_id if real_id is not None else room_id
 
     async def subscribe(self, room_id: int) -> asyncio.Queue:
         canonical_id = await self._resolve_room_id(room_id)
@@ -262,6 +282,7 @@ class LiveChatManager:
                 manager=self,
                 idle_grace=self.idle_grace,
                 queue_maxsize=self.queue_maxsize,
+                real_room_id=canonical_id if canonical_id in self._canonical_ids else None,
             )
             self.rooms[canonical_id] = room
         return room.add_subscriber()
@@ -319,7 +340,10 @@ async def live_chat_sse(room_id):
             while True:
                 try:
                     msg = await asyncio.wait_for(queue.get(), timeout=LIVE_CHAT_HEARTBEAT_INTERVAL)
-                    yield f"data: {pydantic_core.to_json(msg).decode('utf-8')}\n\n"
+                    if isinstance(msg, str):
+                        yield msg
+                    else:
+                        yield f"data: {pydantic_core.to_json(msg).decode('utf-8')}\n\n"
                 except TimeoutError:
                     yield ": heartbeat\n\n"
         except asyncio.CancelledError, GeneratorExit:

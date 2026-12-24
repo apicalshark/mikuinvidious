@@ -3362,6 +3362,7 @@ function claimWatchPrefetch(kind, vid, idx, url) {
 let danmakuFetchController = null;
 let danmakuListenerController = null;
 let danmakuResizeObserver = null;
+let danmakuResizeRaf = null;
 let danmakuFullscreenTimer = null;
 let danmakuSettingsUnsub = null;
 let danmakuGeneration = 0;
@@ -3387,6 +3388,12 @@ function destroyDanmaku() {
   if (danmakuResizeObserver) {
     danmakuResizeObserver.disconnect();
     danmakuResizeObserver = null;
+  }
+  if (danmakuResizeRaf !== null) {
+    if (typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(danmakuResizeRaf);
+    }
+    danmakuResizeRaf = null;
   }
   if (window.dm) {
     if (typeof window.dm.destroy === "function") {
@@ -3453,8 +3460,15 @@ function initDanmaku(video, container, controller) {
   };
 
   const applyOpacity = (cfg) => {
-    container.style.opacity = String(cfg.opacity / 100);
+    const nextOpacity = String(cfg.opacity / 100);
+    if (container.style.opacity !== nextOpacity) {
+      container.style.opacity = nextOpacity;
+    }
   };
+
+  let lastLayoutWidth = null;
+  let lastLayoutHeight = null;
+  let lastLayoutArea = null;
 
   const updateSize = () => {
     if (generation !== danmakuGeneration || !window.dm || !video || !container) return;
@@ -3463,14 +3477,40 @@ function initDanmaku(video, container, controller) {
     if (rect.width === 0 || rect.height === 0) return;
 
     const cfg = getSettings();
+    const width = Math.round(rect.width);
+    const height = Math.round(rect.height);
+    const area = cfg.area;
+    if (width === lastLayoutWidth && height === lastLayoutHeight && area === lastLayoutArea) {
+      return;
+    }
+    lastLayoutWidth = width;
+    lastLayoutHeight = height;
+    lastLayoutArea = area;
+
     Object.assign(container.style, {
       width: "100%",
-      height: cfg.area + "%",
+      height: area + "%",
       left: "0",
       top: "0",
     });
 
     window.dm.resize();
+  };
+
+  const scheduleUpdateSize = () => {
+    if (generation !== danmakuGeneration) return;
+    if (typeof requestAnimationFrame !== "function") {
+      updateSize();
+      return;
+    }
+    if (danmakuResizeRaf !== null) return;
+    let ranSync = false;
+    const rafId = requestAnimationFrame(() => {
+      ranSync = true;
+      danmakuResizeRaf = null;
+      updateSize();
+    });
+    danmakuResizeRaf = ranSync ? null : (rafId ?? null);
   };
 
   const pruneLiveRunningComments = (cfg) => {
@@ -3526,6 +3566,9 @@ function initDanmaku(video, container, controller) {
       window.dm.show();
     }
 
+    lastLayoutWidth = null;
+    lastLayoutHeight = null;
+    lastLayoutArea = null;
     updateSize();
   };
 
@@ -3541,27 +3584,29 @@ function initDanmaku(video, container, controller) {
       danmakuListenerController = listenerAc;
       const { signal } = listenerAc;
 
-      const ro = new ResizeObserver(() => requestAnimationFrame(updateSize));
-      ro.observe(controller);
-      danmakuResizeObserver = ro;
+      if (typeof ResizeObserver === "function") {
+        const ro = new ResizeObserver(scheduleUpdateSize);
+        ro.observe(controller);
+        danmakuResizeObserver = ro;
+      } else {
+        window.addEventListener("resize", scheduleUpdateSize, { signal });
+      }
 
-      video.addEventListener("loadedmetadata", updateSize, { signal });
-      video.addEventListener("resize", updateSize, { signal });
+      video.addEventListener("loadedmetadata", scheduleUpdateSize, { signal });
+      video.addEventListener("resize", scheduleUpdateSize, { signal });
 
       const onFullscreenChange = () => {
-        updateSize();
+        scheduleUpdateSize();
         if (danmakuFullscreenTimer) clearTimeout(danmakuFullscreenTimer);
         danmakuFullscreenTimer = setTimeout(() => {
           danmakuFullscreenTimer = null;
-          updateSize();
+          scheduleUpdateSize();
         }, 100);
       };
 
       ["fullscreenchange", "webkitfullscreenchange"].forEach((evt) => {
         document.addEventListener(evt, onFullscreenChange, { signal });
       });
-
-      window.addEventListener("resize", updateSize, { signal });
 
       if (typeof danmakuSettingsUnsub === "function") {
         danmakuSettingsUnsub();
@@ -3609,6 +3654,12 @@ function initDanmaku(video, container, controller) {
       signal.addEventListener(
         "abort",
         () => {
+          if (danmakuResizeRaf !== null) {
+            if (typeof cancelAnimationFrame === "function") {
+              cancelAnimationFrame(danmakuResizeRaf);
+            }
+            danmakuResizeRaf = null;
+          }
           if (typeof danmakuSettingsUnsub === "function") {
             danmakuSettingsUnsub();
             danmakuSettingsUnsub = null;

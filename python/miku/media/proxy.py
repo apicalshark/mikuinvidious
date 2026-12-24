@@ -1241,7 +1241,7 @@ async def _fetch_image_once(
         content = b"".join(chunks)
 
         # Store to disk cache under the original request URL key
-        await image_cache.set(original_url, content, content_type)
+        image_cache.schedule_set(original_url, content, content_type)
 
         return (
             _ImageResult(

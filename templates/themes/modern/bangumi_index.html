@@ -100,7 +100,7 @@
                          alt="{{ b['title'] }}" />
                     <div class="absolute inset-0 bg-linear-to-t from-black/60 via-transparent to-transparent opacity-0 hover:opacity-100 transition-opacity">
                     </div>
-                    <p class="absolute bottom-1.5 right-1.5 bg-black/60 backdrop-blur-md text-white text-[10px] px-1.5 py-0.5 rounded font-black">
+                    <p class="absolute bottom-1.5 right-1.5 bg-black/80 text-white text-[10px] px-1.5 py-0.5 rounded font-black">
                         {{ b['order'] }}
                     </p>
                 </a>
@@ -135,7 +135,4 @@
     {% set prev_url = ('/bangumi?' ~ base_qs ~ '&page=' ~ (page - 1)) if page > 1 else '' %}
     {% set next_url = ('/bangumi?' ~ base_qs ~ '&page=' ~ (page + 1)) if has_next else '' %}
     {{ m3_pagination(prev_url=prev_url, next_url=next_url) }}
-
-    <script defer
-            src="/static/themes/modern/dist/js/bangumi.min.js?v={{ asset_version }}"></script>
 {% endblock %}

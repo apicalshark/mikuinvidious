@@ -211,14 +211,22 @@
     });
   }
 
-  function applyDanmakuContainerStyle(cfg, containerEl) {
+  function applyDanmakuContainerStyle(cfg, containerEl, options) {
     const el = containerEl || document.getElementById("danmaku-container");
     if (!el || !el.style) return;
-    el.style.opacity = String(cfg.opacity / 100);
-    el.style.height = cfg.area + "%";
+    const nextOpacity = String(cfg.opacity / 100);
+    if (el.style.opacity !== nextOpacity) {
+      el.style.opacity = nextOpacity;
+    }
+    if (!options?.opacityOnly) {
+      const nextHeight = cfg.area + "%";
+      if (el.style.height !== nextHeight) {
+        el.style.height = nextHeight;
+      }
+    }
   }
 
-  function updateDanmakuSettings(patch, reason) {
+  function updateDanmakuSettings(patch, reason, options) {
     const cur = getDanmakuSettings();
     const nextPatch = patch && typeof patch === "object" ? { ...patch } : {};
     if (Array.isArray(nextPatch.blockedKeywords) && !Array.isArray(nextPatch.keywords)) {
@@ -240,15 +248,30 @@
       },
     };
     const normalized = normalizeDanmakuSettings(merged, cur.size);
-    persistDanmakuSettings(normalized);
+    const effectiveReason = reason || "update";
+    if (options?.persist !== false) {
+      persistDanmakuSettings(normalized);
+    } else {
+      cachedDanmakuSettings = normalized;
+    }
+    if (effectiveReason === "opacity") {
+      applyDanmakuContainerStyle(normalized, undefined, { opacityOnly: true });
+      if (activeInstance) {
+        activeInstance.syncDanmakuOpacityControls?.(normalized);
+      }
+      notifyDanmakuListeners("opacity");
+      return normalized;
+    }
     applyDanmakuContainerStyle(normalized);
     if (window.dm) {
-      applyDanmakuPreferencesToInstance(window.dm, normalized, reason || "update");
+      applyDanmakuPreferencesToInstance(window.dm, normalized, effectiveReason, {
+        skipContainerStyle: true,
+      });
     }
     if (activeInstance) {
-      activeInstance.syncDanmakuControls?.();
+      activeInstance.syncDanmakuControls?.({ skipContainerStyle: true });
     }
-    notifyDanmakuListeners(reason || "update");
+    notifyDanmakuListeners(effectiveReason);
     return normalized;
   }
 
@@ -404,10 +427,12 @@
     return scale;
   }
 
-  function applyDanmakuPreferencesToInstance(dm, settings, reason) {
+  function applyDanmakuPreferencesToInstance(dm, settings, reason, options) {
     const target = dm || window.dm;
     const cfg = settings || getDanmakuSettings();
-    applyDanmakuContainerStyle(cfg, target && target._ && target._.container);
+    if (!options?.skipContainerStyle) {
+      applyDanmakuContainerStyle(cfg, target && target._ && target._.container);
+    }
     if (!target) return cfg;
 
     if (typeof target.speed === "number" || target._) {
@@ -2817,9 +2842,29 @@
       });
     }
 
-    function syncDanmakuSettingsPanels() {
+    function syncDanmakuOpacityControls(cfgArg) {
+      const cfg = cfgArg || getDanmakuSettings();
+      const summaryVal = settingsList?.querySelector("[data-danmaku-settings-value]");
+      if (summaryVal) {
+        summaryVal.textContent = cfg.enabled === false ? I18n.t("Off") : cfg.opacity + "%";
+      }
+      const opacityText = cfg.opacity + "%";
+      const opacityStr = String(cfg.opacity);
+      getDanmakuSettingsPanels().forEach((panel) => {
+        const opacitySlider = panel.querySelector("[data-danmaku-opacity-slider]");
+        if (opacitySlider && opacitySlider.value !== opacityStr) {
+          opacitySlider.value = opacityStr;
+        }
+        const opacityValue = panel.querySelector("[data-danmaku-opacity-value]");
+        if (opacityValue) opacityValue.textContent = opacityText;
+      });
+    }
+
+    function syncDanmakuSettingsPanels(options) {
       const cfg = getDanmakuSettings();
-      applyDanmakuContainerStyle(cfg, danmakuContainer);
+      if (!options?.skipContainerStyle) {
+        applyDanmakuContainerStyle(cfg, danmakuContainer);
+      }
       const summaryVal = settingsList?.querySelector("[data-danmaku-settings-value]");
       if (summaryVal) {
         summaryVal.textContent = cfg.enabled === false ? I18n.t("Off") : cfg.opacity + "%";
@@ -2876,9 +2921,9 @@
       setDanmakuActive(next);
     }
 
-    function syncDanmakuControls() {
+    function syncDanmakuControls(options) {
       syncDanmakuSizeMenu();
-      syncDanmakuSettingsPanels();
+      syncDanmakuSettingsPanels(options);
     }
 
     function setDanmakuSizeByKey(sizeKey) {
@@ -2966,10 +3011,24 @@
       opacitySlider.setAttribute("aria-label", I18n.t("Opacity"));
       opacitySlider.className =
         "danmaku-range miku-dm-slider w-full outline-none focus-visible:ring-2 focus-visible:ring-white/70";
+      let opacityDirty = false;
       opacitySlider.addEventListener("input", (e) => {
         const val = clamp(Math.round(Number(e.target.value)), 10, 100);
-        opacityVal.textContent = val + "%";
-        updateDanmakuSettings({ opacity: val }, "opacity");
+        opacityDirty = true;
+        updateDanmakuSettings({ opacity: val }, "opacity", { persist: false });
+      });
+      opacitySlider.addEventListener("change", (e) => {
+        const val = clamp(Math.round(Number(e.target.value)), 10, 100);
+        opacityDirty = false;
+        updateDanmakuSettings({ opacity: val }, "opacity", { persist: true });
+      });
+      opacitySlider.addEventListener("blur", () => {
+        if (!opacityDirty) return;
+        opacityDirty = false;
+        const val = clamp(Math.round(Number(opacitySlider.value)), 10, 100);
+        const cur = getDanmakuSettings();
+        const normalized = normalizeDanmakuSettings({ ...cur, opacity: val }, cur.size);
+        persistDanmakuSettings(normalized);
       });
       opacityWrap.appendChild(opacityHeader);
       opacityWrap.appendChild(opacitySlider);
@@ -3682,10 +3741,15 @@
       }
     }
 
+    let lastMobileSheetHeight = null;
+
     function clearMobileSheetHeight() {
       if (!mobileSheetPanel || !mobileSheetPanel.style) return;
-      mobileSheetPanel.style.height = "";
-      mobileSheetPanel.style.maxHeight = "";
+      if (lastMobileSheetHeight !== "") {
+        mobileSheetPanel.style.height = "";
+        mobileSheetPanel.style.maxHeight = "";
+        lastMobileSheetHeight = "";
+      }
     }
 
     function syncMobileSheetHeight() {
@@ -3722,11 +3786,18 @@
       if (anchorTop > 0 && anchorTop < vh) {
         const targetHeight = Math.round(vh - anchorTop);
         const clampedHeight = Math.min(Math.round(vh * 0.92), Math.max(240, targetHeight));
-        mobileSheetPanel.style.height = `${clampedHeight}px`;
-        mobileSheetPanel.style.maxHeight = `${clampedHeight}px`;
+        const nextHeight = `${clampedHeight}px`;
+        if (nextHeight !== lastMobileSheetHeight) {
+          mobileSheetPanel.style.height = nextHeight;
+          mobileSheetPanel.style.maxHeight = nextHeight;
+          lastMobileSheetHeight = nextHeight;
+        }
       } else if (anchorTop <= 0) {
-        mobileSheetPanel.style.height = "85dvh";
-        mobileSheetPanel.style.maxHeight = "85dvh";
+        if (lastMobileSheetHeight !== "85dvh") {
+          mobileSheetPanel.style.height = "85dvh";
+          mobileSheetPanel.style.maxHeight = "85dvh";
+          lastMobileSheetHeight = "85dvh";
+        }
       } else {
         clearMobileSheetHeight();
       }
@@ -4937,10 +5008,55 @@
         syncMobileSheetHeight();
       }
     };
+    let viewportResizeRaf = null;
+    let viewportScrollRaf = null;
+    const scheduleViewportResize = () => {
+      if (typeof requestAnimationFrame !== "function") {
+        handleViewportResize();
+        return;
+      }
+      if (viewportResizeRaf !== null) return;
+      let ranSync = false;
+      const rafId = requestAnimationFrame(() => {
+        ranSync = true;
+        viewportResizeRaf = null;
+        if (signal?.aborted) return;
+        handleViewportResize();
+      });
+      viewportResizeRaf = ranSync ? null : (rafId ?? null);
+    };
+    const scheduleViewportScroll = () => {
+      if (!mobileSheetOpen) return;
+      if (typeof requestAnimationFrame !== "function") {
+        handleViewportScroll();
+        return;
+      }
+      if (viewportScrollRaf !== null) return;
+      let ranSync = false;
+      const rafId = requestAnimationFrame(() => {
+        ranSync = true;
+        viewportScrollRaf = null;
+        if (signal?.aborted) return;
+        handleViewportScroll();
+      });
+      viewportScrollRaf = ranSync ? null : (rafId ?? null);
+    };
+    if (signal && typeof signal.addEventListener === "function") {
+      signal.addEventListener("abort", () => {
+        if (viewportResizeRaf !== null && typeof cancelAnimationFrame === "function") {
+          cancelAnimationFrame(viewportResizeRaf);
+          viewportResizeRaf = null;
+        }
+        if (viewportScrollRaf !== null && typeof cancelAnimationFrame === "function") {
+          cancelAnimationFrame(viewportScrollRaf);
+          viewportScrollRaf = null;
+        }
+      });
+    }
     if (typeof window.addEventListener === "function") {
-      window.addEventListener("resize", handleViewportResize, { signal });
-      window.addEventListener("orientationchange", handleViewportResize, { signal });
-      window.addEventListener("scroll", handleViewportScroll, { passive: true, signal });
+      window.addEventListener("resize", scheduleViewportResize, { signal });
+      window.addEventListener("orientationchange", scheduleViewportResize, { signal });
+      window.addEventListener("scroll", scheduleViewportScroll, { passive: true, signal });
     }
 
     if (timeToggleBtns && timeToggleBtns.length > 0 && !isLive) {
@@ -6405,6 +6521,7 @@
       closeChapters,
       toggleChaptersMenu,
       syncDanmakuControls,
+      syncDanmakuOpacityControls,
       openDrawer,
       closeDrawer,
       toggleDrawer,
@@ -6626,8 +6743,12 @@
       const iconEl = btn.querySelector("[data-description-toggle-icon], [data-desc-chevron]");
       let expanded = btn.getAttribute("aria-expanded") === "true";
 
+      let lastShouldShow = null;
+
       const syncVisibility = () => {
         const shouldShow = expanded || desc.scrollHeight > desc.clientHeight + 1;
+        if (shouldShow === lastShouldShow) return;
+        lastShouldShow = shouldShow;
         btn.classList.toggle("hidden", !shouldShow);
         btn.classList.toggle("inline-flex", shouldShow);
       };
@@ -6656,7 +6777,26 @@
       });
 
       applyState();
-      window.addEventListener("resize", syncVisibility);
+      if (typeof ResizeObserver === "function") {
+        const descRo = new ResizeObserver(syncVisibility);
+        descRo.observe(desc);
+      } else {
+        let descResizeRaf = null;
+        window.addEventListener("resize", () => {
+          if (typeof requestAnimationFrame !== "function") {
+            syncVisibility();
+            return;
+          }
+          if (descResizeRaf !== null) return;
+          let ranSync = false;
+          const rafId = requestAnimationFrame(() => {
+            ranSync = true;
+            descResizeRaf = null;
+            syncVisibility();
+          });
+          descResizeRaf = ranSync ? null : (rafId ?? null);
+        });
+      }
       window.addEventListener("load", syncVisibility);
     });
 
@@ -6685,6 +6825,35 @@
         if (chevron) chevron.classList.toggle("rotate-180", next);
       });
     });
+
+    const shareBtn = document.getElementById("share-btn");
+    if (shareBtn && shareBtn.dataset.shareScriptSrc) {
+      let shareLoadPromise = null;
+      shareBtn.addEventListener("click", () => {
+        if (shareBtn.dataset.shareInit === "1") return;
+        const src = shareBtn.dataset.shareScriptSrc;
+        if (!src || !window.helpers || typeof window.helpers.loadScript !== "function") return;
+        if (shareLoadPromise) return;
+        shareLoadPromise = window.helpers
+          .loadScript("miku-share", src, {
+            defer: true,
+            isReady: () =>
+              Boolean(window.MikuShare && typeof window.MikuShare.initShareModal === "function"),
+            getResult: () => window.MikuShare,
+          })
+          .then((shareApi) => {
+            shareLoadPromise = null;
+            if (!shareApi || typeof shareApi.initShareModal !== "function") return;
+            const modal = shareApi.initShareModal();
+            if (modal && typeof modal.open === "function") {
+              modal.open(shareBtn);
+            }
+          })
+          .catch(() => {
+            shareLoadPromise = null;
+          });
+      });
+    }
   });
 })();
 

@@ -1697,6 +1697,95 @@ class TestAnonCookieRotationAndSharedRawHelpers(unittest.IsolatedAsyncioTestCase
         self.assertEqual(call_num, 2)
         self.assertEqual(recalc_calls, 0)
 
+    async def test_dns_fallback_session_pooled_reused_refreshed_and_closed(self):
+        import socket
+
+        from miku.core import dns_cache
+
+        bili_client.request_settings.set_proxy("")
+        await bili_client.close_bili_client()
+        dns_cache.clear_cache()
+
+        built_sessions: list[dict] = []
+        closed_sessions: list[int] = []
+        fail_next_fb = False
+
+        class _PooledFakeSession:
+            def __init__(self, idx: int, curl_options, max_clients: int):
+                self.idx = idx
+                self.curl_options = curl_options
+                self.max_clients = max_clients
+                self._closed = False
+                self.requests = 0
+
+            async def request(self, *, method, url, **kwargs):
+                nonlocal fail_next_fb
+                self.requests += 1
+                if fail_next_fb:
+                    fail_next_fb = False
+                    raise curl_exceptions.ConnectionError("stale edge")
+                return _FakeResponse(200, json_data={"code": 0, "data": {"session": self.idx}})
+
+            async def close(self):
+                self._closed = True
+                closed_sessions.append(self.idx)
+
+        def fake_build_session(proxy, loop=None, *, curl_options=None, max_clients=50):
+            sess = _PooledFakeSession(len(built_sessions) + 1, curl_options, max_clients)
+            built_sessions.append({"session": sess, "curl_options": curl_options, "max_clients": max_clients})
+            return sess
+
+        primary_calls = 0
+
+        def primary_handler(**kwargs):
+            nonlocal primary_calls
+            primary_calls += 1
+            raise curl_exceptions.DNSError("curl dns fail")
+
+        primary_client = _FakeAsyncSession(primary_handler)
+        resolved_ips = ["1.1.1.1"]
+
+        async def fake_resolve_host(host):
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 0)) for ip in resolved_ips]
+
+        now = 1000.0
+        with (
+            patch.object(bili_client, "_build_bili_session", side_effect=fake_build_session),
+            patch.object(bili_client.dns_cache, "resolve_host", AsyncMock(side_effect=fake_resolve_host)),
+            patch.object(bili_client.time, "monotonic", side_effect=lambda: now),
+        ):
+            # 1. First request hits DNSError -> creates pooled max_clients=50 fallback session
+            r1 = await bili_client._request_with_dns_fallback(primary_client, "GET", "https://api.bilibili.com/x/test")
+            self.assertEqual(r1.json()["data"]["session"], 1)
+            self.assertEqual(primary_calls, 1)
+            self.assertEqual(len(built_sessions), 1)
+            self.assertEqual(built_sessions[0]["max_clients"], 50)
+
+            # 2. Second request reuses live unexpired fallback session directly (skips primary)
+            r2 = await bili_client._request_with_dns_fallback(primary_client, "GET", "https://api.bilibili.com/x/test2")
+            self.assertEqual(r2.json()["data"]["session"], 1)
+            self.assertEqual(primary_calls, 1)
+            self.assertEqual(len(built_sessions), 1)
+
+            # 3. Transport failure on pooled fallback evicts, closes, re-resolves, and retries once
+            fail_next_fb = True
+            resolved_ips = ["2.2.2.2"]
+            r3 = await bili_client._request_with_dns_fallback(primary_client, "GET", "https://api.bilibili.com/x/test3")
+            self.assertEqual(r3.json()["data"]["session"], 2)
+            self.assertEqual(closed_sessions, [1])
+            self.assertEqual(len(built_sessions), 2)
+
+            # 4. After TTL expiry, IP rotation replaces and closes session 2
+            now += dns_cache.DNS_CACHE_TTL + 5.0
+            resolved_ips = ["3.3.3.3"]
+            r4 = await bili_client._request_with_dns_fallback(primary_client, "GET", "https://api.bilibili.com/x/test4")
+            self.assertEqual(r4.json()["data"]["session"], 3)
+            self.assertEqual(closed_sessions, [1, 2])
+
+            # 5. close_bili_client closes remaining cached fallback sessions
+            await bili_client.close_bili_client()
+            self.assertEqual(closed_sessions, [1, 2, 3])
+
 
 if __name__ == "__main__":
     unittest.main()
