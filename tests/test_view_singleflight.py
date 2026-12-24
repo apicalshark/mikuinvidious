@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import miku.core.rate_limit as rate_limit
+import miku.dash.fetch as dash_fetch
 import miku.views.audio as views_audio
 import miku.views.bangumi as views_bangumi
 import miku.views.home as views_home
@@ -26,6 +27,12 @@ class _SlowGate:
 
 
 class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        dash_fetch._dash_mem.clear()
+        dash_fetch._dash_pgc_ctx_mem.clear()
+        self.addCleanup(dash_fetch._dash_mem.clear)
+        self.addCleanup(dash_fetch._dash_pgc_ctx_mem.clear)
+
     async def _run_coalesced(self, coros, gate: _SlowGate, *, sf=None, sf_key: str | None = None):
         with patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}):
             tasks = [asyncio.create_task(c) for c in coros]
