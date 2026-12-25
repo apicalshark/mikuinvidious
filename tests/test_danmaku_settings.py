@@ -1149,3 +1149,267 @@ win.MikuPlayerUI.mount(root, video, {{ isLive: false }});
 }});
 """
         assert_node_script(self, test_script)
+
+    def test_danmaku_storage_sync_publishes_filtered_data_and_histogram(self):
+        test_script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ EventTarget }} = globalThis;
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+function runScenario({{ initialEnabled, isLive }}) {{
+  const store = new Map([["miku_player_danmaku", initialEnabled ? "1" : "0"]]);
+  const localStorageMock = {{
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => {{ store.set(k, String(v)); }},
+    removeItem: (k) => {{ store.delete(k); }},
+  }};
+
+  const listCard = new MockEl("div");
+  const listCount = new MockEl("span");
+  const appendedScripts = [];
+  const doc = new EventTarget();
+  doc.head = {{
+    appendChild(el) {{
+      appendedScripts.push(el);
+    }},
+  }};
+  doc.cookie = "";
+  doc.createElement = (tag) => {{
+    const el = new MockEl(tag);
+    el.remove = () => {{}};
+    return el;
+  }};
+  doc.getElementById = (id) => {{
+    if (id === "danmaku-list-card") return listCard;
+    if (id === "danmaku-list-count") return listCount;
+    return null;
+  }};
+  doc.querySelector = () => null;
+  doc.querySelectorAll = () => [];
+
+  const win = new EventTarget();
+  win.document = doc;
+  win.localStorage = localStorageMock;
+  win.I18n = {{ t: (k) => k }};
+  win.is_live = isLive;
+  win.is_audio = false;
+  win.current_vid = "BV1sync123";
+  win.idx = 0;
+
+  const sampleComments = [
+    {{ text: "hello world", mode: "rtl", time: 5 }},
+    {{ text: "spoiler alert", mode: "rtl", time: 15 }},
+    {{ text: "pinned top", mode: "top", time: 25 }},
+    {{ text: "colored note", mode: "bottom", time: 35, style: {{ color: "#ff0000" }} }},
+  ];
+
+  const fetchMock = async () => ({{
+    ok: true,
+    json: async () => sampleComments,
+  }});
+
+  class MockDanmaku {{
+    constructor(opts) {{
+      this.opts = opts;
+      this.comments = Array.isArray(opts.comments) ? opts.comments.slice() : [];
+      this.media = opts.media;
+      this.speed = opts.speed;
+      this.shown = false;
+    }}
+    show() {{ this.shown = true; }}
+    hide() {{ this.shown = false; }}
+    resize() {{}}
+    destroy() {{}}
+  }}
+
+  const ctx = {{
+    console,
+    window: win,
+    document: doc,
+    localStorage: localStorageMock,
+    Element: MockEl,
+    Event: globalThis.Event,
+    EventTarget,
+    AbortController,
+    ResizeObserver: class {{ observe() {{}} disconnect() {{}} }},
+    requestAnimationFrame: (fn) => fn(),
+    cancelAnimationFrame: () => {{}},
+    setTimeout,
+    clearTimeout,
+    fetch: fetchMock,
+    I18n: win.I18n,
+    performance: {{ now: () => 0 }},
+  }};
+  ctx.globalThis = ctx;
+
+  vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+  vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
+  win.helpers.getAssetVersion = () => "v1";
+  vm.runInNewContext(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"), ctx);
+  vm.runInNewContext(fs.readFileSync({str(PLAYER_JS)!r}, "utf8"), ctx);
+
+  const root = new MockEl("div");
+  root.querySelector = () => null;
+  root.querySelectorAll = () => [];
+
+  const video = new MockEl("video");
+  video.dataset = {{ danmakuUrl: "/res/danmaku/s/test/BV1sync123:0" }};
+  video.paused = false;
+  video.volume = 1;
+  video.muted = false;
+  video.duration = 60;
+  video.currentTime = 0;
+  video.buffered = {{ length: 0 }};
+
+  const container = new MockEl("div");
+  const controller = new MockEl("div", {{ rect: {{ width: 640, height: 360, left: 0, top: 0 }} }});
+
+  win.MikuPlayerUI.mount(root, video, {{ isLive }});
+
+  const published = [];
+  const origSetDanmakuData = win.MikuPlayerUI.setDanmakuData;
+  win.MikuPlayerUI.setDanmakuData = (comments, hist) => {{
+    published.push({{
+      texts: Array.from(comments, (c) => c.text),
+      histSum: Array.from(hist).reduce((acc, n) => acc + n, 0),
+      commentsRef: comments,
+    }});
+    return origSetDanmakuData(comments, hist);
+  }};
+
+  const dispatchStorage = (storageName, payload) => {{
+    if (payload === null) {{
+      store.delete(storageName);
+    }} else {{
+      store.set(storageName, JSON.stringify(payload));
+    }}
+    const evt = new globalThis.Event("storage");
+    evt.key = storageName;
+    win.dispatchEvent(evt);
+  }};
+
+  return {{
+    ctx,
+    win,
+    video,
+    container,
+    controller,
+    appendedScripts,
+    MockDanmaku,
+    published,
+    listCard,
+    listCount,
+    dispatchStorage,
+  }};
+}}
+
+(async () => {{
+  const vod = runScenario({{ initialEnabled: true, isLive: false }});
+  vod.ctx.initDanmaku(vod.video, vod.container, vod.controller);
+  vod.published.length = 0;
+  vod.ctx.Danmaku = vod.MockDanmaku;
+  vod.appendedScripts[0].onload();
+  await new Promise((r) => setTimeout(r, 15));
+
+  assert.strictEqual(vod.published.length, 1);
+  assert.deepStrictEqual(vod.published[0].texts, [
+    "hello world",
+    "spoiler alert",
+    "pinned top",
+    "colored note",
+  ]);
+  assert.strictEqual(vod.published[0].histSum, 4);
+  assert.strictEqual(vod.listCount.textContent, "4");
+
+  vod.dispatchStorage("miku_danmaku_settings", {{
+    enabled: true,
+    opacity: 80,
+    area: 100,
+    speed: "normal",
+    size: "0.8",
+    types: {{ scrolling: true, top: true, bottom: true, colored: true }},
+    keywords: ["spoiler"],
+  }});
+  assert.strictEqual(vod.published.length, 2);
+  assert.deepStrictEqual(vod.published[1].texts, ["hello world", "pinned top", "colored note"]);
+  assert.strictEqual(vod.published[1].histSum, 3);
+  assert.notStrictEqual(vod.published[1].commentsRef, vod.published[0].commentsRef);
+  assert.strictEqual(vod.listCount.textContent, "3");
+
+  vod.dispatchStorage("miku_danmaku_settings", {{
+    enabled: true,
+    opacity: 80,
+    area: 100,
+    speed: "normal",
+    size: "0.8",
+    types: {{ scrolling: true, top: false, bottom: true, colored: false }},
+    keywords: ["spoiler"],
+  }});
+  assert.strictEqual(vod.published.length, 3);
+  assert.deepStrictEqual(vod.published[2].texts, ["hello world"]);
+  assert.strictEqual(vod.published[2].histSum, 1);
+  assert.strictEqual(vod.listCount.textContent, "1");
+
+  vod.dispatchStorage("miku_danmaku_settings", {{
+    enabled: true,
+    opacity: 100,
+    area: 100,
+    speed: "normal",
+    size: "0.8",
+    types: {{ scrolling: true, top: true, bottom: true, colored: true }},
+    keywords: [],
+  }});
+  assert.strictEqual(vod.published.length, 4);
+  assert.deepStrictEqual(vod.published[3].texts, [
+    "hello world",
+    "spoiler alert",
+    "pinned top",
+    "colored note",
+  ]);
+  assert.strictEqual(vod.published[3].histSum, 4);
+  assert.strictEqual(vod.listCount.textContent, "4");
+  vod.win.MikuPlayerUI.destroy();
+
+  const unmounted = runScenario({{ initialEnabled: false, isLive: false }});
+  unmounted.ctx.initDanmaku(unmounted.video, unmounted.container, unmounted.controller);
+  unmounted.published.length = 0;
+  assert.strictEqual(unmounted.win.dm ?? null, null);
+  unmounted.dispatchStorage("miku_danmaku_settings", {{
+    enabled: false,
+    opacity: 90,
+    area: 75,
+    speed: "normal",
+    size: "0.8",
+    types: {{ scrolling: true, top: false, bottom: true, colored: true }},
+    keywords: ["spoiler"],
+  }});
+  assert.strictEqual(unmounted.published.length, 0);
+  unmounted.win.MikuPlayerUI.destroy();
+
+  const live = runScenario({{ initialEnabled: true, isLive: true }});
+  live.ctx.initDanmaku(live.video, live.container, live.controller);
+  live.published.length = 0;
+  live.ctx.Danmaku = live.MockDanmaku;
+  live.appendedScripts[0].onload();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.ok(live.win.dm);
+  assert.strictEqual(live.published.length, 0);
+  live.dispatchStorage("miku_danmaku_settings", {{
+    enabled: true,
+    opacity: 75,
+    area: 50,
+    speed: "fast",
+    size: "1",
+    types: {{ scrolling: true, top: false, bottom: true, colored: true }},
+    keywords: ["spoiler"],
+  }});
+  assert.strictEqual(live.published.length, 0);
+  live.win.MikuPlayerUI.destroy();
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, test_script)
