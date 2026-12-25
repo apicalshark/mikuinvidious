@@ -180,7 +180,7 @@ async def _fetch_space_upstream(
     if bili_locale:
         videos_kwargs["bili_locale"] = bili_locale
     profile_res, uvids_res = await asyncio.gather(
-        get_user_profile_cached(mid, credential=appcred, cache_ttl=cache_ttl),
+        get_user_profile_cached(mid, credential=appcred, cache_ttl=cache_ttl, allow_negative_cache=False),
         u.get_videos(**videos_kwargs),
         return_exceptions=True,
     )
@@ -209,7 +209,12 @@ async def _load_space_page1_shared(mid, bili_locale=None):
 
 
 async def _recover_space_profile(mid):
-    res = await get_user_profile_cached(mid, credential=appcred, cache_ttl=_max_space_ttl())
+    res = await get_user_profile_cached(
+        mid,
+        credential=appcred,
+        cache_ttl=_max_space_ttl(),
+        allow_negative_cache=False,
+    )
     return res.data
 
 
@@ -862,7 +867,7 @@ async def author_view(mid):
             if sort != "publish_time":
                 articles_kwargs["order"] = _AUTHOR_SORT_MAP[sort]
             profile_res, loaded_uarticles, raw_opus_state = await asyncio.gather(
-                get_user_profile_cached(mid, credential=appcred, cache_ttl=cache_ttl),
+                get_user_profile_cached(mid, credential=appcred, cache_ttl=cache_ttl, allow_negative_cache=False),
                 u.get_articles(**articles_kwargs),
                 opus_cache_coro,
                 return_exceptions=True,
