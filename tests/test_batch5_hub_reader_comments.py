@@ -555,6 +555,20 @@ doc.dispatchEvent(new Event("DOMContentLoaded"));
                 self.assertNotIn("sticky", classes)
                 self.assertNotIn("fixed", classes)
                 self.assertFalse(any(c.startswith("top-") for c in classes))
+                self.assertIsNone(toolbar.find(id="reader-scroll-progress"))
+
+                progress = soup.find(id="reader-scroll-progress")
+                self.assertIsNotNone(progress)
+                track = progress.parent
+                self.assertIsNotNone(track)
+                self.assertEqual(track.get("id"), "reader-scroll-progress-track")
+                track_classes = set(track.get("class") or [])
+                self.assertTrue(
+                    "fixed" in track_classes or "sticky" in track_classes,
+                    f"Expected progress bar track to be fixed or sticky, got: {sorted(track_classes)}",
+                )
+                self.assertTrue(any(c.startswith("top-") for c in track_classes))
+                self.assertIn("pointer-events-none", track_classes)
 
     def test_reader_line_width_dropdown_and_prose_css_layer_override(self):
         from node_test_helpers import DOM_MOCK_PATH, assert_node_script
