@@ -109,14 +109,14 @@ async def get_user_profile_cached(
 
         u = user.User(mid, credential=cred)
         try:
-            if timeout is not None:
-                async with asyncio.timeout(timeout):
-                    uinfo = await u.get_user_info()
-            else:
-                uinfo = await u.get_user_info()
+            uinfo = await u.get_user_info()
         except Exception as exc:
             risk_ctrl = is_risk_error(exc)
-            if ttl_seconds > 0 and allow_negative_cache:
+            if (
+                ttl_seconds > 0
+                and allow_negative_cache
+                and (stale_profile is not None or not isinstance(exc, TimeoutError))
+            ):
                 _user_profile_neg_cache.set(
                     mid_str,
                     {
@@ -145,6 +145,7 @@ async def get_user_profile_cached(
 
         local_degraded = bool(getattr(u, "_degraded", False))
         if is_cacheable_user_profile(uinfo):
+            _user_profile_neg_cache.delete(mid_str)
             if ttl_seconds > 0:
                 await cache_set(cache_key, uinfo, ttl_seconds)
             return UserProfileFetchResult(
@@ -183,7 +184,38 @@ async def get_user_profile_cached(
             risk_controlled=local_degraded,
         )
 
-    return await _user_profile_sf.do(mid_str, _load)
+    try:
+        if timeout is not None:
+            async with asyncio.timeout(timeout):
+                return await _user_profile_sf.do(mid_str, _load)
+        return await _user_profile_sf.do(mid_str, _load)
+    except TimeoutError as exc:
+        if stale_profile is not None:
+            if ttl_seconds > 0 and allow_negative_cache:
+                _user_profile_neg_cache.set(
+                    mid_str,
+                    {
+                        "stale_profile": stale_profile,
+                        "degraded": True,
+                        "risk_controlled": False,
+                    },
+                )
+            return UserProfileFetchResult(
+                data=stale_profile,
+                from_cache=True,
+                stale=True,
+                degraded=True,
+                risk_controlled=False,
+                error=exc,
+            )
+        return UserProfileFetchResult(
+            data=None,
+            from_cache=False,
+            stale=False,
+            degraded=False,
+            risk_controlled=False,
+            error=exc,
+        )
 
 
 def clear_user_profile_cache() -> None:

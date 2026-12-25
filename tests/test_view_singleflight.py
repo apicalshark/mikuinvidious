@@ -1841,6 +1841,261 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
         finally:
             svc_user_profile.clear_user_profile_cache()
 
+    async def test_owner_meta_timeout_does_not_poison_space_view(self):
+        import miku.services.user_profile as svc_user_profile
+
+        svc_user_profile.clear_user_profile_cache()
+        self.addCleanup(svc_user_profile.clear_user_profile_cache)
+
+        real_timeout = asyncio.timeout
+        calls = 0
+        first_cancelled = asyncio.Event()
+
+        async def slow_then_ok_uinfo():
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                try:
+                    await asyncio.sleep(10)
+                except asyncio.CancelledError:
+                    first_cancelled.set()
+                    raise
+            return {"mid": 54321, "name": "Recovered Creator", "face": "https://i0.hdslb.com/f.jpg", "sign": "hi"}
+
+        fake_user = MagicMock()
+        fake_user._degraded = False
+        fake_user._videos_load_failed = False
+        fake_user.get_user_info = AsyncMock(side_effect=slow_then_ok_uinfo)
+        fake_user.get_videos = AsyncMock(
+            return_value={
+                "list": {"vlist": [{"bvid": "BV1xx411c7mD", "title": "V"}]},
+                "page": {"count": 1, "pn": 1, "ps": 30},
+            }
+        )
+
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(svc_user_profile.asyncio, "timeout", side_effect=lambda _d: real_timeout(0.05)),
+            patch.object(svc_user_profile, "cache_get_stale", AsyncMock(return_value=(None, False))),
+            patch.object(svc_user_profile, "cache_set", AsyncMock()),
+            patch.object(views_video, "cache_minutes", return_value=30),
+            patch.object(views_space, "cache_minutes", return_value=30),
+            patch.object(views_space, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_space, "cache_set", AsyncMock()),
+            patch.object(svc_user_profile.user, "User", return_value=fake_user),
+            patch.object(views_space.user, "User", return_value=fake_user),
+            patch.object(views_space, "render_template_with_theme", AsyncMock(return_value="<html>space-ok</html>")),
+        ):
+            owner_meta = await views_video._fetch_owner_meta({"owner": {"mid": 54321}})
+            await asyncio.wait_for(first_cancelled.wait(), timeout=1.0)
+            self.assertEqual(owner_meta, {})
+            self.assertIsNone(svc_user_profile._user_profile_neg_cache.get("54321"))
+            self.assertFalse(svc_user_profile._user_profile_sf.is_in_flight("54321"))
+
+            async with app.test_request_context("/space/54321"):
+                resp = await views_space.space_view("54321")
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(calls, 2)
+
+    async def test_read_view_profile_timeout_does_not_poison_author_view(self):
+        import miku.services.user_profile as svc_user_profile
+
+        svc_user_profile.clear_user_profile_cache()
+        self.addCleanup(svc_user_profile.clear_user_profile_cache)
+        if hasattr(views_space, "_article_neg_cache"):
+            views_space._article_neg_cache.clear()
+            self.addCleanup(views_space._article_neg_cache.clear)
+
+        real_timeout = asyncio.timeout
+        calls = 0
+
+        async def slow_then_ok_uinfo():
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                await asyncio.sleep(10)
+            return {"mid": 65432, "name": "Article Author", "face": "https://i0.hdslb.com/a.jpg", "sign": ""}
+
+        class _Resp:
+            status_code = 200
+            text = "<html><head><title>Opus</title></head><body><p>Body</p></body></html>"
+            url = "https://www.bilibili.com/opus/11223344"
+
+            async def aclose(self):
+                return None
+
+        fake_client = MagicMock()
+        fake_client.build_request = MagicMock(return_value=object())
+        fake_client.send = AsyncMock(return_value=_Resp())
+
+        fake_opus = MagicMock()
+        fake_opus.get_info = AsyncMock(return_value={"item": {"modules": []}})
+
+        fake_user = MagicMock()
+        fake_user.get_user_info = AsyncMock(side_effect=slow_then_ok_uinfo)
+        fake_user.get_articles = AsyncMock(return_value={"articles": []})
+        fake_user.get_opus_articles = AsyncMock(return_value={"items": []})
+
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(svc_user_profile.asyncio, "timeout", side_effect=lambda _d: real_timeout(0.05)),
+            patch.object(svc_user_profile, "cache_get_stale", AsyncMock(return_value=(None, False))),
+            patch.object(svc_user_profile, "cache_set", AsyncMock()),
+            patch.object(views_space, "cache_minutes", return_value=30),
+            patch.object(views_space, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_space, "cache_set", AsyncMock()),
+            patch.object(views_space, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b"})),
+            patch.object(views_space.Network, "get_async_client", AsyncMock(return_value=fake_client)),
+            patch.object(views_space, "article_to_html", return_value="<p>Article body</p>"),
+            patch.object(
+                views_space,
+                "get_article_info",
+                return_value={"title": "Opus", "author": {"name": "Article Author", "mid": 65432}},
+            ),
+            patch.object(views_space.opus, "Opus", return_value=fake_opus),
+            patch.object(
+                views_space,
+                "_fetch_article_comments",
+                AsyncMock(return_value=({"page": {"count": 0}, "replies": []}, "11223344", 11, False, False)),
+            ),
+            patch.object(svc_user_profile.user, "User", return_value=fake_user),
+            patch.object(views_space.user, "User", return_value=fake_user),
+            patch.object(views_space, "render_template_with_theme", AsyncMock(return_value="<html>ok</html>")),
+        ):
+            async with app.test_request_context("/opus/11223344"):
+                read_resp = await views_space.read_view("11223344")
+            self.assertEqual(read_resp.status_code, 200)
+            self.assertIsNone(svc_user_profile._user_profile_neg_cache.get("65432"))
+
+            async with app.test_request_context("/author/65432"):
+                author_resp = await views_space.author_view("65432")
+
+        self.assertEqual(author_resp.status_code, 200)
+        self.assertEqual(calls, 2)
+
+    async def test_user_profile_singleflight_timeout_caller_first_does_not_abort_primary(self):
+        import miku.services.user_profile as svc_user_profile
+
+        svc_user_profile.clear_user_profile_cache()
+        self.addCleanup(svc_user_profile.clear_user_profile_cache)
+
+        real_timeout = asyncio.timeout
+        gate = _SlowGate()
+        expected_profile = {"mid": 77710, "name": "Coalesced Creator", "face": "https://i0.hdslb.com/c.jpg"}
+
+        async def fake_get_user_info():
+            gate.calls += 1
+            gate.started.set()
+            await gate.release.wait()
+            return dict(expected_profile)
+
+        fake_user = MagicMock()
+        fake_user._degraded = False
+        fake_user.get_user_info = AsyncMock(side_effect=fake_get_user_info)
+        cache_set_mock = AsyncMock()
+
+        with (
+            patch.object(svc_user_profile.asyncio, "timeout", side_effect=lambda _d: real_timeout(0.05)),
+            patch.object(svc_user_profile, "cache_get_stale", AsyncMock(return_value=(None, False))),
+            patch.object(svc_user_profile, "cache_set", cache_set_mock),
+            patch.object(svc_user_profile.user, "User", return_value=fake_user),
+        ):
+            timed_task = asyncio.create_task(
+                svc_user_profile.get_user_profile_cached(77710, cache_ttl=1800, timeout=2.5)
+            )
+            await asyncio.wait_for(gate.started.wait(), timeout=1.0)
+
+            primary_task = asyncio.create_task(
+                svc_user_profile.get_user_profile_cached(
+                    77710,
+                    cache_ttl=1800,
+                    timeout=None,
+                    allow_negative_cache=False,
+                )
+            )
+            loop = asyncio.get_running_loop()
+            while True:
+                entry = svc_user_profile._user_profile_sf._loops.get(loop, {}).get("77710")
+                if entry is not None and entry.waiters >= 2:
+                    break
+                await asyncio.sleep(0)
+
+            timed_result = await asyncio.wait_for(timed_task, timeout=1.0)
+            self.assertIsNone(timed_result.data)
+            self.assertIsInstance(timed_result.error, TimeoutError)
+            self.assertIsNone(svc_user_profile._user_profile_neg_cache.get("77710"))
+            self.assertFalse(primary_task.done())
+
+            gate.release.set()
+            primary_result = await asyncio.wait_for(primary_task, timeout=1.0)
+
+        self.assertEqual(gate.calls, 1)
+        self.assertEqual(primary_result.data, expected_profile)
+        self.assertIsNone(primary_result.error)
+        cache_set_mock.assert_awaited_once()
+
+    async def test_user_profile_singleflight_primary_first_survives_enrichment_timeout(self):
+        import miku.services.user_profile as svc_user_profile
+
+        svc_user_profile.clear_user_profile_cache()
+        self.addCleanup(svc_user_profile.clear_user_profile_cache)
+
+        real_timeout = asyncio.timeout
+        gate = _SlowGate()
+        expected_profile = {"mid": 77711, "name": "Primary Creator", "face": "https://i0.hdslb.com/p.jpg"}
+
+        async def fake_get_user_info():
+            gate.calls += 1
+            gate.started.set()
+            await gate.release.wait()
+            return dict(expected_profile)
+
+        fake_user = MagicMock()
+        fake_user._degraded = False
+        fake_user.get_user_info = AsyncMock(side_effect=fake_get_user_info)
+        cache_set_mock = AsyncMock()
+
+        with (
+            patch.object(svc_user_profile.asyncio, "timeout", side_effect=lambda _d: real_timeout(0.05)),
+            patch.object(svc_user_profile, "cache_get_stale", AsyncMock(return_value=(None, False))),
+            patch.object(svc_user_profile, "cache_set", cache_set_mock),
+            patch.object(svc_user_profile.user, "User", return_value=fake_user),
+        ):
+            primary_task = asyncio.create_task(
+                svc_user_profile.get_user_profile_cached(
+                    77711,
+                    cache_ttl=1800,
+                    timeout=None,
+                    allow_negative_cache=False,
+                )
+            )
+            await asyncio.wait_for(gate.started.wait(), timeout=1.0)
+
+            timed_task = asyncio.create_task(
+                svc_user_profile.get_user_profile_cached(77711, cache_ttl=1800, timeout=2.5)
+            )
+            loop = asyncio.get_running_loop()
+            while True:
+                entry = svc_user_profile._user_profile_sf._loops.get(loop, {}).get("77711")
+                if entry is not None and entry.waiters >= 2:
+                    break
+                await asyncio.sleep(0)
+
+            timed_result = await asyncio.wait_for(timed_task, timeout=1.0)
+            self.assertIsNone(timed_result.data)
+            self.assertIsInstance(timed_result.error, TimeoutError)
+            self.assertIsNone(svc_user_profile._user_profile_neg_cache.get("77711"))
+            self.assertFalse(primary_task.done())
+
+            gate.release.set()
+            primary_result = await asyncio.wait_for(primary_task, timeout=1.0)
+
+        self.assertEqual(gate.calls, 1)
+        self.assertEqual(primary_result.data, expected_profile)
+        self.assertIsNone(primary_result.error)
+        cache_set_mock.assert_awaited_once()
+
     async def test_bangumi_home_coalesces_concurrent_cold_misses(self):
         gate = _SlowGate()
         payload = {"list": [{"season_id": 101, "title": "Miku Anime"}], "has_next": 1}

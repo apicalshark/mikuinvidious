@@ -270,5 +270,8 @@ class BoundedNegativeCache[T]:
             self._entries.popitem(last=False)
         return value
 
+    def delete(self, key: str) -> None:
+        self._entries.pop(key, None)
+
     def clear(self) -> None:
         self._entries.clear()
