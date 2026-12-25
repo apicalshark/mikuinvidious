@@ -5903,9 +5903,9 @@
           "pointerdown",
           (e) => {
             if (isContextMenuOpen() && !contextMenuEl.contains(e.target)) {
-              suppressGesturePointerUp = Boolean(
-                e.target === gestureLayer || gestureLayer.contains?.(e.target)
-              );
+              suppressGesturePointerUp =
+                (e.pointerType === "touch" || e.button === 0) &&
+                Boolean(e.target === gestureLayer || gestureLayer.contains?.(e.target));
               closeContextMenu(false);
             }
           },
@@ -5921,6 +5921,7 @@
       gestureLayer.addEventListener(
         "pointerdown",
         (e) => {
+          suppressGesturePointerUp = false;
           if (e.pointerType !== "touch") return;
           if (touchPointerId !== null) return;
           touchPointerId = e.pointerId;
@@ -5996,33 +5997,20 @@
       gestureLayer.addEventListener(
         "pointerup",
         (e) => {
-          if (suppressGesturePointerUp || isContextMenuOpen()) {
+          const isTouch = e.pointerType === "touch";
+          if (!isTouch && e.button !== 0) return;
+          if (suppressGesturePointerUp || hasOpenOverlay()) {
+            const wasSuppressed = suppressGesturePointerUp;
             suppressGesturePointerUp = false;
-            if (e.pointerType === "touch") resetTouchGesture(false);
-            closeContextMenu(false);
+            if (isTouch) resetTouchGesture(false);
+            if (wasSuppressed || isContextMenuOpen()) closeContextMenu(false);
+            else if (shortcutsOpen) closeShortcuts(true);
+            else if (settingsOpen || mobileSheetOpen) closeSettings();
+            else if (captionsOpen) closeCaptions();
+            else if (chaptersOpen) closeChapters(false);
             return;
           }
-          if (shortcutsOpen) {
-            if (e.pointerType === "touch") resetTouchGesture(false);
-            closeShortcuts(true);
-            return;
-          }
-          if (settingsOpen || mobileSheetOpen) {
-            if (e.pointerType === "touch") resetTouchGesture(false);
-            closeSettings();
-            return;
-          }
-          if (captionsOpen) {
-            if (e.pointerType === "touch") resetTouchGesture(false);
-            closeCaptions();
-            return;
-          }
-          if (chaptersOpen) {
-            if (e.pointerType === "touch") resetTouchGesture(false);
-            closeChapters(false);
-            return;
-          }
-          if (e.pointerType === "touch") {
+          if (isTouch) {
             const wasLongPress = longPressActive;
             const wasSwipe = swipeMode !== null;
             const hadMoved = touchMoved;
@@ -6068,7 +6056,6 @@
             }, TOUCH_DOUBLE_TAP_MS);
             return;
           }
-          if (e.button !== 0) return;
           if (screenLocked) {
             showLockButtonBriefly();
             return;

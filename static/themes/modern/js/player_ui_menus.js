@@ -1390,7 +1390,7 @@
       contextMenuEl.style.top = clampedY + "px";
 
       const firstItem = contextMenuEl.querySelector("button");
-      firstItem?.focus?.();
+      firstItem?.focus?.({ preventScroll: true });
     }
 
     if (contextMenuEl) {

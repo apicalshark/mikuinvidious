@@ -1720,6 +1720,201 @@ win.MikuPlayerUI.destroy();
         self.assertIn('#quality-list [data-menu-view="speed"] [data-speed-dec]', player_css)
         self.assertIn('#quality-list [data-menu-view="speed"] [data-speed-inc]', player_css)
 
+    def test_context_menu_persists_after_right_click_pointerup_and_dismisses_on_outside_click(self):
+        player_ui_menus_js = ROOT / "static" / "themes" / "modern" / "js" / "player_ui_menus.js"
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ MockEl, createMockFragment, createMockStorage }} = require({str(DOM_MOCK_PATH)!r});
+
+const body = new MockEl("body");
+const doc = new globalThis.EventTarget();
+doc.body = body;
+doc.head = new MockEl("head");
+doc.documentElement = new MockEl("html");
+doc.readyState = "complete";
+doc.createElementNS = (_ns, tag) => new MockEl(tag);
+doc.createDocumentFragment = () => createMockFragment();
+doc.getElementById = (id) => body.querySelector("#" + id);
+doc.querySelector = (sel) => body.querySelector(sel);
+doc.querySelectorAll = (sel) => body.querySelectorAll(sel);
+const focusCalls = [];
+doc.createElement = (tag) => {{
+  const el = new MockEl(tag);
+  el.focus = (opts) => {{
+    focusCalls.push({{ el, opts }});
+    doc.activeElement = el;
+  }};
+  return el;
+}};
+const root = new MockEl("div");
+root.id = "miku-player";
+root.getBoundingClientRect = () => ({{ left: 0, top: 0, width: 640, height: 360 }});
+
+const video = new MockEl("video");
+video.id = "player";
+video.duration = 120;
+video.currentTime = 15;
+video.volume = 1;
+video.playbackRate = 1;
+video.loop = false;
+video.paused = true;
+video.buffered = {{ length: 0 }};
+let playCalls = 0;
+video.play = () => {{
+  playCalls += 1;
+  return Promise.resolve();
+}};
+video.pause = () => {{}};
+
+const gestureLayer = new MockEl("div");
+gestureLayer.setAttribute("data-player-gesture-layer", "");
+gestureLayer.getBoundingClientRect = () => ({{ left: 0, top: 0, width: 640, height: 360 }});
+
+const contextMenuEl = new MockEl("div");
+contextMenuEl.id = "miku-player-context-menu";
+contextMenuEl.hidden = true;
+contextMenuEl.inert = true;
+contextMenuEl.classList.add("hidden");
+contextMenuEl.offsetWidth = 210;
+contextMenuEl.offsetHeight = 200;
+
+const outsideEl = new MockEl("div");
+outsideEl.id = "outside-area";
+
+root.appendChild(video);
+root.appendChild(gestureLayer);
+root.appendChild(contextMenuEl);
+doc.body.appendChild(root);
+doc.body.appendChild(outsideEl);
+
+const win = new EventTarget();
+win.document = doc;
+win.location = {{
+  origin: "https://miku.test",
+  href: "https://miku.test/video/BV1ctx001",
+  pathname: "/video/BV1ctx001",
+  search: "",
+}};
+win.localStorage = createMockStorage();
+win.I18n = {{ t: (k) => k }};
+win.matchMedia = () => ({{ matches: false, addEventListener: () => {{}} }});
+win.requestAnimationFrame = (fn) => fn();
+win.cancelAnimationFrame = () => {{}};
+win.current_vid = "BV1ctx001";
+
+const ctx = {{
+  window: win,
+  document: doc,
+  localStorage: win.localStorage,
+  I18n: win.I18n,
+  Element: MockEl,
+  HTMLElement: MockEl,
+  Node: MockEl,
+  Event,
+  CustomEvent,
+  EventTarget,
+  AbortController,
+  URL,
+  URLSearchParams,
+  console,
+  setTimeout,
+  clearTimeout,
+  setInterval,
+  clearInterval,
+}};
+ctx.globalThis = ctx;
+const vmCtx = vm.createContext(ctx);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), vmCtx);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"), vmCtx);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r}, "utf8"), vmCtx);
+vm.runInContext(fs.readFileSync({str(player_ui_menus_js)!r}, "utf8"), vmCtx);
+vm.runInContext(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"), vmCtx);
+
+const mkPointer = (type, button, target, clientX = 100, clientY = 100) => {{
+  const ev = new Event(type, {{ bubbles: true, cancelable: true }});
+  ev.pointerType = "mouse";
+  ev.button = button;
+  ev.clientX = clientX;
+  ev.clientY = clientY;
+  Object.defineProperty(ev, "target", {{ value: target }});
+  return ev;
+}};
+
+const dispatchRightClick = (clientX, clientY) => {{
+  doc.dispatchEvent(mkPointer("pointerdown", 2, gestureLayer, clientX, clientY));
+  const cm = new Event("contextmenu", {{ bubbles: true, cancelable: true }});
+  cm.button = 2;
+  cm.clientX = clientX;
+  cm.clientY = clientY;
+  Object.defineProperty(cm, "target", {{ value: gestureLayer }});
+  gestureLayer.dispatchEvent(cm);
+  gestureLayer.dispatchEvent(mkPointer("pointerup", 2, gestureLayer, clientX, clientY));
+  doc.dispatchEvent(mkPointer("pointerup", 2, gestureLayer, clientX, clientY));
+}};
+
+(async () => {{
+  const ui = win.MikuPlayerUI.mount(root, video, {{ isLive: false, isAudio: false }});
+
+  dispatchRightClick(120, 80);
+  assert.strictEqual(contextMenuEl.hidden, false, "context menu must remain visible after right-click pointerup");
+  assert.strictEqual(contextMenuEl.inert, false, "context menu must remain interactive after right-click pointerup");
+  assert.strictEqual(contextMenuEl.classList.contains("hidden"), false, "context menu must not have hidden class");
+  assert.strictEqual(contextMenuEl.style.left, "120px");
+  assert.ok(focusCalls.length >= 1, "first context menu item should be focused");
+  assert.strictEqual(
+    focusCalls[focusCalls.length - 1].opts?.preventScroll,
+    true,
+    "context menu focus must pass preventScroll: true"
+  );
+
+  dispatchRightClick(260, 110);
+  assert.strictEqual(contextMenuEl.hidden, false, "re-opening with right-click must keep menu open");
+  assert.strictEqual(contextMenuEl.style.left, "260px");
+
+  const loopBtn = contextMenuEl.querySelector('[data-context-action="loop"]');
+  assert.ok(loopBtn, "expected Loop item in context menu");
+  loopBtn.dispatchEvent(new Event("click", {{ bubbles: true }}));
+  assert.strictEqual(video.loop, true, "clicking Loop menu item must enable loop");
+  assert.strictEqual(contextMenuEl.hidden, true, "clicking menu item must close context menu");
+
+  dispatchRightClick(140, 90);
+  assert.strictEqual(contextMenuEl.hidden, false);
+  doc.dispatchEvent(mkPointer("pointerdown", 0, gestureLayer, 50, 50));
+  assert.strictEqual(contextMenuEl.hidden, true, "left pointerdown on gestureLayer must close context menu");
+  gestureLayer.dispatchEvent(mkPointer("pointerup", 0, gestureLayer, 50, 50));
+  doc.dispatchEvent(mkPointer("pointerup", 0, gestureLayer, 50, 50));
+  await new Promise((r) => setTimeout(r, 260));
+  assert.strictEqual(playCalls, 0, "dismissing context menu on gestureLayer must not toggle playback");
+
+  dispatchRightClick(140, 90);
+  assert.strictEqual(contextMenuEl.hidden, false);
+  gestureLayer.dispatchEvent(mkPointer("pointerdown", 0, gestureLayer, 50, 50));
+  doc.dispatchEvent(mkPointer("pointerdown", 0, gestureLayer, 50, 50));
+  doc.dispatchEvent(mkPointer("pointerup", 0, outsideEl, 10, 10));
+  assert.strictEqual(contextMenuEl.hidden, true);
+
+  gestureLayer.dispatchEvent(mkPointer("pointerdown", 0, gestureLayer, 50, 50));
+  doc.dispatchEvent(mkPointer("pointerdown", 0, gestureLayer, 50, 50));
+  gestureLayer.dispatchEvent(mkPointer("pointerup", 0, gestureLayer, 50, 50));
+  doc.dispatchEvent(mkPointer("pointerup", 0, gestureLayer, 50, 50));
+  await new Promise((r) => setTimeout(r, 260));
+  assert.strictEqual(playCalls, 1, "subsequent left-click on gestureLayer must toggle playback normally");
+
+  dispatchRightClick(140, 90);
+  assert.strictEqual(contextMenuEl.hidden, false);
+  doc.dispatchEvent(mkPointer("pointerdown", 0, outsideEl, 10, 10));
+  assert.strictEqual(contextMenuEl.hidden, true, "clicking outside player must close context menu");
+
+  ui.destroy();
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()
