@@ -315,7 +315,8 @@ def _dash_conn_bankable(conn, resp_headers, served: int) -> bool:
     if isinstance(conn, _ResumedDashConn):
         return False
     headers = resp_headers.headers or {}
-    if str(headers.get("connection") or "").strip().lower() == "close":
+    conn_tokens = {tok.strip().lower() for tok in str(headers.get("connection") or "").split(",") if tok.strip()}
+    if "close" in conn_tokens:
         return False
     try:
         announced = int(str(headers.get("content-length") or "").strip())
@@ -348,7 +349,13 @@ async def _fetch_dash_attempt(url: str, headers: dict, proxy_url: str, timeout: 
             if resolved is None or not resolved[1]:
                 raise CdnConnectError("Unsafe DASH target URL")
             pinned_ips = resolved[1]
-    conn = CdnConnection(url, headers=headers, proxy_url=proxy_url, pinned_ips=pinned_ips)
+    conn = CdnConnection(
+        url,
+        headers=headers,
+        proxy_url=proxy_url,
+        connect_timeout=timeout,
+        pinned_ips=pinned_ips,
+    )
     try:
         async with asyncio.timeout(timeout):
             resp_headers = await _dash_handshake(conn)

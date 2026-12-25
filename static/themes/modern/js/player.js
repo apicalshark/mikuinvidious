@@ -1579,52 +1579,12 @@ class DashPlayerManager {
         this._lastSegErrPos = pos;
         this._segErrStreak = (this._segErrStreak || 0) + 1;
         if (abrOff) {
-          this._segErrStreak = 0;
-          const freshAllowed = this._freshReconnectAllowed();
-          if (resp.status === 403) {
-            if (freshAllowed) this._lastFreshMpdAt = Date.now();
-            if (this._resignMpdUrlAndReconnect(freshAllowed)) {
-              return;
-            }
-          }
-          if (freshAllowed) {
-            this._lastFreshMpdAt = Date.now();
-            try {
-              const u = new URL(this.mpdUrl, window.location.href);
-              u.searchParams.set("fresh", "1");
-              this.mpdUrl = u.pathname + u.search + u.hash;
-            } catch {
-              /* keep the current manifest URL */
-            }
-          } else {
-            try {
-              const u = new URL(this.mpdUrl, window.location.href);
-              u.searchParams.delete("fresh");
-              this.mpdUrl = u.pathname + u.search + u.hash;
-            } catch {
-              /* keep the current manifest URL */
-            }
-          }
-          this.reconnect();
+          this._recoverFromSegmentError(resp.status);
           return;
         }
-        if (this._segErrStreak >= 3 && this._freshReconnectAllowed()) {
-          this._segErrStreak = 0;
-          this._lastFreshMpdAt = Date.now();
-          if (resp.status === 403 && this._resignMpdUrlAndReconnect(true)) {
-            return;
-          }
-          try {
-            const u = new URL(this.mpdUrl, window.location.href);
-            u.searchParams.set("fresh", "1");
-            this.mpdUrl = u.pathname + u.search + u.hash;
-          } catch {
-            /* keep the current manifest URL */
-          }
-          console.warn(
-            "[DashManager] Persistent segment failures, re-initializing with fresh playurl"
-          );
-          this.reconnect();
+        if (this._segErrStreak >= 3) {
+          console.warn("[DashManager] Persistent segment failures, re-initializing DASH playback");
+          this._recoverFromSegmentError(resp.status);
         }
         return;
       }
@@ -1848,6 +1808,36 @@ class DashPlayerManager {
   _isAbrOffForMediaType(mediaType) {
     if (mediaType === "audio") return true;
     return this._lockVideo() || this._manualVideoLock;
+  }
+
+  _recoverFromSegmentError(httpStatus) {
+    this._segErrStreak = 0;
+    const freshAllowed = this._freshReconnectAllowed();
+    if (httpStatus === 403) {
+      if (freshAllowed) this._lastFreshMpdAt = Date.now();
+      if (this._resignMpdUrlAndReconnect(freshAllowed)) {
+        return;
+      }
+    }
+    if (freshAllowed) {
+      this._lastFreshMpdAt = Date.now();
+      try {
+        const u = new URL(this.mpdUrl, window.location.href);
+        u.searchParams.set("fresh", "1");
+        this.mpdUrl = u.pathname + u.search + u.hash;
+      } catch {
+        /* keep the current manifest URL */
+      }
+    } else {
+      try {
+        const u = new URL(this.mpdUrl, window.location.href);
+        u.searchParams.delete("fresh");
+        this.mpdUrl = u.pathname + u.search + u.hash;
+      } catch {
+        /* keep the current manifest URL */
+      }
+    }
+    this.reconnect();
   }
 
   _freshReconnectAllowed() {
@@ -2750,22 +2740,30 @@ class DashPlayerManager {
         window.dash_url = "";
         this.destroy(true);
         if (this.video) {
-          if (typeof this.video.removeAttribute === "function") {
-            this.video.removeAttribute("data-dash-url");
+          const initGen = window._mikuPlayerBootstrapGen;
+          const video = this.video;
+          if (typeof video.removeAttribute === "function") {
+            video.removeAttribute("data-dash-url");
           }
           if (typeof setupVodQuality === "function") {
-            setupVodQuality(this.video);
+            setupVodQuality(video);
           }
           if (!window.vodBufferController && typeof VodBufferController === "function") {
-            window.vodBufferController = new VodBufferController(this.video);
+            window.vodBufferController = new VodBufferController(video);
             window.vodBufferController.start();
           }
-          launchProgressivePlayback(this.video, selected, {
+          launchProgressivePlayback(video, selected, {
             sources: window.supported_src,
+            initGen,
             resumeTime: resumeTargetTime,
             autoplay: true,
             loadMedia: true,
-            onFail: failNow,
+            onFail: () => {
+              if (window._mikuBfcacheHidden || initGen !== window._mikuPlayerBootstrapGen) return;
+              if (typeof showNativeRetryOverlay === "function") {
+                showNativeRetryOverlay(video);
+              }
+            },
           });
         }
       })

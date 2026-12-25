@@ -2395,6 +2395,200 @@ class TestStreamTrackBodyWriteBatching(unittest.IsolatedAsyncioTestCase):
                 await download_job._run_durl_job(job)
         self.assertIs(peek_mock.await_args.kwargs.get("cancel_event"), job.cancel_event)
 
+    async def test_segmented_keepalive_timeout_cancel_and_connection_close_non_banking(self):
+        import miku.dash.stream as dash_stream
+        from miku.media.stream import CdnConnection, CdnResponse
+
+        def _resp(start: int, end: int, total: int, *, connection: str | None = None) -> CdnResponse:
+            r = CdnResponse()
+            r.status_code = 206
+            r.headers = {
+                "content-length": str(end - start + 1),
+                "content-range": f"bytes {start}-{end}/{total}",
+            }
+            if connection is not None:
+                r.headers["connection"] = connection
+            return r
+
+        tmpdir = tempfile.mkdtemp(prefix="miku_test_ka_seg_")
+        try:
+            url = "https://upos-sz-mirrorcos.bilivideo.com/track.m4s"
+
+            # 1. Stalled keep-alive next_request times out, closes socket, and fails over
+            async def _hang_next(_h):
+                await asyncio.sleep(5.0)
+
+            stalled_conn = MagicMock()
+            stalled_conn.close = AsyncMock()
+            stalled_conn.next_request = AsyncMock(side_effect=_hang_next)
+            fresh_conn = MagicMock()
+            fresh_conn.close = AsyncMock()
+            failover_calls = []
+
+            async def fake_failover_timeout(
+                pending, seg_headers, proxy_url, seg_label, orig_range, seg_done, span, **kw
+            ):
+                failover_calls.append(orig_range)
+                if len(failover_calls) == 1:
+                    return stalled_conn, url, _resp(0, 7, 16)
+                return fresh_conn, url, _resp(8, 15, 16)
+
+            async def fake_yield(conn):
+                yield b"12345678"
+
+            dest1 = os.path.join(tmpdir, "out1.m4s")
+            with (
+                patch.object(download_track, "_DOWNLOAD_SEGMENT_SIZE", 8),
+                patch.object(download_track, "DASH_ATTEMPT_TIMEOUT", 0.03),
+                patch.object(download_track, "_pace_delay", return_value=0.0),
+                patch.object(download_track, "_failover_dash_conn", side_effect=fake_failover_timeout),
+                patch.object(download_track, "_yield_dash_body", side_effect=fake_yield),
+            ):
+                written = await download_track._download_track_segmented(
+                    [url], {}, None, dest1, 16, "test-ka-timeout", cancel_event=asyncio.Event()
+                )
+            self.assertEqual(written, 16)
+            self.assertEqual(len(failover_calls), 2)
+            stalled_conn.close.assert_awaited()
+
+            # 2. cancel_event set during stalled keep-alive next_request cancels promptly and closes socket
+            cancel_ev = asyncio.Event()
+            cancel_ka_conn = MagicMock()
+            cancel_ka_conn.close = AsyncMock()
+            entered_next = asyncio.Event()
+
+            async def slow_next(_h):
+                entered_next.set()
+                await asyncio.sleep(5.0)
+
+            cancel_ka_conn.next_request = AsyncMock(side_effect=slow_next)
+
+            async def fake_failover_cancel(*args, **kwargs):
+                return cancel_ka_conn, url, _resp(0, 7, 16)
+
+            dest2 = os.path.join(tmpdir, "out2.m4s")
+            with (
+                patch.object(download_track, "_DOWNLOAD_SEGMENT_SIZE", 8),
+                patch.object(download_track, "DASH_ATTEMPT_TIMEOUT", 5.0),
+                patch.object(download_track, "_pace_delay", return_value=0.0),
+                patch.object(download_track, "_failover_dash_conn", side_effect=fake_failover_cancel),
+                patch.object(download_track, "_yield_dash_body", side_effect=fake_yield),
+            ):
+                task = asyncio.create_task(
+                    download_track._download_track_segmented(
+                        [url], {}, None, dest2, 16, "test-ka-cancel", cancel_event=cancel_ev
+                    )
+                )
+                await asyncio.wait_for(entered_next.wait(), timeout=1.0)
+                cancel_ev.set()
+                result = await asyncio.wait_for(task, timeout=1.0)
+            self.assertEqual(result, download_track._DOWNLOAD_CANCELLED)
+            cancel_ka_conn.close.assert_awaited()
+
+            # 3. Connection: close response is not banked for keep-alive reuse
+            close_conn1 = MagicMock()
+            close_conn1.close = AsyncMock()
+            close_conn1.next_request = AsyncMock(side_effect=AssertionError("must not reuse Connection: close"))
+            close_conn2 = MagicMock()
+            close_conn2.close = AsyncMock()
+            close_failovers = []
+
+            async def fake_failover_close(pending, seg_headers, proxy_url, seg_label, orig_range, seg_done, span, **kw):
+                close_failovers.append(orig_range)
+                if len(close_failovers) == 1:
+                    return close_conn1, url, _resp(0, 7, 16, connection="close")
+                return close_conn2, url, _resp(8, 15, 16, connection="close")
+
+            dest3 = os.path.join(tmpdir, "out3.m4s")
+            with (
+                patch.object(download_track, "_DOWNLOAD_SEGMENT_SIZE", 8),
+                patch.object(download_track, "_pace_delay", return_value=0.0),
+                patch.object(download_track, "_failover_dash_conn", side_effect=fake_failover_close),
+                patch.object(download_track, "_yield_dash_body", side_effect=fake_yield),
+            ):
+                written_close = await download_track._download_track_segmented(
+                    [url], {}, None, dest3, 16, "test-conn-close"
+                )
+            self.assertEqual(written_close, 16)
+            self.assertEqual(len(close_failovers), 2)
+            close_conn1.next_request.assert_not_awaited()
+
+            # 4. CdnConnection.read_response_headers bounds silent peer when read_timeout is None
+            async def _hang_readline():
+                await asyncio.sleep(5.0)
+
+            conn = CdnConnection(url, connect_timeout=0.03, read_timeout=None, pinned_ips=("93.184.216.34",))
+            fake_reader = MagicMock()
+            fake_reader.readline = AsyncMock(side_effect=_hang_readline)
+            conn._reader = fake_reader
+            with self.assertRaises(TimeoutError):
+                await conn.read_response_headers()
+            self.assertFalse(
+                dash_stream._dash_conn_bankable(object(), _resp(0, 7, 16, connection="keep-alive, close"), 8)
+            )
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
+    async def test_cancel_download_job_and_evict_jobs_locked_cancel_blocked_tasks_and_release_resources(self):
+        tmpdir = tempfile.mkdtemp(prefix="miku_dl_cancel_test_")
+        entered_worker = asyncio.Event()
+        fake_proc = MagicMock()
+        fake_proc.returncode = None
+        fake_proc.kill = MagicMock()
+
+        async def blocked_load_dash(_vid, _idx):
+            entered_worker.set()
+            await asyncio.sleep(60.0)
+
+        slots_before = download_job._job_slots._value
+        job = download_job._DownloadJob("BV1xx411c7mD", 0, 80)
+        job.tmpdir = tmpdir
+        job.ffmpeg_proc = fake_proc
+        async with download_job._jobs_lock:
+            download_job._download_jobs[job.job_id] = job
+
+        with patch.object(download_job, "_load_dash_data", side_effect=blocked_load_dash):
+            job.task = asyncio.create_task(download_job._run_download_job(job))
+            await asyncio.wait_for(entered_worker.wait(), timeout=1.0)
+            self.assertEqual(download_job._job_slots._value, slots_before - 1)
+
+            status = await download_job.cancel_download_job(job.job_id)
+            self.assertIsNotNone(status)
+            await asyncio.wait_for(job.task, timeout=1.0)
+
+        self.assertEqual(job.state, "cancelled")
+        self.assertTrue(job.cancel_event.is_set())
+        fake_proc.kill.assert_called()
+        self.assertEqual(download_job._job_slots._value, slots_before)
+        self.assertFalse(os.path.exists(tmpdir))
+
+        # _evict_jobs_locked cancels stalled active job tasks
+        stalled_entered = asyncio.Event()
+        stalled_cancelled = asyncio.Event()
+
+        async def stalled_task_fn():
+            stalled_entered.set()
+            try:
+                await asyncio.sleep(60.0)
+            except asyncio.CancelledError:
+                stalled_cancelled.set()
+                raise
+
+        stalled_job = download_job._DownloadJob("BV1xx411c7mD", 1, 80)
+        stalled_job.state = "downloading"
+        stalled_job.updated_at = time.time() - download_job._JOB_STALL_TIMEOUT - 10.0
+        stalled_job.task = asyncio.create_task(stalled_task_fn())
+        await asyncio.wait_for(stalled_entered.wait(), timeout=1.0)
+
+        async with download_job._jobs_lock:
+            download_job._download_jobs[stalled_job.job_id] = stalled_job
+            download_job._evict_jobs_locked()
+
+        await asyncio.wait_for(stalled_cancelled.wait(), timeout=1.0)
+        self.assertTrue(stalled_job.cancel_event.is_set())
+        with self.assertRaises(asyncio.CancelledError):
+            await stalled_job.task
+
 
 if __name__ == "__main__":
     unittest.main()

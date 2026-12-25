@@ -9,7 +9,7 @@ import socket
 import ssl
 import time
 import weakref
-from collections.abc import Callable, Hashable
+from collections.abc import Awaitable, Callable, Hashable, Sequence
 from dataclasses import dataclass, field
 from urllib.parse import unquote, urlparse
 
@@ -21,6 +21,125 @@ from miku.core.dns_cache import format_host_literal, get_pinned_ips, is_public_i
 # bought nothing but CPU: every fragment handshake paid it again. Contexts are
 # thread- and task-safe for concurrent handshakes.
 _TLS_CONTEXT = ssl.create_default_context()
+HAPPY_EYEBALLS_STAGGER_DELAY = 0.25
+HAPPY_EYEBALLS_MAX_IN_FLIGHT = 4
+
+
+def interleave_ip_families(ips: Sequence[str]) -> list[str]:
+    ipv6: list[str] = []
+    ipv4: list[str] = []
+    other: list[str] = []
+    for ip in ips:
+        try:
+            addr = ipaddress.ip_address(ip)
+        except ValueError:
+            other.append(ip)
+            continue
+        if isinstance(addr, ipaddress.IPv6Address):
+            ipv6.append(ip)
+        else:
+            ipv4.append(ip)
+
+    if not ipv6 or not ipv4:
+        return [*ipv6, *ipv4, *other]
+
+    ordered: list[str] = []
+    max_len = max(len(ipv6), len(ipv4))
+    for i in range(max_len):
+        if i < len(ipv6):
+            ordered.append(ipv6[i])
+        if i < len(ipv4):
+            ordered.append(ipv4[i])
+    ordered.extend(other)
+    return ordered
+
+
+async def dial_happy_eyeballs[T](
+    targets: Sequence[str],
+    dial: Callable[[str], Awaitable[T]],
+    *,
+    close_conn: Callable[[T], Awaitable[None]],
+    timeout: float | None = None,
+    stagger_delay: float | None = None,
+    max_in_flight: int | None = None,
+) -> T:
+    ordered = interleave_ip_families(targets)
+    if not ordered:
+        raise CdnConnectError("No target addresses available")
+
+    if len(ordered) == 1:
+        async with asyncio.timeout(timeout):
+            return await dial(ordered[0])
+
+    resolved_stagger = HAPPY_EYEBALLS_STAGGER_DELAY if stagger_delay is None else stagger_delay
+    max_conc = max(1, HAPPY_EYEBALLS_MAX_IN_FLIGHT if max_in_flight is None else max_in_flight)
+    next_idx = 0
+    in_flight: set[asyncio.Task[T]] = set()
+    losing_conns: list[T] = []
+    winner: T | None = None
+    last_exc: Exception | None = None
+
+    def _start_next() -> None:
+        nonlocal next_idx
+        target = ordered[next_idx]
+        next_idx += 1
+        in_flight.add(asyncio.create_task(dial(target)))
+
+    try:
+        async with asyncio.timeout(timeout):
+            _start_next()
+            while in_flight or next_idx < len(ordered):
+                if not in_flight:
+                    _start_next()
+                can_launch_more = next_idx < len(ordered) and len(in_flight) < max_conc
+                wait_timeout = resolved_stagger if can_launch_more else None
+                done, pending = await asyncio.wait(
+                    in_flight,
+                    timeout=wait_timeout,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                in_flight = set(pending)
+                for task in done:
+                    if task.cancelled():
+                        continue
+                    exc = task.exception()
+                    if exc is not None:
+                        if isinstance(exc, Exception):
+                            last_exc = exc
+                        else:
+                            raise exc
+                        continue
+                    conn = task.result()
+                    if winner is None:
+                        winner = conn
+                    else:
+                        losing_conns.append(conn)
+                if winner is not None:
+                    return winner
+                if next_idx < len(ordered) and len(in_flight) < max_conc:
+                    _start_next()
+    finally:
+        for task in in_flight:
+            if not task.done():
+                task.cancel()
+        if in_flight:
+            results = await asyncio.gather(*in_flight, return_exceptions=True)
+            for res in results:
+                if not isinstance(res, BaseException):
+                    losing_conns.append(res)
+        for conn in losing_conns:
+            with contextlib.suppress(Exception):
+                await close_conn(conn)
+
+    assert last_exc is not None
+    raise last_exc
+
+
+async def _close_stream_pair(pair: tuple[asyncio.StreamReader, asyncio.StreamWriter]) -> None:
+    _, writer = pair
+    with contextlib.suppress(Exception):
+        writer.close()
+        await writer.wait_closed()
 
 
 class CdnConnectError(Exception):
@@ -291,77 +410,78 @@ class CdnConnection:
 
     async def connect(self):
         if self._proxy_url:
-            targets = [self._host]
-        elif self._pinned_ips is not None:
-            if not self._pinned_ips:
-                raise CdnConnectError("No pinned IP addresses available")
-            targets = list(self._pinned_ips)
-        else:
-            targets = [self._host]
-        last_exc: Exception | None = None
-
-        async with asyncio.timeout(self._connect_timeout):
-            for target in targets:
+            async with asyncio.timeout(self._connect_timeout):
                 try:
-                    if self._proxy_url:
-                        proxy_scheme, proxy_host, proxy_port, proxy_user, proxy_pass = _parse_proxy_url(self._proxy_url)
-                        if proxy_scheme == "https":
-                            self._reader, self._writer = await asyncio.open_connection(
-                                proxy_host, proxy_port, ssl=_TLS_CONTEXT, server_hostname=proxy_host
-                            )
-                        else:
-                            self._reader, self._writer = await asyncio.open_connection(proxy_host, proxy_port)
-
-                        if proxy_scheme in ("socks5", "socks5h"):
-                            await _socks5_handshake(
-                                self._writer,
-                                self._reader,
-                                target,
-                                self._port,
-                                self._connect_timeout,
-                                username=proxy_user,
-                                password=proxy_pass,
-                            )
-                        elif proxy_scheme in ("socks4", "socks4a"):
-                            await _socks4_handshake(
-                                self._writer,
-                                self._reader,
-                                target,
-                                self._port,
-                                self._connect_timeout,
-                                resolve_remotely=True,
-                                userid=proxy_user,
-                            )
-                        elif proxy_scheme in ("http", "https"):
-                            await _http_connect_tunnel(
-                                self._writer,
-                                self._reader,
-                                target,
-                                self._port,
-                                self._connect_timeout,
-                                username=proxy_user,
-                                password=proxy_pass,
-                            )
-                        else:
-                            raise CdnConnectError(f"Unsupported proxy scheme: {proxy_scheme}")
-
-                        if self._use_tls:
-                            await self._writer.start_tls(_TLS_CONTEXT, server_hostname=self._host)
-                    else:
-                        ctx = _TLS_CONTEXT if self._use_tls else None
+                    proxy_scheme, proxy_host, proxy_port, proxy_user, proxy_pass = _parse_proxy_url(self._proxy_url)
+                    if proxy_scheme == "https":
                         self._reader, self._writer = await asyncio.open_connection(
-                            target, self._port, ssl=ctx, server_hostname=self._host if ctx else None
+                            proxy_host, proxy_port, ssl=_TLS_CONTEXT, server_hostname=proxy_host
                         )
+                    else:
+                        self._reader, self._writer = await asyncio.open_connection(proxy_host, proxy_port)
+
+                    if proxy_scheme in ("socks5", "socks5h"):
+                        await _socks5_handshake(
+                            self._writer,
+                            self._reader,
+                            self._host,
+                            self._port,
+                            self._connect_timeout,
+                            username=proxy_user,
+                            password=proxy_pass,
+                        )
+                    elif proxy_scheme in ("socks4", "socks4a"):
+                        await _socks4_handshake(
+                            self._writer,
+                            self._reader,
+                            self._host,
+                            self._port,
+                            self._connect_timeout,
+                            resolve_remotely=True,
+                            userid=proxy_user,
+                        )
+                    elif proxy_scheme in ("http", "https"):
+                        await _http_connect_tunnel(
+                            self._writer,
+                            self._reader,
+                            self._host,
+                            self._port,
+                            self._connect_timeout,
+                            username=proxy_user,
+                            password=proxy_pass,
+                        )
+                    else:
+                        raise CdnConnectError(f"Unsupported proxy scheme: {proxy_scheme}")
+
+                    if self._use_tls:
+                        await self._writer.start_tls(_TLS_CONTEXT, server_hostname=self._host)
                     self._connected = True
                     return
-                except BaseException as exc:
+                except BaseException:
                     await self._discard_partial_writer()
-                    if not isinstance(exc, Exception):
-                        raise
-                    last_exc = exc
+                    raise
 
-        assert last_exc is not None
-        raise last_exc
+        ctx = _TLS_CONTEXT if self._use_tls else None
+        server_hostname = self._host if ctx else None
+
+        async def _dial_direct(target: str) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+            return await asyncio.open_connection(target, self._port, ssl=ctx, server_hostname=server_hostname)
+
+        if self._pinned_ips is not None:
+            if not self._pinned_ips:
+                raise CdnConnectError("No pinned IP addresses available")
+            self._reader, self._writer = await dial_happy_eyeballs(
+                self._pinned_ips,
+                _dial_direct,
+                close_conn=_close_stream_pair,
+                timeout=self._connect_timeout,
+            )
+            self._connected = True
+            return
+
+        async with asyncio.timeout(self._connect_timeout):
+            self._reader, self._writer = await _dial_direct(self._host)
+        self._connected = True
 
     async def send_request(self):
         if not self._connected:
@@ -408,8 +528,9 @@ class CdnConnection:
 
     async def read_response_headers(self) -> CdnResponse:
         resp = CdnResponse()
+        header_timeout = self._read_timeout if self._read_timeout is not None else self._connect_timeout
 
-        async with asyncio.timeout(self._read_timeout):
+        async with asyncio.timeout(header_timeout):
             status_line = await _read_line(self._reader)
             parts = status_line.strip().split(b" ", maxsplit=2)
             if len(parts) < 2:

@@ -18,6 +18,7 @@ import httpx
 
 from miku.api.client import request_settings
 from miku.core.dns_cache import get_pinned_ips
+from miku.media.stream import dial_happy_eyeballs
 
 # Concurrency limiter for outbound image proxy requests
 image_limiter = asyncio.Semaphore(50)
@@ -49,20 +50,32 @@ class PinnedAsyncNetworkBackend(httpcore.AsyncNetworkBackend):
                 socket_options=socket_options,
             )
 
-        last_exc: Exception | None = None
-        for ip in pinned:
-            try:
-                return await self._inner.connect_tcp(
-                    host=ip,
-                    port=port,
-                    timeout=timeout,
-                    local_address=local_address,
-                    socket_options=socket_options,
-                )
-            except Exception as exc:
-                last_exc = exc
-        assert last_exc is not None
-        raise last_exc
+        deadline = time.monotonic() + timeout if timeout is not None else None
+
+        async def _dial(ip: str):
+            remaining = max(0.001, deadline - time.monotonic()) if deadline is not None else None
+            return await self._inner.connect_tcp(
+                host=ip,
+                port=port,
+                timeout=remaining,
+                local_address=local_address,
+                socket_options=socket_options,
+            )
+
+        async def _close_stream(stream) -> None:
+            aclose = getattr(stream, "aclose", None)
+            if aclose is not None:
+                await aclose()
+
+        try:
+            return await dial_happy_eyeballs(
+                pinned,
+                _dial,
+                close_conn=_close_stream,
+                timeout=timeout,
+            )
+        except TimeoutError as exc:
+            raise httpcore.ConnectTimeout(str(exc) or "Connect timed out") from exc
 
     async def connect_unix_socket(
         self,

@@ -671,5 +671,240 @@ class TestDnsRebindingRegressions(unittest.IsolatedAsyncioTestCase):
             Network.set_media_proxy(None)
 
 
+class TestHappyEyeballsDialing(unittest.IsolatedAsyncioTestCase):
+    def test_interleave_ip_families_dual_stack_and_single_family(self):
+        from miku.media.stream import interleave_ip_families
+
+        self.assertEqual(
+            interleave_ip_families(["93.184.216.34", "1.1.1.1", "2606:4700:4700::1111", "2001:4860:4860::8888"]),
+            ["2606:4700:4700::1111", "93.184.216.34", "2001:4860:4860::8888", "1.1.1.1"],
+        )
+        self.assertEqual(
+            interleave_ip_families(["93.184.216.34", "1.1.1.1", "8.8.8.8"]),
+            ["93.184.216.34", "1.1.1.1", "8.8.8.8"],
+        )
+        self.assertEqual(
+            interleave_ip_families(["2606:4700:4700::1111", "2001:4860:4860::8888"]),
+            ["2606:4700:4700::1111", "2001:4860:4860::8888"],
+        )
+
+    async def test_cdn_connection_stalled_first_ip_fails_over_and_cancels_loser(self):
+        attempted = []
+        first_cancelled = asyncio.Event()
+        win_reader, win_writer = MagicMock(), MagicMock()
+
+        async def fake_open(host, port, **kwargs):
+            attempted.append((host, port, kwargs.get("server_hostname")))
+            if host == "2606:4700:4700::1111":
+                try:
+                    await asyncio.sleep(5.0)
+                except asyncio.CancelledError:
+                    first_cancelled.set()
+                    raise
+            return win_reader, win_writer
+
+        conn = CdnConnection(
+            "https://upos-sz-mirrorali.bilivideo.com/seg.m4s",
+            connect_timeout=2.0,
+            pinned_ips=("93.184.216.34", "2606:4700:4700::1111"),
+        )
+        with (
+            patch("miku.media.stream.HAPPY_EYEBALLS_STAGGER_DELAY", 0.02),
+            patch("miku.media.stream.asyncio.open_connection", side_effect=fake_open),
+        ):
+            await conn.connect()
+
+        self.assertIs(conn._reader, win_reader)
+        self.assertIs(conn._writer, win_writer)
+        self.assertTrue(first_cancelled.is_set())
+        self.assertEqual(
+            attempted,
+            [
+                ("2606:4700:4700::1111", 443, "upos-sz-mirrorali.bilivideo.com"),
+                ("93.184.216.34", 443, "upos-sz-mirrorali.bilivideo.com"),
+            ],
+        )
+
+    async def test_cdn_connection_fast_failing_first_ip_dials_second_immediately(self):
+        import time
+
+        attempted = []
+        win_reader, win_writer = MagicMock(), MagicMock()
+
+        async def fake_open(host, port, **kwargs):
+            attempted.append(host)
+            if host == "2606:4700:4700::1111":
+                raise ConnectionRefusedError("fast refusal")
+            return win_reader, win_writer
+
+        conn = CdnConnection(
+            "https://upos-sz-mirrorali.bilivideo.com/seg.m4s",
+            connect_timeout=2.0,
+            pinned_ips=("2606:4700:4700::1111", "93.184.216.34"),
+        )
+        t0 = time.monotonic()
+        with (
+            patch("miku.media.stream.HAPPY_EYEBALLS_STAGGER_DELAY", 1.0),
+            patch("miku.media.stream.asyncio.open_connection", side_effect=fake_open),
+        ):
+            await conn.connect()
+        elapsed = time.monotonic() - t0
+
+        self.assertLess(elapsed, 0.5)
+        self.assertEqual(attempted, ["2606:4700:4700::1111", "93.184.216.34"])
+
+    async def test_cdn_connection_all_ips_timeout_and_mid_race_cancellation_clean_up(self):
+        cancelled_hosts = []
+
+        async def fake_open_hang(host, port, **kwargs):
+            try:
+                await asyncio.sleep(5.0)
+            except asyncio.CancelledError:
+                cancelled_hosts.append(host)
+                raise
+
+        conn = CdnConnection(
+            "https://upos-sz-mirrorali.bilivideo.com/seg.m4s",
+            connect_timeout=0.06,
+            pinned_ips=("2606:4700:4700::1111", "93.184.216.34"),
+        )
+        with (
+            patch("miku.media.stream.HAPPY_EYEBALLS_STAGGER_DELAY", 0.01),
+            patch("miku.media.stream.asyncio.open_connection", side_effect=fake_open_hang),
+        ):
+            with self.assertRaises(TimeoutError):
+                await conn.connect()
+        self.assertEqual(set(cancelled_hosts), {"2606:4700:4700::1111", "93.184.216.34"})
+
+        cancelled_hosts.clear()
+        started_both = asyncio.Event()
+        started_count = 0
+
+        async def fake_open_cancel(host, port, **kwargs):
+            nonlocal started_count
+            started_count += 1
+            if started_count >= 2:
+                started_both.set()
+            try:
+                await asyncio.sleep(5.0)
+            except asyncio.CancelledError:
+                cancelled_hosts.append(host)
+                raise
+
+        conn2 = CdnConnection(
+            "https://upos-sz-mirrorali.bilivideo.com/seg.m4s",
+            connect_timeout=5.0,
+            pinned_ips=("2606:4700:4700::1111", "93.184.216.34"),
+        )
+        with (
+            patch("miku.media.stream.HAPPY_EYEBALLS_STAGGER_DELAY", 0.01),
+            patch("miku.media.stream.asyncio.open_connection", side_effect=fake_open_cancel),
+        ):
+            task = asyncio.create_task(conn2.connect())
+            await asyncio.wait_for(started_both.wait(), timeout=1.0)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        self.assertEqual(set(cancelled_hosts), {"2606:4700:4700::1111", "93.184.216.34"})
+
+    async def test_dial_happy_eyeballs_bounds_concurrency_and_closes_losing_conn(self):
+        from miku.media.stream import dial_happy_eyeballs
+
+        active = 0
+        max_active = 0
+        closed_conns = []
+        ready = asyncio.Event()
+
+        async def dial(ip: str):
+            nonlocal active, max_active
+            active += 1
+            max_active = max(max_active, active)
+            try:
+                if ip in ("1.1.1.1", "1.1.1.2"):
+                    await ready.wait()
+                    return f"conn-{ip}"
+                await asyncio.sleep(5.0)
+                return f"conn-{ip}"
+            finally:
+                active -= 1
+
+        async def close_conn(conn: str) -> None:
+            closed_conns.append(conn)
+
+        async def release_soon():
+            await asyncio.sleep(0.05)
+            ready.set()
+
+        releaser = asyncio.create_task(release_soon())
+        try:
+            winner = await dial_happy_eyeballs(
+                ("1.1.1.1", "1.1.1.2", "1.1.1.3", "1.1.1.4", "1.1.1.5"),
+                dial,
+                close_conn=close_conn,
+                timeout=2.0,
+                stagger_delay=0.01,
+                max_in_flight=3,
+            )
+        finally:
+            await releaser
+
+        self.assertLessEqual(max_active, 3)
+        self.assertIn(winner, ("conn-1.1.1.1", "conn-1.1.1.2"))
+        other = "conn-1.1.1.2" if winner == "conn-1.1.1.1" else "conn-1.1.1.1"
+        self.assertEqual(closed_conns, [other])
+
+    async def test_pinned_backend_staggered_failover_timeout_and_cancel(self):
+        closed = []
+        dialed = []
+
+        class _FakeStream:
+            def __init__(self, name):
+                self.name = name
+
+            async def aclose(self):
+                closed.append(self.name)
+
+        class _StalledFirstInner(httpcore.AsyncNetworkBackend):
+            async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+                dialed.append(host)
+                if host == "2606:4700:4700::1111":
+                    await asyncio.sleep(5.0)
+                return _FakeStream(host)
+
+            async def connect_unix_socket(self, path, timeout=None, socket_options=None):
+                raise NotImplementedError
+
+            async def sleep(self, seconds):
+                await asyncio.sleep(seconds)
+
+        backend = PinnedAsyncNetworkBackend(_StalledFirstInner())
+        with (
+            patch("miku.media.stream.HAPPY_EYEBALLS_STAGGER_DELAY", 0.02),
+            dns_cache.pinned_dns_context("i0.hdslb.com", ("93.184.216.34", "2606:4700:4700::1111")),
+        ):
+            stream = await backend.connect_tcp("i0.hdslb.com", 443, timeout=2.0)
+
+        self.assertEqual(stream.name, "93.184.216.34")
+        self.assertEqual(dialed, ["2606:4700:4700::1111", "93.184.216.34"])
+
+        class _AllHangInner(httpcore.AsyncNetworkBackend):
+            async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+                await asyncio.sleep(5.0)
+
+            async def connect_unix_socket(self, path, timeout=None, socket_options=None):
+                raise NotImplementedError
+
+            async def sleep(self, seconds):
+                await asyncio.sleep(seconds)
+
+        backend_timeout = PinnedAsyncNetworkBackend(_AllHangInner())
+        with (
+            patch("miku.media.stream.HAPPY_EYEBALLS_STAGGER_DELAY", 0.01),
+            dns_cache.pinned_dns_context("i0.hdslb.com", ("93.184.216.34", "1.1.1.1")),
+        ):
+            with self.assertRaises(httpcore.ConnectTimeout):
+                await backend_timeout.connect_tcp("i0.hdslb.com", 443, timeout=0.05)
+
+
 if __name__ == "__main__":
     unittest.main()

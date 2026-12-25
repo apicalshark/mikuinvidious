@@ -36,6 +36,7 @@ from miku.dash.common import (
 from miku.dash.fetch import _normalize_track_urls, _playurl_url_expiry
 from miku.dash.stream import (
     _DASH_SALVAGE_MAX_DISCARD_BYTES,
+    _dash_conn_bankable,
     _DashUpstreamError,
     _failover_dash_conn,
     _has_safe_dash_candidate_url,
@@ -827,15 +828,39 @@ async def _download_track_segmented(
                     await asyncio.to_thread(file_obj.write, batch)
                 conn = used = resp_headers = None
                 if keepalive is not None:
-                    # Kept-alive connection from the previous segment: no
-                    # handshake, no slow-start restart. Only banked after an
-                    # exactly-consumed length-framed body, so the socket is
-                    # precisely at the next boundary. Any trouble falls back
-                    # to full mirror failover below.
                     ka_conn, ka_url = keepalive
                     keepalive = None
+                    if cancel_event is not None and cancel_event.is_set():
+                        try:
+                            await ka_conn.close()
+                        except Exception:
+                            pass
+                        return _DOWNLOAD_CANCELLED
                     try:
-                        resp_headers = await ka_conn.next_request(seg_headers)
+                        if cancel_event is None:
+                            async with asyncio.timeout(DASH_ATTEMPT_TIMEOUT):
+                                resp_headers = await ka_conn.next_request(seg_headers)
+                        else:
+                            req_task = asyncio.create_task(ka_conn.next_request(seg_headers))
+                            cancel_task = asyncio.create_task(cancel_event.wait())
+                            try:
+                                async with asyncio.timeout(DASH_ATTEMPT_TIMEOUT):
+                                    done, _ = await asyncio.wait(
+                                        {req_task, cancel_task},
+                                        return_when=asyncio.FIRST_COMPLETED,
+                                    )
+                            finally:
+                                for task in (req_task, cancel_task):
+                                    if not task.done():
+                                        task.cancel()
+                                await asyncio.gather(req_task, cancel_task, return_exceptions=True)
+                            if cancel_task in done and (req_task not in done or cancel_event.is_set()):
+                                try:
+                                    await ka_conn.close()
+                                except Exception:
+                                    pass
+                                return _DOWNLOAD_CANCELLED
+                            resp_headers = req_task.result()
                         conn, used = ka_conn, ka_url
                     except asyncio.CancelledError:
                         try:
@@ -995,6 +1020,7 @@ async def _download_track_segmented(
                     return _DOWNLOAD_CANCELLED if decision == "cancelled" else -1
                 win_t0 = None
                 win_bytes = 0
+                conn_bytes = 0
                 stream_complete = False
                 try:
                     try:
@@ -1007,6 +1033,7 @@ async def _download_track_segmented(
                             pending_writes.append(chunk)
                             pending_len += len(chunk)
                             seg_done += len(chunk)
+                            conn_bytes += len(chunk)
                             if progress_cb is not None:
                                 progress_cb(len(chunk))
                             now_w = time.monotonic()
@@ -1038,7 +1065,13 @@ async def _download_track_segmented(
                                 await asyncio.to_thread(file_obj.write, batch)
                         stream_complete = True
                     finally:
-                        if stream_complete and seg_done >= span and use_conn is conn and exact_206:
+                        if (
+                            stream_complete
+                            and seg_done >= span
+                            and use_conn is conn
+                            and exact_206
+                            and _dash_conn_bankable(conn, resp_headers, conn_bytes)
+                        ):
                             keepalive = (conn, used)
                         else:
                             schedule_discarded_conn_close(asyncio.get_running_loop(), use_conn)
