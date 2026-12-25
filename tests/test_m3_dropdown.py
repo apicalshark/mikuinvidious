@@ -1159,3 +1159,445 @@ assert.strictEqual(reverseBtn.getAttribute("aria-pressed"), "true");
 assert.deepStrictEqual(list.children.map((c) => c.id), ["p2", "p1"]);
 """
         assert_node_script(self, script)
+
+    def test_deferred_m3_dropdown_self_init_after_themes_on_bangumi_index(self):
+        themes_js = MODERN_JS / "themes.js"
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const body = new MockEl("body");
+const htmlEl = new MockEl("html");
+
+function buildFormDropdown(id, btnId, labelId, menuId, inputName, optionAttr, items, initialVal) {{
+  const root = new MockEl("div", {{ id }});
+  root.setAttribute("data-m3-dropdown", "1");
+  root.setAttribute("data-m3-dropdown-auto", "1");
+  root.setAttribute("data-m3-option-attr", optionAttr);
+  root.dataset.m3OptionAttr = optionAttr;
+
+  const hidden = new MockEl("input");
+  hidden.setAttribute("type", "hidden");
+  hidden.setAttribute("name", inputName);
+  hidden.setAttribute("data-m3-dropdown-input", "");
+  hidden.value = initialVal;
+  root.appendChild(hidden);
+
+  const btn = new MockEl("button", {{ id: btnId }});
+  btn.setAttribute("data-m3-dropdown-trigger", "");
+  btn.setAttribute("aria-haspopup", "listbox");
+  btn.setAttribute("aria-expanded", "false");
+  const lbl = new MockEl("span", {{ id: labelId }});
+  lbl.setAttribute("data-m3-dropdown-label", "");
+  const initialOpt = items.find(([v]) => v === initialVal) || items[0];
+  lbl.textContent = initialOpt[1];
+  btn.appendChild(lbl);
+  root.appendChild(btn);
+
+  const menu = new MockEl("div", {{ id: menuId, classes: ["hidden", "top-full", "mt-2"] }});
+  menu.setAttribute("data-m3-dropdown-menu", "");
+  menu.setAttribute("role", "listbox");
+  const opts = items.map(([val, text], idx) => {{
+    const opt = new MockEl("button", {{ id: menuId + "-opt-" + idx }});
+    opt.setAttribute("role", "option");
+    opt.setAttribute("aria-selected", val === initialVal ? "true" : "false");
+    opt.setAttribute(optionAttr, val);
+    opt.setAttribute("data-m3-option-value", val);
+    const span = new MockEl("span");
+    span.setAttribute("data-m3-option-label", "");
+    span.textContent = text;
+    opt.appendChild(span);
+    menu.appendChild(opt);
+    return opt;
+  }});
+  root.appendChild(menu);
+  return {{ root, hidden, btn, lbl, menu, opts }};
+}}
+
+const areaDd = buildFormDropdown(
+  "bangumi-filter-area-dropdown",
+  "bangumi-filter-area",
+  "bangumi-filter-area-value-label",
+  "bangumi-filter-area-menu",
+  "area",
+  "data-filter-value",
+  [["-1", "All"], ["2", "Japan"], ["3", "USA"]],
+  "-1"
+);
+const orderDd = buildFormDropdown(
+  "bangumi-filter-order-dropdown",
+  "bangumi-filter-order",
+  "bangumi-filter-order-value-label",
+  "bangumi-filter-order-menu",
+  "order",
+  "data-order-value",
+  [["3", "Most popular"], ["4", "Top rated"]],
+  "3"
+);
+body.appendChild(areaDd.root);
+body.appendChild(orderDd.root);
+
+let areaChangeEvents = 0;
+areaDd.hidden.addEventListener("change", () => {{ areaChangeEvents += 1; }});
+
+const doc = Object.assign(new EventTarget(), {{
+  readyState: "interactive",
+  body,
+  documentElement: htmlEl,
+  cookie: "",
+  activeElement: null,
+  createElement: (t) => new MockEl(t),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+MockEl.prototype.focus = function () {{ doc.activeElement = this; }};
+
+const loc = {{ protocol: "http:", href: "http://localhost/bangumi?type=anime" }};
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  location: loc,
+  Element: MockEl,
+  Event,
+  CSS: {{ supports: () => true }},
+  matchMedia: () => ({{ matches: false, addEventListener: () => {{}} }}),
+  localStorage: {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }},
+  innerWidth: 1280,
+  innerHeight: 800,
+  requestAnimationFrame: (cb) => cb(),
+}});
+win.addEventListener = win.addEventListener.bind(win);
+win.removeEventListener = win.removeEventListener.bind(win);
+win.window = win;
+win.globalThis = win;
+
+const ctx = vm.createContext(win);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(themes_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS.with_name("m3_dropdown.js"))!r}, "utf8"), ctx);
+
+areaDd.btn.dispatchEvent(new Event("click"));
+assert.strictEqual(areaDd.menu.classList.contains("hidden"), false, "Bangumi area dropdown should open");
+assert.strictEqual(areaDd.btn.getAttribute("aria-expanded"), "true");
+
+const pickJapan = new Event("click", {{ bubbles: true }});
+Object.defineProperty(pickJapan, "target", {{ value: areaDd.opts[1] }});
+areaDd.menu.dispatchEvent(pickJapan);
+assert.strictEqual(areaDd.menu.classList.contains("hidden"), true);
+assert.strictEqual(areaDd.lbl.textContent, "Japan");
+assert.strictEqual(areaDd.hidden.value, "2");
+assert.strictEqual(areaChangeEvents, 1);
+
+orderDd.btn.dispatchEvent(new Event("click"));
+assert.strictEqual(orderDd.menu.classList.contains("hidden"), false, "Bangumi sort dropdown should open");
+const pickTopRated = new Event("click", {{ bubbles: true }});
+Object.defineProperty(pickTopRated, "target", {{ value: orderDd.opts[1] }});
+orderDd.menu.dispatchEvent(pickTopRated);
+assert.strictEqual(orderDd.menu.classList.contains("hidden"), true);
+assert.strictEqual(orderDd.lbl.textContent, "Top rated");
+assert.strictEqual(orderDd.hidden.value, "4");
+"""
+        assert_node_script(self, script)
+
+    def test_deferred_m3_dropdown_and_bangumi_js_on_bangumi_view(self):
+        themes_js = MODERN_JS / "themes.js"
+        bangumi_js = MODERN_JS / "bangumi.js"
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+const {{ MockEl, createMockFragment }} = require({str(DOM_MOCK_PATH)!r});
+
+const body = new MockEl("body");
+const htmlEl = new MockEl("html");
+
+function buildDropdown(id, items, optsCfg = {{}}) {{
+  const root = new MockEl("div", {{ id }});
+  root.setAttribute("data-m3-dropdown", "1");
+  if (optsCfg.autoInit) root.setAttribute("data-m3-dropdown-auto", "1");
+  if (optsCfg.nav) {{
+    root.setAttribute("data-m3-dropdown-nav", "1");
+    root.dataset.m3DropdownNav = "1";
+  }}
+  const btn = new MockEl("button", {{ id: id + "_btn" }});
+  btn.setAttribute("data-m3-dropdown-trigger", "");
+  btn.setAttribute("aria-haspopup", "listbox");
+  btn.setAttribute("aria-expanded", "false");
+  const lbl = new MockEl("span", {{ id: id + "_label" }});
+  lbl.setAttribute("data-m3-dropdown-label", "");
+  lbl.textContent = items[0][1];
+  btn.appendChild(lbl);
+  root.appendChild(btn);
+
+  const menu = new MockEl("div", {{ id: id + "_menu", classes: ["hidden", "top-full", "mt-2"] }});
+  menu.setAttribute("data-m3-dropdown-menu", "");
+  menu.setAttribute("role", "listbox");
+  const opts = items.map(([val, text], idx) => {{
+    const opt = new MockEl("button", {{ id: id + "_menu-opt-" + idx }});
+    opt.setAttribute("role", "option");
+    opt.setAttribute("aria-selected", idx === 0 ? "true" : "false");
+    opt.setAttribute("data-m3-option-value", val);
+    const span = new MockEl("span");
+    span.setAttribute("data-m3-option-label", "");
+    span.textContent = text;
+    opt.appendChild(span);
+    menu.appendChild(opt);
+    return opt;
+  }});
+  root.appendChild(menu);
+  return {{ root, btn, lbl, menu, opts }};
+}}
+
+const seasonDd = buildDropdown(
+  "bangumi-season-switcher",
+  [["/bangumi/view/100", "Season 1"], ["/bangumi/view/200", "Season 2"]],
+  {{ autoInit: true, nav: true }}
+);
+body.appendChild(seasonDd.root);
+
+const hub = new MockEl("div", {{ id: "bangumi-hub" }});
+const epSortDd = buildDropdown("bangumi-ep-sort", [
+  ["asc", "Oldest first"],
+  ["desc", "Newest first"],
+]);
+hub.appendChild(epSortDd.root);
+
+const tab = new MockEl("button", {{ id: "bangumi-tab-main" }});
+tab.setAttribute("data-section-tab", "main");
+tab.dataset.sectionTab = "main";
+hub.appendChild(tab);
+
+const panel = new MockEl("div", {{ id: "bangumi-section-main" }});
+panel.setAttribute("data-section-panel", "main");
+panel.dataset.sectionPanel = "main";
+const grid = new MockEl("div");
+grid.setAttribute("data-section-grid", "");
+for (let i = 0; i < 2; i++) {{
+  const card = new MockEl("div", {{ id: "ep-card-" + (i + 1) }});
+  card.setAttribute("data-ep-card", "");
+  card.setAttribute("data-ep-index", String(i));
+  card.dataset.epIndex = String(i);
+  card.dataset.epSearchText = "ep " + (i + 1);
+  grid.appendChild(card);
+}}
+panel.appendChild(grid);
+hub.appendChild(panel);
+body.appendChild(hub);
+
+const doc = Object.assign(new EventTarget(), {{
+  readyState: "interactive",
+  body,
+  documentElement: htmlEl,
+  cookie: "",
+  activeElement: null,
+  createElement: (t) => new MockEl(t),
+  createDocumentFragment: () => createMockFragment(),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+MockEl.prototype.focus = function () {{ doc.activeElement = this; }};
+
+const assigned = [];
+const loc = {{
+  protocol: "http:",
+  href: "http://localhost/bangumi/view/100",
+  assign(url) {{ assigned.push(url); }},
+}};
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  location: loc,
+  Element: MockEl,
+  Event,
+  I18n: {{ t: (s) => s }},
+  CSS: {{ supports: () => true }},
+  matchMedia: () => ({{ matches: false, addEventListener: () => {{}} }}),
+  localStorage: {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }},
+  innerWidth: 1280,
+  innerHeight: 800,
+  requestAnimationFrame: (cb) => cb(),
+}});
+win.addEventListener = win.addEventListener.bind(win);
+win.removeEventListener = win.removeEventListener.bind(win);
+win.window = win;
+win.globalThis = win;
+
+const ctx = vm.createContext(win);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS.with_name("m3_dropdown.js"))!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(bangumi_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(themes_js)!r}, "utf8"), ctx);
+doc.dispatchEvent(new Event("DOMContentLoaded"));
+
+// 1. Season switcher dropdown (auto_init + nav)
+seasonDd.btn.dispatchEvent(new Event("click"));
+assert.strictEqual(seasonDd.menu.classList.contains("hidden"), false, "Season switcher should open");
+const pickS2 = new Event("click", {{ bubbles: true }});
+Object.defineProperty(pickS2, "target", {{ value: seasonDd.opts[1] }});
+seasonDd.menu.dispatchEvent(pickS2);
+assert.deepStrictEqual(assigned, ["/bangumi/view/200"]);
+
+// 2. Episode sort dropdown (wired by bangumi.js on DOMContentLoaded)
+epSortDd.btn.dispatchEvent(new Event("click"));
+assert.strictEqual(epSortDd.menu.classList.contains("hidden"), false, "Episode sort dropdown should open");
+const pickDesc = new Event("click", {{ bubbles: true }});
+Object.defineProperty(pickDesc, "target", {{ value: epSortDd.opts[1] }});
+epSortDd.menu.dispatchEvent(pickDesc);
+assert.strictEqual(epSortDd.lbl.textContent, "Newest first");
+assert.deepStrictEqual(grid.children.map((c) => c.id), ["ep-card-2", "ep-card-1"]);
+"""
+        assert_node_script(self, script)
+
+    def test_deferred_m3_dropdown_self_init_on_space_author_and_video_season(self):
+        themes_js = MODERN_JS / "themes.js"
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const body = new MockEl("body");
+const htmlEl = new MockEl("html");
+
+function buildNavDropdown(id, items) {{
+  const root = new MockEl("div", {{ id }});
+  root.setAttribute("data-m3-dropdown", "1");
+  root.setAttribute("data-m3-dropdown-auto", "1");
+  root.setAttribute("data-m3-dropdown-nav", "1");
+  root.dataset.m3DropdownNav = "1";
+  const btn = new MockEl("button", {{ id: id + "_btn" }});
+  btn.setAttribute("data-m3-dropdown-trigger", "");
+  btn.setAttribute("aria-haspopup", "listbox");
+  btn.setAttribute("aria-expanded", "false");
+  const lbl = new MockEl("span", {{ id: id + "_label" }});
+  lbl.setAttribute("data-m3-dropdown-label", "");
+  lbl.textContent = items[0][1];
+  btn.appendChild(lbl);
+  root.appendChild(btn);
+  const menu = new MockEl("div", {{ id: id + "_menu", classes: ["hidden", "top-full", "mt-2"] }});
+  menu.setAttribute("data-m3-dropdown-menu", "");
+  menu.setAttribute("role", "listbox");
+  const opts = items.map(([val, text], idx) => {{
+    const opt = new MockEl("button", {{ id: id + "_menu-opt-" + idx }});
+    opt.setAttribute("role", "option");
+    opt.setAttribute("aria-selected", idx === 0 ? "true" : "false");
+    opt.setAttribute("data-m3-option-value", val);
+    const span = new MockEl("span");
+    span.setAttribute("data-m3-option-label", "");
+    span.textContent = text;
+    opt.appendChild(span);
+    menu.appendChild(opt);
+    return opt;
+  }});
+  root.appendChild(menu);
+  return {{ root, btn, lbl, menu, opts }};
+}}
+
+const spaceDd = buildNavDropdown("space-sort-dropdown", [
+  ["/space/12345", "Latest"],
+  ["/space/12345?order=click", "Most played"],
+]);
+const authorDd = buildNavDropdown("author-sort-dropdown", [
+  ["/author/12345", "Latest"],
+  ["/author/12345?sort=view", "Most viewed"],
+]);
+const videoSeasonDd = buildNavDropdown("video-bangumi-season-switcher", [
+  ["/bangumi/view/100", "Season 1"],
+  ["/bangumi/view/200", "Season 2"],
+]);
+body.appendChild(spaceDd.root);
+body.appendChild(authorDd.root);
+body.appendChild(videoSeasonDd.root);
+
+const doc = Object.assign(new EventTarget(), {{
+  readyState: "interactive",
+  body,
+  documentElement: htmlEl,
+  cookie: "",
+  activeElement: null,
+  createElement: (t) => new MockEl(t),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+MockEl.prototype.focus = function () {{ doc.activeElement = this; }};
+
+const assigned = [];
+const loc = {{ protocol: "http:", href: "http://localhost/", assign(url) {{ assigned.push(url); }} }};
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  location: loc,
+  Element: MockEl,
+  Event,
+  CSS: {{ supports: () => true }},
+  matchMedia: () => ({{ matches: false, addEventListener: () => {{}} }}),
+  localStorage: {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }},
+  innerWidth: 1280,
+  innerHeight: 800,
+  requestAnimationFrame: (cb) => cb(),
+}});
+win.addEventListener = win.addEventListener.bind(win);
+win.removeEventListener = win.removeEventListener.bind(win);
+win.window = win;
+win.globalThis = win;
+
+const ctx = vm.createContext(win);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(themes_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS.with_name("m3_dropdown.js"))!r}, "utf8"), ctx);
+
+for (const dd of [spaceDd, authorDd, videoSeasonDd]) {{
+  dd.btn.dispatchEvent(new Event("click"));
+  assert.strictEqual(dd.menu.classList.contains("hidden"), false, dd.root.id + " should open");
+  const ev = new Event("click", {{ bubbles: true }});
+  Object.defineProperty(ev, "target", {{ value: dd.opts[1] }});
+  dd.menu.dispatchEvent(ev);
+}}
+assert.deepStrictEqual(assigned, [
+  "/space/12345?order=click",
+  "/author/12345?sort=view",
+  "/bangumi/view/200",
+]);
+"""
+        assert_node_script(self, script)
+
+    def test_all_modern_templates_load_required_split_helper_scripts(self):
+        for path in sorted(MODERN_TEMPLATES.glob("*.html")):
+            text = path.read_text(encoding="utf-8")
+            scripts = set(re.findall(r"dist/js/([a-zA-Z0-9_]+)\.min\.js", text))
+            name = path.name
+            if re.search(
+                r"m3_dropdown\(|data-m3-dropdown|search_toolbar\(|data-collapse-toggle",
+                text,
+            ):
+                self.assertIn(
+                    "m3_dropdown",
+                    scripts,
+                    f"{name} uses M3 dropdown/collapse controls without loading m3_dropdown.min.js",
+                )
+            if "data-playlist-content" in text:
+                self.assertIn(
+                    "playlist_toolbar",
+                    scripts,
+                    f"{name} uses data-playlist-content without loading playlist_toolbar.min.js",
+                )
+            if scripts & {"lightbox", "history_page", "download", "share", "player_ui"}:
+                self.assertIn(
+                    "modal_overlay",
+                    scripts,
+                    f"{name} loads modal/overlay consumer without loading modal_overlay.min.js",
+                )
+            if scripts & {"preferences", "player_ui"}:
+                self.assertIn(
+                    "danmaku_settings",
+                    scripts,
+                    f"{name} loads danmaku settings consumer without loading danmaku_settings.min.js",
+                )
+            if "history_page" in scripts:
+                self.assertIn(
+                    "scroll_paginator",
+                    scripts,
+                    f"{name} loads history_page.min.js without loading scroll_paginator.min.js",
+                )
