@@ -1832,34 +1832,74 @@ vm.runInContext(fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r
 vm.runInContext(fs.readFileSync({str(player_ui_menus_js)!r}, "utf8"), vmCtx);
 vm.runInContext(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"), vmCtx);
 
-const mkPointer = (type, button, target, clientX = 100, clientY = 100) => {{
+const mkPointer = (type, button, target, clientX = 100, clientY = 100, extra = {{}}) => {{
   const ev = new Event(type, {{ bubbles: true, cancelable: true }});
   ev.pointerType = "mouse";
   ev.button = button;
   ev.clientX = clientX;
   ev.clientY = clientY;
+  Object.assign(ev, extra);
   Object.defineProperty(ev, "target", {{ value: target }});
   return ev;
 }};
 
-const dispatchRightClick = (clientX, clientY) => {{
-  doc.dispatchEvent(mkPointer("pointerdown", 2, gestureLayer, clientX, clientY));
-  const cm = new Event("contextmenu", {{ bubbles: true, cancelable: true }});
-  cm.button = 2;
-  cm.clientX = clientX;
-  cm.clientY = clientY;
-  Object.defineProperty(cm, "target", {{ value: gestureLayer }});
-  gestureLayer.dispatchEvent(cm);
-  gestureLayer.dispatchEvent(mkPointer("pointerup", 2, gestureLayer, clientX, clientY));
-  doc.dispatchEvent(mkPointer("pointerup", 2, gestureLayer, clientX, clientY));
+const dispatchContextMenuGesture = (clientX, clientY, opts = {{}}) => {{
+  const {{
+    button = 2,
+    ctrlKey = false,
+    releaseTarget = "gesture",
+    order = "mousedown",
+  }} = opts;
+  const extra = {{ ctrlKey }};
+  gestureLayer.dispatchEvent(mkPointer("pointerdown", button, gestureLayer, clientX, clientY, extra));
+  doc.dispatchEvent(mkPointer("pointerdown", button, gestureLayer, clientX, clientY, extra));
+  gestureLayer.dispatchEvent(mkPointer("mousedown", button, gestureLayer, clientX, clientY, extra));
+  doc.dispatchEvent(mkPointer("mousedown", button, gestureLayer, clientX, clientY, extra));
+
+  const fireContextMenu = () => {{
+    const cm = new Event("contextmenu", {{ bubbles: true, cancelable: true }});
+    cm.button = button;
+    cm.ctrlKey = ctrlKey;
+    cm.clientX = clientX;
+    cm.clientY = clientY;
+    Object.defineProperty(cm, "target", {{ value: gestureLayer }});
+    gestureLayer.dispatchEvent(cm);
+  }};
+
+  const fireRelease = () => {{
+    let target = gestureLayer;
+    if (releaseTarget === "inside") {{
+      target = contextMenuEl.querySelector("button") || contextMenuEl;
+    }} else if (releaseTarget === "outside-player") {{
+      target = outsideEl;
+    }}
+    const rx = releaseTarget === "inside" ? clientX + 12 : Math.max(0, clientX - 12);
+    const ry = releaseTarget === "inside" ? clientY + 12 : Math.max(0, clientY - 12);
+    target.dispatchEvent(mkPointer("pointerup", button, target, rx, ry, extra));
+    doc.dispatchEvent(mkPointer("pointerup", button, target, rx, ry, extra));
+    target.dispatchEvent(mkPointer("mouseup", button, target, rx, ry, extra));
+    doc.dispatchEvent(mkPointer("mouseup", button, target, rx, ry, extra));
+    if (button !== 0) {{
+      target.dispatchEvent(mkPointer("auxclick", button, target, rx, ry, extra));
+      doc.dispatchEvent(mkPointer("auxclick", button, target, rx, ry, extra));
+    }}
+  }};
+
+  if (order === "mouseup") {{
+    fireRelease();
+    fireContextMenu();
+  }} else {{
+    fireContextMenu();
+    fireRelease();
+  }}
 }};
 
 (async () => {{
   const ui = win.MikuPlayerUI.mount(root, video, {{ isLive: false, isAudio: false }});
 
-  dispatchRightClick(120, 80);
-  assert.strictEqual(contextMenuEl.hidden, false, "context menu must remain visible after right-click pointerup");
-  assert.strictEqual(contextMenuEl.inert, false, "context menu must remain interactive after right-click pointerup");
+  dispatchContextMenuGesture(120, 80, {{ releaseTarget: "gesture", order: "mousedown" }});
+  assert.strictEqual(contextMenuEl.hidden, false, "context menu must remain visible when right-click releases outside menu on gestureLayer");
+  assert.strictEqual(contextMenuEl.inert, false, "context menu must remain interactive after outside right-click pointerup");
   assert.strictEqual(contextMenuEl.classList.contains("hidden"), false, "context menu must not have hidden class");
   assert.strictEqual(contextMenuEl.style.left, "120px");
   assert.ok(focusCalls.length >= 1, "first context menu item should be focused");
@@ -1869,9 +1909,38 @@ const dispatchRightClick = (clientX, clientY) => {{
     "context menu focus must pass preventScroll: true"
   );
 
-  dispatchRightClick(260, 110);
-  assert.strictEqual(contextMenuEl.hidden, false, "re-opening with right-click must keep menu open");
+  dispatchContextMenuGesture(180, 95, {{ releaseTarget: "outside-player", order: "mousedown" }});
+  assert.strictEqual(contextMenuEl.hidden, false, "context menu must remain visible when right-click releases outside player");
+  assert.strictEqual(contextMenuEl.style.left, "180px");
+
+  dispatchContextMenuGesture(260, 110, {{ releaseTarget: "inside", order: "mousedown" }});
+  assert.strictEqual(contextMenuEl.hidden, false, "context menu must remain visible when right-click releases inside menu");
   assert.strictEqual(contextMenuEl.style.left, "260px");
+  assert.strictEqual(video.loop, false, "right-click release inside menu must not activate menu item");
+
+  dispatchContextMenuGesture(200, 100, {{ releaseTarget: "gesture", order: "mouseup" }});
+  assert.strictEqual(contextMenuEl.hidden, false, "context menu must remain visible under Windows mouseup->contextmenu ordering");
+  assert.strictEqual(contextMenuEl.style.left, "200px");
+
+  dispatchContextMenuGesture(160, 85, {{
+    button: 0,
+    ctrlKey: true,
+    releaseTarget: "gesture",
+    order: "mousedown",
+  }});
+  assert.strictEqual(contextMenuEl.hidden, false, "macOS Ctrl+Left-Click releasing outside menu must keep context menu open");
+  assert.strictEqual(contextMenuEl.style.left, "160px");
+  await new Promise((r) => setTimeout(r, 260));
+  assert.strictEqual(playCalls, 0, "macOS Ctrl+Left-Click releasing outside menu must not toggle playback");
+
+  dispatchContextMenuGesture(220, 105, {{
+    button: 0,
+    ctrlKey: true,
+    releaseTarget: "inside",
+    order: "mousedown",
+  }});
+  assert.strictEqual(contextMenuEl.hidden, false, "macOS Ctrl+Left-Click releasing inside menu must keep context menu open");
+  assert.strictEqual(contextMenuEl.style.left, "220px");
 
   const loopBtn = contextMenuEl.querySelector('[data-context-action="loop"]');
   assert.ok(loopBtn, "expected Loop item in context menu");
@@ -1879,8 +1948,9 @@ const dispatchRightClick = (clientX, clientY) => {{
   assert.strictEqual(video.loop, true, "clicking Loop menu item must enable loop");
   assert.strictEqual(contextMenuEl.hidden, true, "clicking menu item must close context menu");
 
-  dispatchRightClick(140, 90);
+  dispatchContextMenuGesture(140, 90, {{ releaseTarget: "gesture", order: "mousedown" }});
   assert.strictEqual(contextMenuEl.hidden, false);
+  gestureLayer.dispatchEvent(mkPointer("pointerdown", 0, gestureLayer, 50, 50));
   doc.dispatchEvent(mkPointer("pointerdown", 0, gestureLayer, 50, 50));
   assert.strictEqual(contextMenuEl.hidden, true, "left pointerdown on gestureLayer must close context menu");
   gestureLayer.dispatchEvent(mkPointer("pointerup", 0, gestureLayer, 50, 50));
@@ -1888,7 +1958,7 @@ const dispatchRightClick = (clientX, clientY) => {{
   await new Promise((r) => setTimeout(r, 260));
   assert.strictEqual(playCalls, 0, "dismissing context menu on gestureLayer must not toggle playback");
 
-  dispatchRightClick(140, 90);
+  dispatchContextMenuGesture(140, 90, {{ releaseTarget: "gesture", order: "mousedown" }});
   assert.strictEqual(contextMenuEl.hidden, false);
   gestureLayer.dispatchEvent(mkPointer("pointerdown", 0, gestureLayer, 50, 50));
   doc.dispatchEvent(mkPointer("pointerdown", 0, gestureLayer, 50, 50));
@@ -1902,10 +1972,21 @@ const dispatchRightClick = (clientX, clientY) => {{
   await new Promise((r) => setTimeout(r, 260));
   assert.strictEqual(playCalls, 1, "subsequent left-click on gestureLayer must toggle playback normally");
 
-  dispatchRightClick(140, 90);
+  dispatchContextMenuGesture(140, 90, {{ releaseTarget: "inside", order: "mousedown" }});
   assert.strictEqual(contextMenuEl.hidden, false);
   doc.dispatchEvent(mkPointer("pointerdown", 0, outsideEl, 10, 10));
   assert.strictEqual(contextMenuEl.hidden, true, "clicking outside player must close context menu");
+
+  dispatchContextMenuGesture(140, 90, {{ releaseTarget: "gesture", order: "mousedown" }});
+  assert.strictEqual(contextMenuEl.hidden, false);
+  gestureLayer.dispatchEvent(mkPointer("pointerdown", 0, gestureLayer, 50, 50));
+  doc.dispatchEvent(mkPointer("pointerdown", 0, gestureLayer, 50, 50));
+  gestureLayer.dispatchEvent(mkPointer("pointercancel", 0, gestureLayer, 50, 50));
+  assert.strictEqual(contextMenuEl.hidden, true);
+  gestureLayer.dispatchEvent(mkPointer("pointerup", 0, gestureLayer, 50, 50));
+  doc.dispatchEvent(mkPointer("pointerup", 0, gestureLayer, 50, 50));
+  await new Promise((r) => setTimeout(r, 260));
+  assert.strictEqual(playCalls, 2, "pointercancel must clear suppressGesturePointerUp so subsequent pointerup is not swallowed");
 
   ui.destroy();
 }})().catch((err) => {{
