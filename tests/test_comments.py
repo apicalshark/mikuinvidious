@@ -148,6 +148,133 @@ class CommentPaginationTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(res2["replies"], [])
 
+    async def test_get_comments_handles_malformed_cursor_pagination_and_rpid(self):
+        malformed_payload = {
+            "cursor": ["not-a-dict"],
+            "top_replies": [
+                {"rpid": 1, "content": {"message": "Pinned 1"}},
+                {"rpid": [1, 2], "content": {"message": "Unhashable list rpid"}},
+                {"rpid": {"a": 1}, "content": {"message": "Unhashable dict rpid"}},
+                {"content": {"message": "Missing rpid 1"}},
+                {"rpid": None, "content": {"message": "None rpid 1"}},
+                {"rpid": "", "content": {"message": "Empty str rpid 1"}},
+                {"rpid": True, "content": {"message": "Bool True rpid"}},
+                {"rpid": False, "content": {"message": "Bool False rpid"}},
+            ],
+            "replies": [
+                {"rpid": 1, "content": {"message": "Duplicate of pinned 1"}},
+                {"rpid": 0, "content": {"message": "Zero int rpid"}},
+                {"rpid": "abc", "content": {"message": "Str rpid"}},
+                {"rpid": "abc", "content": {"message": "Duplicate str rpid"}},
+                {"content": {"message": "Missing rpid 2"}},
+                {"rpid": None, "content": {"message": "None rpid 2"}},
+                {"rpid": "", "content": {"message": "Empty str rpid 2"}},
+            ],
+        }
+        with (
+            patch.object(api_comment, "_ensure_numeric_oid", AsyncMock(return_value=12345)),
+            patch.object(api_comment, "_fetch_comment_page", AsyncMock(return_value=malformed_payload)),
+        ):
+            res = await api_comment.get_comments(
+                "BV1xx411c7xx",
+                api_comment.CommentResourceType.VIDEO,
+                1,
+                api_comment.OrderType.LIKE,
+            )
+
+        self.assertEqual(res["page"]["count"], 0)
+        self.assertEqual(res["next_offset"], "")
+        self.assertTrue(res["is_end"])
+        messages = [r["content"]["message"] for r in res["replies"]]
+        self.assertEqual(
+            messages,
+            [
+                "Pinned 1",
+                "Unhashable list rpid",
+                "Unhashable dict rpid",
+                "Missing rpid 1",
+                "None rpid 1",
+                "Empty str rpid 1",
+                "Bool True rpid",
+                "Bool False rpid",
+                "Zero int rpid",
+                "Str rpid",
+                "Missing rpid 2",
+                "None rpid 2",
+                "Empty str rpid 2",
+            ],
+        )
+
+        bad_pagination_payload = {
+            "cursor": {
+                "all_count": "not-a-number",
+                "is_end": False,
+                "pagination_reply": "not-a-dict",
+            },
+            "replies": [{"rpid": 99}],
+        }
+        with (
+            patch.object(api_comment, "_ensure_numeric_oid", AsyncMock(return_value=12345)),
+            patch.object(api_comment, "_fetch_comment_page", AsyncMock(return_value=bad_pagination_payload)),
+        ):
+            res_pag = await api_comment.get_comments(
+                "BV1xx411c7xx",
+                api_comment.CommentResourceType.VIDEO,
+                1,
+                api_comment.OrderType.TIME,
+            )
+        self.assertEqual(res_pag["page"]["count"], 0)
+        self.assertEqual(res_pag["next_offset"], "")
+        self.assertFalse(res_pag["is_end"])
+
+        bad_offset_payload = {
+            "cursor": {
+                "all_count": -5,
+                "is_end": False,
+                "pagination_reply": {"next_offset": 12345},
+            },
+            "replies": [{"rpid": 100}],
+        }
+        with (
+            patch.object(api_comment, "_ensure_numeric_oid", AsyncMock(return_value=12345)),
+            patch.object(api_comment, "_fetch_comment_page", AsyncMock(return_value=bad_offset_payload)),
+        ):
+            res_off = await api_comment.get_comments(
+                "BV1xx411c7xx",
+                api_comment.CommentResourceType.VIDEO,
+                1,
+                api_comment.OrderType.TIME,
+            )
+        self.assertEqual(res_off["page"]["count"], 0)
+        self.assertEqual(res_off["next_offset"], "")
+
+        first_empty = {
+            "cursor": {"all_count": 5, "is_end": False, "pagination_reply": {"next_offset": ""}},
+            "top_replies": [],
+            "replies": [],
+        }
+        guest_bad_cursor = {
+            "cursor": "malformed-guest-cursor",
+            "replies": [{"rpid": 77, "content": {"message": "Guest reply"}}],
+        }
+        with (
+            patch.object(api_comment, "_ensure_numeric_oid", AsyncMock(return_value=12345)),
+            patch.object(
+                api_comment,
+                "_fetch_comment_page",
+                AsyncMock(side_effect=[first_empty, guest_bad_cursor]),
+            ),
+        ):
+            res_guest = await api_comment.get_comments(
+                "BV1xx411c7xx",
+                api_comment.CommentResourceType.VIDEO,
+                1,
+                api_comment.OrderType.LIKE,
+            )
+        self.assertEqual([r["rpid"] for r in res_guest["replies"]], [77])
+        self.assertEqual(res_guest["page"]["count"], 0)
+        self.assertEqual(res_guest["next_offset"], "")
+
     async def test_get_comments_keeps_first_response_when_guest_retry_times_out(self):
         first_data = {
             "cursor": {"all_count": 5, "is_end": True, "pagination_reply": {"next_offset": ""}},

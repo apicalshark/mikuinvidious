@@ -2028,6 +2028,272 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(outcome["cache_hit"])
         self.assertEqual(stored["article:cv:999"]["sig_key_fp"], fp)
 
+    async def test_fetch_space_upstream_caches_valid_empty_filtered_primary_when_cursor_fails(self):
+        import miku.state as miku_state
+        from miku.services.cache import versioned_key
+
+        fake_redis = FakeRedis()
+        uinfo = {"mid": 42, "name": "FilteredCreator", "sign": "", "face": "https://i0.hdslb.com/bfs/face/a.jpg"}
+        tlist = {"3": {"tid": 3, "count": 0, "name": "Music"}}
+        primary_payload = {
+            "list": {"vlist": [], "tlist": tlist},
+            "page": {"count": 0, "pn": 1, "ps": 30},
+        }
+
+        class _RoutingApi:
+            def __init__(self, **kwargs):
+                self._url = kwargs["url"]
+
+            def update_params(self, **_kwargs):
+                return self
+
+            @property
+            async def result(self):
+                if "arc/search" in self._url:
+                    return primary_payload
+                if "archive/cursor" in self._url:
+                    raise RuntimeError("cursor unavailable")
+                raise AssertionError(f"Unexpected URL: {self._url}")
+
+        user._risk_cooldowns.reset()
+        self.addCleanup(user._risk_cooldowns.reset)
+        with (
+            patch.object(miku_state, "appredis", fake_redis),
+            patch.object(user.User, "get_user_info", AsyncMock(return_value=uinfo)),
+            patch.object(user, "Api", _RoutingApi),
+        ):
+            _, uvids, degraded, local_load_failed = await views_space._fetch_space_upstream(
+                42, pn=1, ps=30, cache_ttl=600, order="click", tid=0
+            )
+        self.assertFalse(degraded)
+        self.assertFalse(local_load_failed)
+        self.assertEqual(uvids["list"]["tlist"], tlist)
+        self.assertIn(versioned_key("space:data:42:o=click:t=0"), fake_redis.store)
+
+    async def test_author_view_catches_singleflight_upstream_exceptions(self):
+        import asyncio
+
+        stale_payload = {
+            "uinfo": {"mid": 555, "name": "Stale Writer", "face": "", "sign": ""},
+            "uarticles": {"articles": []},
+        }
+
+        # 1. Profile exception with stale cache -> HTTP 200 STALE
+        with (
+            patch.object(views_space, "cache_minutes", return_value=15),
+            patch.object(views_space, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_space, "cache_get_stale", AsyncMock(return_value=(stale_payload, True))),
+            patch.object(
+                views_space,
+                "get_user_profile_cached",
+                AsyncMock(side_effect=RuntimeError("upstream -352")),
+            ),
+            patch.object(user.User, "get_articles", AsyncMock(return_value={"articles": []})),
+            patch.object(views_space, "_ensure_valid_creator_profile", AsyncMock()) as mock_ensure,
+        ):
+            client = app.test_client()
+            resp = await client.get("/author/555")
+            body = await resp.get_data(as_text=True)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers.get("X-Cache"), "STALE")
+        self.assertEqual(resp.headers.get("X-Degraded"), "risk-control")
+        self.assertIn("Stale Writer", body)
+        mock_ensure.assert_not_awaited()
+
+        # 2. Articles exception with stale cache -> HTTP 200 STALE
+        with (
+            patch.object(views_space, "cache_minutes", return_value=15),
+            patch.object(views_space, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_space, "cache_get_stale", AsyncMock(return_value=(stale_payload, True))),
+            patch.object(
+                user.User,
+                "get_user_info",
+                AsyncMock(return_value={"mid": 555, "name": "Live Writer", "face": "", "sign": ""}),
+            ),
+            patch.object(user.User, "get_articles", AsyncMock(side_effect=RuntimeError("articles -352"))),
+        ):
+            client = app.test_client()
+            resp_art = await client.get("/author/555")
+            body_art = await resp_art.get_data(as_text=True)
+        self.assertEqual(resp_art.status_code, 200)
+        self.assertEqual(resp_art.headers.get("X-Cache"), "STALE")
+        self.assertEqual(resp_art.headers.get("X-Degraded"), "risk-control")
+        self.assertIn("Stale Writer", body_art)
+
+        # 3. Upstream exception without stale cache -> HTTP 500 error.html
+        with (
+            patch.object(views_space, "cache_minutes", return_value=0),
+            patch.object(
+                views_space,
+                "get_user_profile_cached",
+                AsyncMock(side_effect=RuntimeError("upstream -352")),
+            ),
+            patch.object(user.User, "get_articles", AsyncMock(return_value={"articles": []})),
+        ):
+            client = app.test_client()
+            resp_err = await client.get("/author/555")
+            body_err = await resp_err.get_data(as_text=True)
+        self.assertEqual(resp_err.status_code, 500)
+        self.assertIn("Space load failed", body_err)
+
+        # 4. Concurrent singleflight joiners both degrade cleanly to stale cache
+        gate = asyncio.Event()
+
+        async def slow_failing_profile(*_args, **_kwargs):
+            await gate.wait()
+            raise RuntimeError("coalesced failure")
+
+        with (
+            patch.object(views_space, "cache_minutes", return_value=15),
+            patch.object(views_space, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_space, "cache_get_stale", AsyncMock(return_value=(stale_payload, True))),
+            patch.object(views_space, "get_user_profile_cached", side_effect=slow_failing_profile),
+            patch.object(user.User, "get_articles", AsyncMock(return_value={"articles": []})),
+        ):
+            client = app.test_client()
+            t1 = asyncio.create_task(client.get("/author/555"))
+            t2 = asyncio.create_task(client.get("/author/555"))
+            await asyncio.sleep(0.05)
+            gate.set()
+            r1, r2 = await asyncio.gather(t1, t2)
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(r1.headers.get("X-Cache"), "STALE")
+        self.assertEqual(r2.headers.get("X-Cache"), "STALE")
+
+    async def test_cv_article_export_propagates_opus_identity_and_fallback(self):
+        opus_api_payload = {
+            "item": {
+                "basic": {"title": "Opus Export Title", "rid_str": ""},
+                "modules": [
+                    {
+                        "module_type": "MODULE_TYPE_CONTENT",
+                        "module_content": {
+                            "paragraphs": [{"para_type": 1, "text": {"nodes": [{"word": {"words": "Export body"}}]}}]
+                        },
+                    }
+                ],
+            }
+        }
+        stripped_client = FakeHttpClient(
+            response=FakeHttpResponse(
+                200, text="<html><body>stripped</body></html>", url="https://www.bilibili.com/opus/999888"
+            )
+        )
+
+        # 1. Cached cv:opus:<cvid> export with stripped HTML -> invokes Opus(999888).get_info() and returns HTTP 200
+        opus_ids_called = []
+
+        class _FakeOpus:
+            def __init__(self, opus_id, credential=None):
+                opus_ids_called.append(opus_id)
+
+            async def get_info(self):
+                return opus_api_payload
+
+        async def fake_cache_mget(keys, _ttl):
+            return [{"opus_id": "999888"}, None]
+
+        with (
+            patch.dict(views_space.appconf["render"], {"use_pandoc": True, "article_allowed_formats": ["markdown"]}),
+            patch.object(views_space, "cache_minutes", return_value=10),
+            patch.object(views_space, "cache_mget", side_effect=fake_cache_mget),
+            patch.object(views_space, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_space, "cache_set", AsyncMock()),
+            patch.object(views_space.Network, "get_async_client", AsyncMock(return_value=stripped_client)),
+            patch.object(views_space, "article_to_html", return_value="<p>Failed to parse article content.</p>"),
+            patch.object(views_space.opus, "Opus", _FakeOpus),
+            patch.object(views_space, "opus_modules_to_html", return_value="<p>Export body</p>"),
+            patch.object(
+                views_space, "opus_detail_to_arinfo", return_value={"title": "Opus Export Title", "author": {}}
+            ),
+            patch.object(views_space, "_export_article_cached", AsyncMock(return_value="# Export body\n")),
+            patch.object(views_space.asyncio, "sleep", AsyncMock()),
+        ):
+            client = app.test_client()
+            resp = await client.get("/read/cv12345?format=markdown")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(opus_ids_called, [999888])
+        self.assertIn('filename="article-12345.md"', resp.headers.get("Content-Disposition", ""))
+
+        # 2. Uncached _resolve_cv_opus_id export with stripped HTML -> falls back to Opus API
+        opus_ids_called.clear()
+        with (
+            patch.dict(views_space.appconf["render"], {"use_pandoc": True, "article_allowed_formats": ["markdown"]}),
+            patch.object(views_space, "cache_minutes", return_value=0),
+            patch.object(views_space, "_get_mapped_opus_id", AsyncMock(return_value=None)),
+            patch.object(views_space, "_resolve_cv_opus_id", AsyncMock(return_value="777666")),
+            patch.object(views_space.Network, "get_async_client", AsyncMock(return_value=stripped_client)),
+            patch.object(views_space, "article_to_html", return_value="<p>Failed to parse article content.</p>"),
+            patch.object(views_space.opus, "Opus", _FakeOpus),
+            patch.object(views_space, "opus_modules_to_html", return_value="<p>Export body</p>"),
+            patch.object(
+                views_space, "opus_detail_to_arinfo", return_value={"title": "Opus Export Title", "author": {}}
+            ),
+            patch.object(views_space, "_export_article_cached", AsyncMock(return_value="# Export body\n")),
+            patch.object(views_space.asyncio, "sleep", AsyncMock()),
+        ):
+            client = app.test_client()
+            resp2 = await client.get("/read/cv22345?format=markdown")
+        self.assertEqual(resp2.status_code, 200)
+        self.assertEqual(opus_ids_called, [777666])
+
+        # 3. HTTP redirect from /read/cv<id> to /opus/<id> with stripped HTML -> triggers Opus fallback
+        opus_ids_called.clear()
+        redirect_stripped_client = FakeHttpClient(
+            response=FakeHttpResponse(
+                200,
+                text="<html><body>stripped</body></html>",
+                url="https://www.bilibili.com/opus/555444",
+            )
+        )
+        with (
+            patch.dict(views_space.appconf["render"], {"use_pandoc": True, "article_allowed_formats": ["markdown"]}),
+            patch.object(views_space, "cache_minutes", return_value=0),
+            patch.object(views_space, "_get_mapped_opus_id", AsyncMock(return_value=None)),
+            patch.object(views_space, "_resolve_cv_opus_id", AsyncMock(return_value=None)),
+            patch.object(views_space.Network, "get_async_client", AsyncMock(return_value=redirect_stripped_client)),
+            patch.object(views_space, "article_to_html", return_value="<p>Failed to parse article content.</p>"),
+            patch.object(views_space.opus, "Opus", _FakeOpus),
+            patch.object(views_space, "opus_modules_to_html", return_value="<p>Export body</p>"),
+            patch.object(
+                views_space, "opus_detail_to_arinfo", return_value={"title": "Opus Export Title", "author": {}}
+            ),
+            patch.object(views_space, "_export_article_cached", AsyncMock(return_value="# Export body\n")),
+            patch.object(views_space.asyncio, "sleep", AsyncMock()),
+        ):
+            client = app.test_client()
+            resp3 = await client.get("/read/cv32345?format=markdown")
+        self.assertEqual(resp3.status_code, 200)
+        self.assertEqual(opus_ids_called, [555444])
+
+        # 4. Successful HTML scrape on a resolved CV export -> calls opus.Opus metadata instead of article.Article
+        opus_ids_called.clear()
+        article_meta_mock = AsyncMock(side_effect=AssertionError("article.Article should not be called for Opus"))
+        ok_client = FakeHttpClient(
+            response=FakeHttpResponse(
+                200,
+                text="<html><body>ok</body></html>",
+                url="https://www.bilibili.com/opus/666555",
+            )
+        )
+        with (
+            patch.dict(views_space.appconf["render"], {"use_pandoc": True, "article_allowed_formats": ["markdown"]}),
+            patch.object(views_space, "cache_minutes", return_value=0),
+            patch.object(views_space, "_get_mapped_opus_id", AsyncMock(return_value="666555")),
+            patch.object(views_space.Network, "get_async_client", AsyncMock(return_value=ok_client)),
+            patch.object(views_space, "article_to_html", return_value="<p>Parsed OK</p>"),
+            patch.object(views_space, "get_article_info", return_value={"title": "Parsed", "author": {}}),
+            patch.object(views_space.opus, "Opus", _FakeOpus),
+            patch.object(views_space.article.Article, "get_info", article_meta_mock),
+            patch.object(views_space, "_export_article_cached", AsyncMock(return_value="# Parsed OK\n")),
+        ):
+            client = app.test_client()
+            resp4 = await client.get("/read/cv42345?format=markdown")
+        self.assertEqual(resp4.status_code, 200)
+        self.assertEqual(opus_ids_called, [666555])
+        article_meta_mock.assert_not_awaited()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -275,3 +275,63 @@ class AudioListMalformedPayloadTests(unittest.IsolatedAsyncioTestCase):
             )
         with patch.object(dash_fetch.time, "monotonic", return_value=base_now + 31.0):
             self.assertIsNone(dash_fetch._durl_mem_get(single_key))
+
+    async def test_extract_audio_download_url_validates_cdns_and_fallback(self):
+        self.assertIsNone(audio._extract_audio_download_url(None))
+        self.assertIsNone(audio._extract_audio_download_url(["not-a-dict"]))
+        self.assertIsNone(audio._extract_audio_download_url({"cdns": {"a": "https://a.com/1.m4a"}}))
+        self.assertIsNone(audio._extract_audio_download_url({"cdns": 12345}))
+        self.assertIsNone(audio._extract_audio_download_url({"cdns": "https://a.com/bare.m4a"}))
+        self.assertEqual(
+            audio._extract_audio_download_url({"cdns": {"a": 1}, "url": "  https://a.com/fallback.m4a  "}),
+            "https://a.com/fallback.m4a",
+        )
+        self.assertEqual(
+            audio._extract_audio_download_url({"cdns": "bare", "url": "https://a.com/fallback2.m4a"}),
+            "https://a.com/fallback2.m4a",
+        )
+        self.assertEqual(
+            audio._extract_audio_download_url({"cdns": ["", "   ", None, 42, " https://a.com/2.m4a "]}),
+            "https://a.com/2.m4a",
+        )
+        self.assertEqual(
+            audio._extract_audio_download_url({"cdns": ("", "https://a.com/tuple.m4a")}),
+            "https://a.com/tuple.m4a",
+        )
+        self.assertIsNone(audio._extract_audio_download_url({"cdns": ["", "   "], "url": 999}))
+        self.assertIsNone(audio._extract_audio_download_url({"cdns": [], "url": "   "}))
+
+    async def test_single_audio_stream_url_and_cache_hit_handle_malformed_cdns(self):
+        from miku.dash import fetch as dash_fetch
+
+        auid = "au88776"
+        proxy_key = f"mikuinv_{auid}_0_0"
+        self.addCleanup(dash_fetch._durl_mem_delete, proxy_key)
+
+        for malformed in ({"cdns": {"bad": 1}}, {"cdns": 42}, {"cdns": ["", None]}):
+            with self.subTest(malformed=malformed):
+                dash_fetch._durl_mem_put(proxy_key, "https://upos-sz-mirrorcos.bilivideo.com/stale.m4a")
+                fake_track = MagicMock()
+                fake_track.get_download_url = AsyncMock(return_value=malformed)
+                with patch.object(audio.appredis, "get", AsyncMock(return_value=None)):
+                    await audio._ensure_single_audio_stream_url(auid, 88776, stream_ttl=60, audio_obj=fake_track)
+                self.assertIsNone(dash_fetch._durl_mem_get(proxy_key))
+
+        cached_meta = {"ainfo": {"title": "Cached Song", "author": "Miku", "mid": 1, "statistic": {}}}
+        bad_track = MagicMock()
+        bad_track.get_download_url = AsyncMock(return_value={"cdns": {"bad": 1}})
+        dash_fetch._durl_mem_put(proxy_key, "https://upos-sz-mirrorcos.bilivideo.com/stale2.m4a")
+        client = app.test_client()
+        with (
+            patch.object(audio.appredis, "get", AsyncMock(return_value=None)),
+            patch.object(audio, "cache_minutes", return_value=30),
+            patch.object(audio, "cache_get", AsyncMock(return_value=cached_meta)),
+            patch.object(audio.audio, "Audio", return_value=bad_track),
+            patch.object(
+                audio, "_fetch_audio_comments_safe", AsyncMock(return_value={"page": {"count": 0}, "replies": []})
+            ),
+            patch.object(audio, "render_template_with_theme", AsyncMock(return_value="ok")),
+        ):
+            resp = await client.get(f"/audio/{auid}")
+        self.assertEqual(resp.status_code, 200)
+        self.assertIsNone(dash_fetch._durl_mem_get(proxy_key))

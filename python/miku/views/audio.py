@@ -89,9 +89,19 @@ def _audio_stream_ttl(cache_ttl: int) -> int:
 def _extract_audio_download_url(asrc) -> str | None:
     if not isinstance(asrc, dict):
         return None
-    if asrc.get("cdns"):
-        return asrc["cdns"][0]
-    return asrc.get("url")
+    cdns = asrc.get("cdns")
+    if isinstance(cdns, (list, tuple)):
+        for entry in cdns:
+            if isinstance(entry, str):
+                stripped = entry.strip()
+                if stripped:
+                    return stripped
+    fallback = asrc.get("url")
+    if isinstance(fallback, str):
+        stripped = fallback.strip()
+        if stripped:
+            return stripped
+    return None
 
 
 async def _redis_remaining_ttl(key: str, *, max_ttl: float | None = None) -> float | None:
@@ -140,10 +150,10 @@ async def _ensure_single_audio_stream_url(
         track = audio_obj if audio_obj is not None else audio.Audio(auid_int, credential=appcred)
         try:
             asrc = await track.get_download_url()
+            url = _extract_audio_download_url(asrc)
         except Exception:
             _durl_mem_delete(proxy_key)
             return
-        url = _extract_audio_download_url(asrc)
         if url:
             await run_with_breaker(appredis, lambda: appredis.setex(proxy_key, stream_ttl, url))
             _durl_mem_put(proxy_key, url, ttl=float(stream_ttl))

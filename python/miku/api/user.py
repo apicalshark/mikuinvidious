@@ -259,10 +259,11 @@ class User:
                         lease.record_failure()
                     return cursor_res
             if tid != 0 or order != "pubdate":
-                if primary_result is not None and not primary_risk_gated and not self._videos_load_failed:
+                if primary_result is not None and not primary_risk_gated:
                     if lease is not None:
                         lease.record_success()
                     self._videos_degraded = False
+                    self._videos_load_failed = False
                     return primary_result
                 if (primary_empty_or_gated or primary_risk_gated) and not self._videos_load_failed:
                     self._videos_degraded = True

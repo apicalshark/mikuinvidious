@@ -493,7 +493,7 @@ class LiveDanmaku:
                 break
             await asyncio.sleep(30)
 
-    _RAW_CMD_RE = re.compile(rb'"cmd"\s*:\s*"([^"\\]+)"')
+    _RAW_CMD_RE = re.compile(rb'^\s*\{\s*"cmd"\s*:\s*"([^"\\]+)"\s*[,}]')
 
     async def _handle_data(self, data: bytes) -> None:
         active_events = frozenset(name for name, handlers in self._handlers.items() if handlers)
@@ -575,7 +575,7 @@ class LiveDanmaku:
             if allowed_events is not None:
                 if datapack_type != self.DATAPACK_TYPE_NOTICE:
                     continue
-                cmd_match = self._RAW_CMD_RE.search(chunk)
+                cmd_match = self._RAW_CMD_RE.match(chunk)
                 if cmd_match is not None:
                     raw_cmd = cmd_match.group(1)
                     if raw_cmd.isascii():
