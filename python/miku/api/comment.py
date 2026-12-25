@@ -16,6 +16,7 @@ from enum import Enum
 from miku.core.bili_locale import build_bili_locale_params
 from miku.core.coercion import clamp_int
 
+from .bvid import _MAX_AID, bv2av
 from .client import (
     Api,
     build_chrome_headers,
@@ -23,7 +24,6 @@ from .client import (
 from .cooldown import SURFACE_REPLY_WBI_MAIN, RiskCooldownTracker
 from .exceptions import ArgsException, ResponseCodeException, is_risk_error
 from .validation import parse_positive_id
-from .video import bv2av
 
 
 def _debug(*args):
@@ -86,6 +86,14 @@ async def _ensure_numeric_oid(oid) -> int:
     """
     if isinstance(oid, str) and oid.startswith("BV"):
         return bv2av(oid)
+    if isinstance(oid, str) and oid.strip().lower().startswith("av"):
+        return parse_positive_id(
+            oid,
+            "oid",
+            prefixes=("av",),
+            case_insensitive_prefixes=True,
+            max_exclusive=_MAX_AID,
+        )
     return parse_positive_id(oid, "oid", prefixes=("av", "au"), case_insensitive_prefixes=True)
 
 

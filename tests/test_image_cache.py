@@ -115,6 +115,57 @@ class TestImageCache(unittest.IsolatedAsyncioTestCase):
         )
         self.assertLessEqual(total_size, 500)
 
+    async def test_prune_skips_file_deleted_between_scandir_and_stat(self):
+        tiny_cache = ImageCache(cache_dir=self.test_dir, max_size_bytes=150, ttl_seconds=3600)
+        for name, size in (("a.cache", 100), ("b.cache", 100), ("c.cache", 100)):
+            with open(os.path.join(self.test_dir, name), "wb") as f:
+                f.write(b"X" * size)
+
+        real_scandir = os.scandir
+
+        class _RacingEntry:
+            def __init__(self, inner, delete_before_stat: bool):
+                self._inner = inner
+                self._delete_before_stat = delete_before_stat
+
+            @property
+            def name(self):
+                return self._inner.name
+
+            @property
+            def path(self):
+                return self._inner.path
+
+            def is_file(self):
+                return self._inner.is_file()
+
+            def stat(self):
+                if self._delete_before_stat and os.path.exists(self._inner.path):
+                    os.remove(self._inner.path)
+                return self._inner.stat()
+
+        class _RacingScanDir:
+            def __init__(self, path):
+                self._ctx = real_scandir(path)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return self._ctx.__exit__(*args)
+
+            def __iter__(self):
+                for entry in self._ctx:
+                    yield _RacingEntry(entry, entry.name == "a.cache")
+
+        with patch("miku.media.image_cache.os.scandir", side_effect=_RacingScanDir):
+            await tiny_cache.prune_if_needed()
+
+        remaining = [f for f in os.listdir(self.test_dir) if f.endswith(".cache")]
+        total_size = sum(os.path.getsize(os.path.join(self.test_dir, f)) for f in remaining)
+        self.assertLessEqual(total_size, 150)
+        self.assertNotIn("a.cache", remaining)
+
     async def test_unwritable_directory_falls_back_gracefully(self):
         # Create a read-only directory
         ro_dir = os.path.join(self.test_dir, "readonly_cache")

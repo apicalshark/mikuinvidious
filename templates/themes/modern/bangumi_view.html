@@ -213,7 +213,7 @@
                                 <div data-ep-card
                                      data-ep-index="{{ loop.index0 }}"
                                      data-ep-id="{{ ep['ep_id'] }}"
-                                     data-bvid="{{ ep.get('bvid', '') }}"
+                                     data-bvid="{{ ep.get('bvid') or '' }}"
                                      data-ep-title="{{ ep['title'] }}"
                                      data-ep-is-main="{{ '1' if sec.get('is_main') else '0' }}"
                                      data-ep-search-text="{{ (ep['title'] ~ ' ' ~ (ep['long_title'] or ''))|lower }}"

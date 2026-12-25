@@ -1246,6 +1246,9 @@ async def _fetch_dash_track(
                         print(f"[DashProxy] {label} {host} kept-alive reuse failed ({reason}), reconnecting")
                         schedule_discarded_conn_close(asyncio.get_running_loop(), reused)
                         conn = resp_headers = None
+                    except BaseException:
+                        schedule_discarded_conn_close(asyncio.get_running_loop(), reused)
+                        raise
 
             outcomes: list[tuple] = []
             hedge_url = None

@@ -194,6 +194,8 @@ class User:
         ps = _normalize_page_arg(ps, 30, "ps")
         lease = _risk_cooldowns.acquire(SURFACE_ARC_SEARCH, self.credential, use_credential=False)
         primary_empty_or_gated = False
+        primary_result = None
+        primary_risk_gated = False
         try:
             if lease is None:
                 self._videos_degraded = True
@@ -229,10 +231,18 @@ class User:
                 }
                 try:
                     result = await Api(**api, credential=self.credential, wbi=True).update_params(**params).result
-                    if isinstance(result, dict) and result.get("list", {}).get("vlist"):
-                        lease.record_success()
-                        return result
-                    # Empty / risk-controlled result (e.g. v_voucher gate) -> fall through
+                    if isinstance(result, dict):
+                        lst = result.get("list")
+                        vlist = lst.get("vlist") if isinstance(lst, dict) else None
+                        if isinstance(vlist, list) and vlist:
+                            lease.record_success()
+                            return result
+                        if result.get("v_voucher") or not isinstance(vlist, list):
+                            primary_risk_gated = True
+                        else:
+                            primary_result = result
+                    else:
+                        primary_risk_gated = True
                     primary_empty_or_gated = True
                 except Exception as e:
                     if is_risk_error(e):
@@ -249,7 +259,12 @@ class User:
                         lease.record_failure()
                     return cursor_res
             if tid != 0 or order != "pubdate":
-                if primary_empty_or_gated and not self._videos_load_failed:
+                if primary_result is not None and not primary_risk_gated and not self._videos_load_failed:
+                    if lease is not None:
+                        lease.record_success()
+                    self._videos_degraded = False
+                    return primary_result
+                if (primary_empty_or_gated or primary_risk_gated) and not self._videos_load_failed:
                     self._videos_degraded = True
                 return {
                     "list": {"vlist": []},
@@ -353,7 +368,12 @@ class User:
                         next_aid = aid
                     if item.get("goto") != "av":
                         continue
-                    bvid = item.get("bvid") or (av2bv(aid) if aid > 0 else "")
+                    bvid = item.get("bvid") or ""
+                    if not bvid and aid > 0:
+                        try:
+                            bvid = av2bv(aid)
+                        except ArgsException, TypeError, ValueError:
+                            bvid = ""
                     if not bvid or bvid in seen_bvids:
                         continue
                     seen_bvids.add(bvid)

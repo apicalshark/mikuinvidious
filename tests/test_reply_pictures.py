@@ -550,7 +550,248 @@ vm.runInNewContext(fs.readFileSync(process.argv[1], "utf8"), ctx);
         )
         self.assertTrue(data["disconnectedOnHide"])
         self.assertEqual(data["observedFlagAfterHide"], 0)
-        self.assertEqual(data["reobservedCount"], 3)
+        self.assertEqual(data["reobservedCount"], 6)
+
+    def test_comments_js_releases_inflight_pics_on_sort_switch_detach_and_article_pagehide(self):
+        js_path = Path(__file__).resolve().parents[1] / "static" / "themes" / "modern" / "js" / "comments.js"
+        script = r"""
+const fs = require("fs");
+const vm = require("vm");
+
+function runScenario({ hasVideoCommentsLoader }) {
+  function makeImg(src) {
+    const attrs = { src };
+    const listeners = {};
+    const img = {
+      tagName: "IMG",
+      dataset: {},
+      isConnected: true,
+      complete: false,
+      getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+      setAttribute(k, v) { attrs[k] = String(v); },
+      removeAttribute(k) { delete attrs[k]; },
+      addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+      removeEventListener(type, fn) {
+        if (!listeners[type]) return;
+        listeners[type] = listeners[type].filter((f) => f !== fn);
+      },
+      dispatch(type) {
+        const fns = (listeners[type] || []).splice(0);
+        if (type === "load" || type === "error") img.complete = true;
+        for (const fn of fns) fn();
+      },
+    };
+    return img;
+  }
+
+  function makeContainer(id, attrs = {}) {
+    const listeners = {};
+    const el = {
+      id,
+      dataset: { ...attrs },
+      _html: "",
+      children: [],
+      classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+      addEventListener(t, fn) { (listeners[t] = listeners[t] || []).push(fn); },
+      getAttribute() { return null; },
+      setAttribute() {},
+      removeAttribute() {},
+      contains(node) { return this.children.includes(node); },
+      querySelector() { return null; },
+      querySelectorAll(sel) {
+        if (sel.includes("img[data-lazy-src]")) {
+          return this.children.filter((n) => Boolean(n.dataset && n.dataset.lazySrc));
+        }
+        if (sel.includes("img[data-pic-observed]")) {
+          return this.children.filter((n) => n.dataset && n.dataset.picObserved !== undefined);
+        }
+        if (sel.includes(".comment-pic-link img")) {
+          return [...this.children];
+        }
+        return [];
+      },
+      appendChild(frag) {
+        this.children.push(...frag._imgs);
+      },
+      set innerHTML(v) {
+        this._html = v;
+        if (v === "") {
+          for (const child of this.children) child.isConnected = false;
+          this.children = [];
+        }
+      },
+      get innerHTML() { return this._html; },
+    };
+    return el;
+  }
+
+  const observers = [];
+  class MockIntersectionObserver {
+    constructor(cb, opts) {
+      this.cb = cb;
+      this.opts = opts;
+      this.observed = new Set();
+      this.disconnected = false;
+      observers.push(this);
+    }
+    observe(el) { this.observed.add(el); }
+    unobserve(el) { this.observed.delete(el); }
+    disconnect() { this.disconnected = true; this.observed.clear(); }
+    trigger(entries) { this.cb(entries); }
+  }
+
+  const commentsContainer = makeContainer("comments-loader-container");
+  const commentsList = makeContainer("comments-list");
+  const sortBar = makeContainer("comments-sort-bar", { vid: "BV1test", idx: "1", commentType: "1", upperMid: "99" });
+  const docListeners = {};
+  const winListeners = {};
+  const allImgs = [];
+
+  if (!hasVideoCommentsLoader) {
+    for (let i = 0; i < 6; i += 1) {
+      const img = makeImg(`/proxy/pic/art${i}.webp`);
+      img.dataset.lazySrc = `/proxy/pic/art${i}.webp`;
+      img.removeAttribute("src");
+      commentsList.children.push(img);
+      allImgs.push(img);
+    }
+  }
+
+  const documentObj = {
+    addEventListener(t, fn) { (docListeners[t] = docListeners[t] || []).push(fn); },
+    getElementById(id) {
+      if (id === "comments-loader-container") return hasVideoCommentsLoader ? commentsContainer : null;
+      if (id === "comments-list") return commentsList;
+      if (id === "comments-sort-bar") return sortBar;
+      return null;
+    },
+    querySelector() { return null; },
+    querySelectorAll(sel) {
+      const connected = allImgs.filter((el) => el.isConnected !== false);
+      if (sel.includes("img[data-pic-observed]")) {
+        return connected.filter((el) => el.dataset && el.dataset.picObserved !== undefined);
+      }
+      if (sel.includes("img[data-lazy-src]")) {
+        return connected.filter((el) => el.dataset && el.dataset.lazySrc);
+      }
+      return [];
+    },
+    createElement(tag) {
+      if (tag === "template") {
+        return {
+          _html: "",
+          content: {
+            _imgs: [],
+            querySelectorAll(sel) {
+              if (sel.includes("img[src]")) return this._imgs.filter((el) => el.getAttribute("src") !== null);
+              return [];
+            },
+          },
+          set innerHTML(html) {
+            this._html = html;
+            const matches = [...String(html).matchAll(/src="([^"]+)"/g)];
+            this.content._imgs = matches.map((m) => makeImg(m[1]));
+            allImgs.push(...this.content._imgs);
+          },
+          get innerHTML() { return this._html; },
+        };
+      }
+      return makeContainer(tag);
+    },
+  };
+
+  let fetchCall = 0;
+  const makeHtml = (prefix, count) =>
+    Array.from({ length: count }, (_, i) => `<a class="comment-pic-link"><img src="/proxy/pic/${prefix}${i}.webp"></a>`).join("");
+
+  const windowObj = {
+    addEventListener(t, fn) { (winListeners[t] = winListeners[t] || []).push(fn); },
+    location: { search: "" },
+    current_vid: hasVideoCommentsLoader ? "BV1test" : undefined,
+    idx: 1,
+    is_progressive_audio: false,
+    MikuComments: {},
+    helpers: {},
+  };
+
+  const ctx = {
+    window: windowObj,
+    document: documentObj,
+    IntersectionObserver: MockIntersectionObserver,
+    I18n: { t: (s) => s, n: (a, b, c) => (c === 1 ? a : b) },
+    fetch: () => {
+      fetchCall += 1;
+      const html = fetchCall === 1 ? makeHtml("init", 4) : makeHtml("sorted", 4);
+      return Promise.resolve({ ok: true, text: () => Promise.resolve(html) });
+    },
+    URLSearchParams,
+    console,
+    setTimeout,
+    clearTimeout,
+  };
+  ctx.globalThis = ctx;
+
+  vm.runInNewContext(fs.readFileSync(process.argv[1], "utf8"), ctx);
+  for (const fn of docListeners.DOMContentLoaded || []) fn();
+
+  return { commentsContainer, commentsList, observers, winListeners, docListeners, windowObj };
+}
+
+(async () => {
+  const video = runScenario({ hasVideoCommentsLoader: true });
+  await new Promise((r) => setTimeout(r, 20));
+  const initialImgs = [...video.commentsContainer.children];
+  video.observers[0].trigger(initialImgs.map((target) => ({ target, isIntersecting: true })));
+  const initialActive = initialImgs.filter((img) => img.getAttribute("src") !== null).length;
+
+  video.commentsList.children = [...initialImgs];
+  const sortBtn = {
+    dataset: { sort: "2" },
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+    setAttribute() {},
+    closest(sel) { return sel === ".comment-sort-btn" ? this : null; },
+  };
+  for (const fn of video.docListeners.click || []) fn({ target: sortBtn });
+  await new Promise((r) => setTimeout(r, 20));
+
+  const sortedImgs = [...video.commentsList.children];
+  video.observers[0].trigger(sortedImgs.map((target) => ({ target, isIntersecting: true })));
+  const sortedActive = sortedImgs.filter((img) => img.getAttribute("src") !== null).length;
+
+  const article = runScenario({ hasVideoCommentsLoader: false });
+  for (const fn of article.winListeners.pageshow || []) fn({ persisted: true });
+  const artObs1 = article.observers[0];
+  artObs1.trigger(article.commentsList.children.map((target) => ({ target, isIntersecting: true })));
+  const artActiveBeforeHide = article.commentsList.children.filter((i) => i.getAttribute("src") !== null).length;
+  for (const fn of article.winListeners.pagehide || []) fn();
+  const artLazyAfterHide = article.commentsList.children.filter((i) => Boolean(i.dataset.lazySrc)).length;
+  for (const fn of article.winListeners.pageshow || []) fn({ persisted: true });
+  const artObs2 = article.observers[1];
+  artObs2.trigger(article.commentsList.children.map((target) => ({ target, isIntersecting: true })));
+  const artActiveAfterShow = article.commentsList.children.filter((i) => i.getAttribute("src") !== null).length;
+
+  process.stdout.write(JSON.stringify({
+    initialActive,
+    sortedActive,
+    artActiveBeforeHide,
+    artLazyAfterHide,
+    artActiveAfterShow,
+  }));
+})();
+"""
+        proc = subprocess.run(
+            ["node", "-e", script, str(js_path)],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        data = json.loads(proc.stdout)
+        self.assertEqual(data["initialActive"], 4)
+        self.assertEqual(data["sortedActive"], 4)
+        self.assertEqual(data["artActiveBeforeHide"], 4)
+        self.assertEqual(data["artLazyAfterHide"], 6)
+        self.assertEqual(data["artActiveAfterShow"], 4)
 
 
 if __name__ == "__main__":

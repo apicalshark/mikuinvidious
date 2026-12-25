@@ -69,7 +69,7 @@ def _jinja2_filter_intsep(i):
         return "0"
     try:
         return f"{int(i):,}"
-    except ValueError, TypeError, UndefinedError:
+    except ValueError, TypeError, OverflowError, UndefinedError:
         return "0"
 
 
@@ -80,7 +80,7 @@ def __jinja2_filter_secdur(delta_t):
         return "0:00:00"
     try:
         return str(timedelta(seconds=int(delta_t)))
-    except ValueError, TypeError, UndefinedError:
+    except ValueError, TypeError, OverflowError, UndefinedError:
         return "0:00:00"
 
 

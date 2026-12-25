@@ -417,5 +417,42 @@ class I18nRuntimeWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("ライブ", html)
 
 
+class AcceptLanguageParsingTests(unittest.TestCase):
+    def setUp(self):
+        self._orig_supported = i18n.supported_locales()
+        i18n.set_supported_locales(None)
+
+    def tearDown(self):
+        i18n.set_supported_locales(",".join(self._orig_supported) if self._orig_supported else None)
+
+    def test_preserves_header_order_on_equal_quality_ties(self):
+        self.assertEqual(i18n.parse_accept_language("en-US, ja"), "en")
+        self.assertEqual(i18n.parse_accept_language("en, zh-CN"), "en")
+        self.assertEqual(i18n.parse_accept_language("ja, en-US"), "ja")
+        self.assertEqual(i18n.parse_accept_language("de;q=0.8, ja;q=0.8"), "de")
+
+    def test_honors_explicit_higher_quality_and_whitespace_case_variants(self):
+        self.assertEqual(i18n.parse_accept_language("en-US;q=0.5, ja;q=0.9"), "ja")
+        self.assertEqual(i18n.parse_accept_language("en-US; q = 0.4, ja; Q=0.8"), "ja")
+
+    def test_excludes_zero_invalid_and_out_of_range_quality_weights(self):
+        for header in (
+            "ja;q=0",
+            "ja;q=0.0",
+            "ja;q=invalid",
+            "ja;q=nan",
+            "ja;q=inf",
+            "ja;q=-0.5",
+            "ja;q=1.5",
+            "*",
+        ):
+            with self.subTest(header=header):
+                self.assertIsNone(i18n.parse_accept_language(header))
+                self.assertEqual(i18n.detect_locale(None, None, header, "en"), "en")
+
+        self.assertEqual(i18n.parse_accept_language("ja;q=0, en-US;q=0.5"), "en")
+        self.assertEqual(i18n.parse_accept_language("ja;q=invalid, ko;q=0.7"), "ko")
+
+
 if __name__ == "__main__":
     unittest.main()

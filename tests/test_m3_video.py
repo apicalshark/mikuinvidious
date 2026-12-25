@@ -106,6 +106,8 @@ class TestM3Video(unittest.TestCase):
         self.assertEqual(_jinja2_filter_intsep(None), "0")
         self.assertEqual(_jinja2_filter_intsep(Undefined(name="missing")), "0")
         self.assertEqual(_jinja2_filter_intsep("not-a-number"), "0")
+        self.assertEqual(_jinja2_filter_intsep(float("inf")), "0")
+        self.assertEqual(_jinja2_filter_intsep(float("-inf")), "0")
         self.assertEqual(_jinja2_filter_intsep(12345), "12,345")
 
         self.env.filters["intsep"] = _jinja2_filter_intsep
@@ -1851,6 +1853,10 @@ class VideoMetadataValidationTests(unittest.IsolatedAsyncioTestCase):
         secdur = getattr(ui_filters, "__jinja2_filter_secdur")
         self.assertEqual(secdur(None), "0:00:00")
         self.assertEqual(secdur(Undefined(name="duration")), "0:00:00")
+        self.assertEqual(secdur(float("inf")), "0:00:00")
+        self.assertEqual(secdur(float("-inf")), "0:00:00")
+        self.assertEqual(secdur(10**15), "0:00:00")
+        self.assertEqual(secdur(-(10**15)), "0:00:00")
         self.assertEqual(secdur(95), "0:01:35")
 
         raw_related = [

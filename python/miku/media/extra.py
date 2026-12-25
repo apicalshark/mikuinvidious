@@ -55,8 +55,9 @@ def _rewrite_bilibili_link(raw_url: str) -> str:
             q_dict.pop("p", None)
             clean_qs = urlencode(q_dict, doseq=True)
     else:
-        rewritten = parsed.path or "/"
-        clean_qs = strip_bilibili_tracking_params(parsed.query, path=parsed.path)
+        normalized_path = "/" + (parsed.path or "").lstrip("/\\")
+        rewritten = normalized_path
+        clean_qs = strip_bilibili_tracking_params(parsed.query, path=normalized_path)
 
     if clean_qs:
         rewritten = f"{rewritten}?{clean_qs}"

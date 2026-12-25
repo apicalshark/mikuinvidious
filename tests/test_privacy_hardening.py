@@ -365,6 +365,59 @@ class TestSharedBilibiliUrlCleaning(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("spm_id_from", cleaned_opus)
         self.assertNotIn("share_source", cleaned_opus)
 
+    def test_rewrite_bilibili_link_normalizes_leading_slashes_and_backslashes(self):
+        from miku.media.extra import _rewrite_bilibili_link
+
+        cases = [
+            ("https://www.bilibili.com//evil.com/path?spm_id_from=1#frag", "/evil.com/path#frag"),
+            ("https://www.bilibili.com///evil.com/path", "/evil.com/path"),
+            ("https://www.bilibili.com/\\evil.com/path?spm_id_from=1", "/evil.com/path"),
+            ("https://www.bilibili.com//", "/"),
+            ("https://www.bilibili.com/\\", "/"),
+        ]
+        for raw, expected in cases:
+            with self.subTest(raw=raw):
+                self.assertEqual(_rewrite_bilibili_link(raw), expected)
+
+        article_html = article_to_html(
+            '<div id="read-article-holder">'
+            '<p><a href="https://www.bilibili.com//evil.com/path?spm_id_from=1">dbl</a>'
+            '<a href="https://www.bilibili.com/\\evil.com/bs">bs</a></p>'
+            "</div>"
+        )
+        self.assertIn('href="/evil.com/path"', article_html)
+        self.assertIn('href="/evil.com/bs"', article_html)
+        self.assertNotIn('href="//evil.com', article_html)
+
+        opus_html = opus_modules_to_html(
+            [
+                {
+                    "module_type": "MODULE_TYPE_CONTENT",
+                    "module_content": {
+                        "paragraphs": [
+                            {
+                                "para_type": 1,
+                                "text": {
+                                    "nodes": [
+                                        {
+                                            "type": "TEXT_NODE_TYPE_RICH",
+                                            "rich": {
+                                                "type": "RICH_TEXT_NODE_TYPE_WEB",
+                                                "text": "Dbl",
+                                                "jump_url": "https://www.bilibili.com//evil.com/opus?spm_id_from=1",
+                                            },
+                                        }
+                                    ]
+                                },
+                            }
+                        ]
+                    },
+                }
+            ]
+        )
+        self.assertIn('href="/evil.com/opus"', opus_html)
+        self.assertNotIn('href="//evil.com', opus_html)
+
     def test_media_proxy_header_profiles_strip_conditional_headers(self):
         from miku.core.fingerprints import CLIENT_FORWARD_HEADER_PROFILES, apply_forwarded_client_headers
 

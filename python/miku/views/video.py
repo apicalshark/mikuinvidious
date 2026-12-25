@@ -12,6 +12,7 @@ from quart import Response, g, request
 
 from miku.api import comment, user, video
 from miku.api.bvid import av2bv
+from miku.api.exceptions import ArgsException
 from miku.core.bili_locale import get_request_bili_locale
 from miku.core.coercion import clamp_int
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
@@ -96,7 +97,7 @@ async def _fetch_owner_meta(vinfo: dict) -> dict:
 
 # Comment routes are also reached from video_listen.html, which serves audio
 # pages too (au/am ids, or bare digits) — accept those shapes as well.
-_COMMENT_OID_RE = re.compile(r"^(BV[A-Za-z0-9]{10}|(?:av|au|am)?\d{1,20})$")
+_COMMENT_NUMERIC_OID_RE = re.compile(r"(?:au|am)?([0-9]{1,20})")
 _CSP_NONCE_RE = re.compile(r"^[A-Za-z0-9_-]{16,40}$")
 
 
@@ -107,7 +108,12 @@ def _apply_passed_csp_nonce() -> None:
 
 
 def _is_valid_comment_oid(vid: str) -> bool:
-    return bool(vid) and bool(_COMMENT_OID_RE.match(vid))
+    if not isinstance(vid, str) or not vid:
+        return False
+    if vid.startswith(("BV", "av")):
+        return _is_valid_vid(vid)
+    match = _COMMENT_NUMERIC_OID_RE.fullmatch(vid)
+    return bool(match and int(match.group(1)) > 0)
 
 
 _ALLOWED_COMMENT_TYPES = frozenset(t.value for t in comment.CommentResourceType)
@@ -697,6 +703,8 @@ async def api_component_meta_more(vid, idx):
             bili_locale=bili_locale,
         )
         raw = res.data
+    except ArgsException:
+        return _bad_vid_response()
     except Exception:
         raw = None
     failed = not isinstance(raw, dict)
@@ -767,6 +775,8 @@ async def api_component_sub_comments(vid, rpid):
             timeout=4.0,
             bili_locale=bili_locale,
         )
+    except ArgsException:
+        return _bad_vid_response()
     except Exception:
         result = None
     if not isinstance(result, dict):

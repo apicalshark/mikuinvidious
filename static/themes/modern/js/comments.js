@@ -109,7 +109,7 @@
     let commentPicObserver = null;
     const picQueue = [];
     const picQueueSet = new Set();
-    const picInFlight = new Set();
+    const picInFlight = new Map();
 
     function canDeferCommentPics() {
       if (
@@ -143,7 +143,43 @@
       if (idx !== -1) picQueue.splice(idx, 1);
     }
 
+    function releaseInFlightPic(img, { restoreLazySrc = false } = {}) {
+      const entry = picInFlight.get(img);
+      if (!entry) return;
+      entry.release(restoreLazySrc);
+    }
+
+    function prunePicInFlight() {
+      for (const img of Array.from(picInFlight.keys())) {
+        if (!img || img.isConnected === false || img.complete) {
+          releaseInFlightPic(img);
+        }
+      }
+    }
+
+    function releaseContainerPics(container) {
+      if (!container) return;
+      const isOwned = (img) =>
+        !img ||
+        img.isConnected === false ||
+        (typeof container.contains === "function" && container.contains(img));
+      for (const img of Array.from(picQueueSet)) {
+        if (isOwned(img)) removeFromPicQueue(img);
+      }
+      for (const img of Array.from(picInFlight.keys())) {
+        if (isOwned(img)) releaseInFlightPic(img);
+      }
+      if (typeof container.querySelectorAll === "function") {
+        container.querySelectorAll(".comment-pic-link img").forEach((img) => {
+          removeFromPicQueue(img);
+          releaseInFlightPic(img);
+          if (commentPicObserver) commentPicObserver.unobserve(img);
+        });
+      }
+    }
+
     function pumpCommentPicQueue() {
+      prunePicInFlight();
       while (picInFlight.size < MAX_CONCURRENT_COMMENT_PICS && picQueue.length > 0) {
         const img = picQueue.shift();
         picQueueSet.delete(img);
@@ -152,14 +188,33 @@
         delete img.dataset.lazySrc;
         delete img.dataset.picObserved;
         if (commentPicObserver) commentPicObserver.unobserve(img);
-        picInFlight.add(img);
         let settled = false;
+        const cleanupListeners = () => {
+          if (typeof img.removeEventListener === "function") {
+            img.removeEventListener("load", finish);
+            img.removeEventListener("error", finish);
+          }
+        };
         const finish = () => {
           if (settled) return;
           settled = true;
+          cleanupListeners();
           picInFlight.delete(img);
           pumpCommentPicQueue();
         };
+        const release = (restoreLazySrc) => {
+          if (settled) return;
+          settled = true;
+          cleanupListeners();
+          picInFlight.delete(img);
+          if (restoreLazySrc && !img.complete && img.isConnected !== false) {
+            img.dataset.lazySrc = targetSrc;
+            if (typeof img.removeAttribute === "function") {
+              img.removeAttribute("src");
+            }
+          }
+        };
+        picInFlight.set(img, { targetSrc, release });
         if (typeof img.addEventListener === "function") {
           img.addEventListener("load", finish, { once: true });
           img.addEventListener("error", finish, { once: true });
@@ -210,6 +265,9 @@
     function pauseCommentPicQueue() {
       picQueue.length = 0;
       picQueueSet.clear();
+      for (const img of Array.from(picInFlight.keys())) {
+        releaseInFlightPic(img, { restoreLazySrc: true });
+      }
       if (commentPicObserver) {
         commentPicObserver.disconnect();
         commentPicObserver = null;
@@ -222,6 +280,7 @@
     }
 
     function hydrateHtmlInto(container, html) {
+      releaseContainerPics(container);
       if (canDeferCommentPics()) {
         container.innerHTML = "";
         container.appendChild(prepareCommentFragment(html));
@@ -229,6 +288,17 @@
       } else {
         container.innerHTML = html;
       }
+    }
+
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("pagehide", () => {
+        pauseCommentPicQueue();
+      });
+      window.addEventListener("pageshow", (event) => {
+        if (event && event.persisted) {
+          observeCommentPictures(document);
+        }
+      });
     }
 
     let downloadScriptAttached = false;
@@ -632,7 +702,6 @@
       if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
         window.addEventListener("pagehide", () => {
           isCommentsPageHidden = true;
-          pauseCommentPicQueue();
           if (commentsFetchController) {
             try {
               commentsFetchController.abort();

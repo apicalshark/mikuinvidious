@@ -285,6 +285,78 @@ class FragmentReuseTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await server.close()
 
+    async def test_cancelled_reuse_closes_pooled_socket_without_opening_fresh_connection(self):
+        pool = stream.CdnKeepAlivePool(key_fn=stream.url_pool_key, max_per_key=1, max_total=8, ttl=30.0)
+        entered = asyncio.Event()
+        closed = asyncio.Event()
+
+        class _BlockingReusedConn:
+            closed_count = 0
+
+            async def next_request(self, headers, path=None):
+                entered.set()
+                await asyncio.Future()
+
+            async def close(self):
+                self.closed_count += 1
+                closed.set()
+
+        reused = _BlockingReusedConn()
+        await pool.give(self.server.url, "", reused)
+
+        task = asyncio.create_task(
+            dash_stream._fetch_dash_track([self.server.url], {"range": "bytes=0-99"}, "", "test", reuse_pool=pool)
+        )
+        await entered.wait()
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+
+        await asyncio.wait_for(closed.wait(), timeout=2.0)
+        self.assertEqual(reused.closed_count, 1)
+        self.assertEqual(self.server.accepted, 0)
+
+    async def test_cancelled_reuse_offloads_slow_close_and_non_transport_error_closes_socket(self):
+        pool = stream.CdnKeepAlivePool(key_fn=stream.url_pool_key, max_per_key=1, max_total=8, ttl=30.0)
+        entered = asyncio.Event()
+        release_close = asyncio.Event()
+        close_finished = asyncio.Event()
+
+        class _SlowCloseReusedConn:
+            async def next_request(self, headers, path=None):
+                entered.set()
+                await asyncio.Future()
+
+            async def close(self):
+                await release_close.wait()
+                close_finished.set()
+
+        await pool.give(self.server.url, "", _SlowCloseReusedConn())
+        task = asyncio.create_task(
+            dash_stream._fetch_dash_track([self.server.url], {"range": "bytes=0-99"}, "", "test", reuse_pool=pool)
+        )
+        await entered.wait()
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await asyncio.wait_for(task, timeout=1.0)
+        self.assertFalse(close_finished.is_set())
+        release_close.set()
+        await asyncio.wait_for(close_finished.wait(), timeout=2.0)
+
+        err_closed = asyncio.Event()
+
+        class _UnexpectedErrConn:
+            async def next_request(self, headers, path=None):
+                raise RuntimeError("unexpected decode error")
+
+            async def close(self):
+                err_closed.set()
+
+        await pool.give(self.server.url, "", _UnexpectedErrConn())
+        with self.assertRaises(RuntimeError):
+            await dash_stream._fetch_dash_track([self.server.url], {"range": "bytes=0-99"}, "", "test", reuse_pool=pool)
+        await asyncio.wait_for(err_closed.wait(), timeout=2.0)
+
 
 class ProxyDashUnstartedGeneratorTests(unittest.IsolatedAsyncioTestCase):
     async def test_unstarted_response_gc_closes_conn_and_releases_slot(self):

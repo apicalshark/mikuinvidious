@@ -76,8 +76,9 @@ def _space_data_key(mid, pn=1, bili_locale=None, order="pubdate", tid=0):
     return base
 
 
-def _is_good_space_data(uinfo, uvids):
-    """Only healthy payloads may be cached: valid profile + non-empty vlist.
+def _is_good_space_data(uinfo, uvids, *, allow_empty_with_tlist: bool = False):
+    """Only healthy payloads may be cached: valid profile + non-empty vlist
+    (or valid empty filtered payload with non-empty tlist).
 
     Transient upstream failures surface as exceptions (handled by callers) or
     as valid-looking but empty vlists; caching those would stick the channel
@@ -85,11 +86,18 @@ def _is_good_space_data(uinfo, uvids):
     """
     if not isinstance(uinfo, dict) or not (uinfo.get("name") or uinfo.get("face")):
         return False
-    if not isinstance(uvids, dict):
+    if not isinstance(uvids, dict) or uvids.get("v_voucher"):
         return False
     lst = uvids.get("list")
-    vlist = lst.get("vlist", []) if isinstance(lst, dict) else []
-    return isinstance(vlist, list) and any(isinstance(v, dict) for v in vlist)
+    if not isinstance(lst, dict):
+        return False
+    vlist = lst.get("vlist", [])
+    if isinstance(vlist, list) and any(isinstance(v, dict) for v in vlist):
+        return True
+    if allow_empty_with_tlist and isinstance(vlist, list) and not vlist:
+        tlist = lst.get("tlist")
+        return isinstance(tlist, dict) and bool(tlist)
+    return False
 
 
 def _max_space_ttl():
@@ -102,7 +110,7 @@ async def _read_space_data(mid, max_age_seconds, pn=1, bili_locale=None, order="
     if not isinstance(data, dict):
         return None, None
     uinfo, uvids = data.get("uinfo"), data.get("uvids")
-    if not _is_good_space_data(uinfo, uvids):
+    if not _is_good_space_data(uinfo, uvids, allow_empty_with_tlist=bool(tid) or order != "pubdate"):
         return None, None
     return uinfo, uvids
 
@@ -112,13 +120,13 @@ async def _read_space_data_stale(mid, max_age_seconds, pn=1, bili_locale=None, o
     if not isinstance(data, dict):
         return None, None, False
     uinfo, uvids = data.get("uinfo"), data.get("uvids")
-    if not _is_good_space_data(uinfo, uvids):
+    if not _is_good_space_data(uinfo, uvids, allow_empty_with_tlist=bool(tid) or order != "pubdate"):
         return None, None, False
     return uinfo, uvids, is_stale
 
 
 async def _write_space_data(mid, uinfo, uvids, pn=1, ttl=None, bili_locale=None, order="pubdate", tid=0):
-    if not _is_good_space_data(uinfo, uvids):
+    if not _is_good_space_data(uinfo, uvids, allow_empty_with_tlist=bool(tid) or order != "pubdate"):
         return
     if ttl is None:
         ttl = _max_space_ttl()
@@ -177,8 +185,8 @@ async def _fetch_space_upstream(
         cache_ttl > 0
         and isinstance(uinfo_res, dict)
         and isinstance(uvids_res, dict)
-        and not (is_filtered and local_degraded)
-        and _is_good_space_data(uinfo_res, uvids_res)
+        and not (is_filtered and (local_degraded or local_load_failed))
+        and _is_good_space_data(uinfo_res, uvids_res, allow_empty_with_tlist=is_filtered)
     ):
         await _write_space_data(mid, uinfo_res, uvids_res, pn, cache_ttl, bili_locale=bili_locale, order=order, tid=tid)
     return uinfo_res, uvids_res, local_degraded, local_load_failed

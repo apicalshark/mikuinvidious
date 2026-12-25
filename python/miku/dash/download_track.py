@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
+import math
 import re
 import shutil
 import time
@@ -66,7 +67,7 @@ _DOWNLOAD_WRITE_BATCH = 1024 * 1024
 def _safe_int(val, default: int = 0) -> int:
     try:
         return int(val)
-    except TypeError, ValueError:
+    except TypeError, ValueError, OverflowError:
         return default
 
 
@@ -106,10 +107,12 @@ def _audio_codec_label(qn: int, codecs: str) -> tuple[str, str]:
 def _all_dash_audio_tracks(dash: dict) -> list[dict]:
     seen: set[tuple[int, int]] = set()
     tracks: list[dict] = []
+    dolby = dash.get("dolby")
+    flac = dash.get("flac")
     sources = (
         dash.get("audio"),
-        (dash.get("dolby") or {}).get("audio"),
-        (dash.get("flac") or {}).get("audio"),
+        dolby.get("audio") if isinstance(dolby, dict) else None,
+        flac.get("audio") if isinstance(flac, dict) else None,
     )
     for src in sources:
         for t in _normalize_track_urls(src):
@@ -138,7 +141,9 @@ def extract_download_options(dash_data: dict | None, *, max_video_qn: int = _FRE
         duration = _safe_int(dash_data.get("timelength")) // 1000
 
     fmt_map: dict[int, str] = {}
-    for fmt in dash_data.get("support_formats") or []:
+    raw_formats = dash_data.get("support_formats")
+    support_formats = raw_formats if isinstance(raw_formats, list) else []
+    for fmt in support_formats:
         if not isinstance(fmt, dict):
             continue
         fqn = _safe_int(fmt.get("quality"))
@@ -161,8 +166,9 @@ def extract_download_options(dash_data: dict | None, *, max_video_qn: int = _FRE
         height = max(_safe_int(t.get("height")), 0)
         fps_raw = t.get("frameRate") or t.get("frame_rate") or 0
         try:
-            fps = round(float(fps_raw))
-        except TypeError, ValueError:
+            fps_val = float(fps_raw)
+            fps = round(fps_val) if math.isfinite(fps_val) and fps_val >= 0 else 0
+        except TypeError, ValueError, OverflowError:
             fps = 0
         codecs = str(t.get("codecs") or "")
         size_bytes = int(bw * duration / 8) if bw > 0 and duration > 0 else 0
@@ -1089,9 +1095,10 @@ async def _download_track_segmented(
                 if seg_clean and seg_attempt == 0 and slow_trips == 0 and seg_done / seg_el > _DOWNLOAD_GOOD_BPS:
                     slow_streak = 0
             _note_mirror_ok(seg_host)
+            rate_kbps = (seg_done / seg_el / 1024) if seg_el > 0 else 0.0
             print(
                 f"[DashProxy] {seg_label} done {seg_done}/{span} bytes in {seg_el:.1f}s "
-                f"({seg_done / seg_el / 1024:.0f} KB/s) via {seg_host}"
+                f"({rate_kbps:.0f} KB/s) via {seg_host}"
             )
             seg_index += 1
             if note_cb is not None:
