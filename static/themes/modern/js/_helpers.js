@@ -459,6 +459,7 @@ window.helpers = window.helpers || {
     menu.style.left = "";
     menu.style.right = "";
     menu.style.transform = "";
+    menu.style.maxHeight = "";
     menu.classList.remove("bottom-full", "mb-2");
     menu.classList.add("top-full", "mt-2");
 
@@ -482,11 +483,36 @@ window.helpers = window.helpers || {
 
     if (vh > 0 && typeof trigger.getBoundingClientRect === "function") {
       var triggerRect = trigger.getBoundingClientRect();
-      var spaceBelow = vh - triggerRect.bottom - pad;
-      var spaceAbove = triggerRect.top - pad;
+      var boundTop = 0;
+      var boundBottom = vh;
+      if (typeof window.getComputedStyle === "function") {
+        var ancestor = trigger.parentElement;
+        while (ancestor && ancestor !== document.body && ancestor !== document.documentElement) {
+          var cs = window.getComputedStyle(ancestor);
+          var oy = cs ? cs.overflowY || cs.overflow || "" : "";
+          if (/^(auto|scroll|hidden|clip)$/.test(oy)) {
+            if (typeof ancestor.getBoundingClientRect === "function") {
+              var ancRect = ancestor.getBoundingClientRect();
+              if (ancRect && ancRect.height > 0) {
+                boundTop = Math.max(boundTop, ancRect.top);
+                boundBottom = Math.min(boundBottom, ancRect.bottom);
+              }
+            }
+            break;
+          }
+          ancestor = ancestor.parentElement;
+        }
+      }
+      var spaceBelow = Math.max(0, boundBottom - triggerRect.bottom - pad);
+      var spaceAbove = Math.max(0, triggerRect.top - boundTop - pad);
       if (rect.height > spaceBelow && spaceAbove > spaceBelow) {
         menu.classList.remove("top-full", "mt-2");
         menu.classList.add("bottom-full", "mb-2");
+        if (rect.height > spaceAbove && spaceAbove > 0) {
+          menu.style.maxHeight = Math.floor(spaceAbove) + "px";
+        }
+      } else if (rect.height > spaceBelow && spaceBelow > 0) {
+        menu.style.maxHeight = Math.floor(spaceBelow) + "px";
       }
     }
   },
@@ -496,6 +522,7 @@ window.helpers = window.helpers || {
     menu.style.left = "";
     menu.style.right = "";
     menu.style.transform = "";
+    menu.style.maxHeight = "";
     menu.classList.remove("bottom-full", "mb-2");
     menu.classList.add("top-full", "mt-2");
   },
@@ -538,6 +565,10 @@ window.helpers = window.helpers || {
       "data-m3-option-value";
     var allowedValues = Array.isArray(config.allowedValues) ? config.allowedValues : null;
     var caseInsensitive = Boolean(config.caseInsensitive);
+    var allowPlaceholder = Boolean(
+      config.allowPlaceholder || (dropdown.dataset && dropdown.dataset.m3AllowPlaceholder === "1")
+    );
+    var fireOnReselect = Boolean(config.fireOnReselect);
     var onChange = typeof config.onChange === "function" ? config.onChange : null;
 
     function getOptions() {
@@ -568,14 +599,20 @@ window.helpers = window.helpers || {
       return norm;
     }
 
-    function getSelectedIndex(options) {
+    function findSelectedIndex(options) {
       for (var i = 0; i < options.length; i++) {
         if (options[i].getAttribute("aria-selected") === "true") return i;
       }
-      return 0;
+      return -1;
+    }
+
+    function getSelectedIndex(options) {
+      var found = findSelectedIndex(options);
+      return found >= 0 ? found : 0;
     }
 
     var currentValue = "";
+    var hasSelection = false;
     var activeIndex = 0;
 
     function setActiveFocus(idx, shouldFocus) {
@@ -602,23 +639,44 @@ window.helpers = window.helpers || {
 
     function syncValue(val) {
       var options = getOptions();
-      var resolved = resolveValidValue(val);
+      var isEmpty = val === "" || val === null || val === undefined;
+      var resolved = isEmpty && allowPlaceholder ? "" : resolveValidValue(val);
       var matched = null;
       var matchedIdx = -1;
-      for (var i = 0; i < options.length; i++) {
-        if (normalizeValue(readOptionValue(options[i])) === resolved) {
-          matched = options[i];
-          matchedIdx = i;
-          break;
+      if (!(isEmpty && allowPlaceholder)) {
+        for (var i = 0; i < options.length; i++) {
+          if (normalizeValue(readOptionValue(options[i])) === resolved) {
+            matched = options[i];
+            matchedIdx = i;
+            break;
+          }
         }
       }
-      if (!matched && options.length) {
+      if (!matched && options.length && !allowPlaceholder) {
         matched = options[0];
         matchedIdx = 0;
         resolved = normalizeValue(readOptionValue(matched));
       }
 
+      if (!matched && allowPlaceholder) {
+        currentValue = "";
+        hasSelection = false;
+        activeIndex = 0;
+        options.forEach(function (opt) {
+          opt.setAttribute("aria-selected", "false");
+          opt.classList.remove("bg-primary/15", "text-primary");
+          opt.classList.add("text-on-surface", "hover:bg-surface-container-highest");
+          var icon = opt.querySelector(".ion-md-checkmark");
+          if (icon) icon.classList.add("hidden");
+        });
+        if (hiddenInput) {
+          hiddenInput.value = "";
+        }
+        return;
+      }
+
       currentValue = resolved;
+      hasSelection = matchedIdx >= 0;
       activeIndex = matchedIdx >= 0 ? matchedIdx : 0;
 
       options.forEach(function (opt, idx) {
@@ -677,14 +735,15 @@ window.helpers = window.helpers || {
       if (!opt) return;
       var raw = readOptionValue(opt);
       var prev = currentValue;
+      var hadSelection = hasSelection;
       syncValue(raw);
       closeMenu(Boolean(returnFocus));
-      if (hiddenInput && prev !== currentValue && typeof Event === "function") {
+      if (hiddenInput && (!hadSelection || prev !== currentValue) && typeof Event === "function") {
         try {
           hiddenInput.dispatchEvent(new Event("change", { bubbles: true }));
         } catch {}
       }
-      if (onChange) {
+      if (onChange && (fireOnReselect || !hadSelection || prev !== currentValue)) {
         onChange(currentValue, raw, opt);
       }
     }
@@ -697,7 +756,19 @@ window.helpers = window.helpers || {
         : hiddenInput
           ? hiddenInput.value
           : undefined;
-    if (initialValue !== undefined) {
+    if (allowPlaceholder) {
+      if (initialValue !== undefined && initialValue !== "") {
+        syncValue(initialValue);
+      } else {
+        var placeholderOpts = getOptions();
+        var preselectedIdx = findSelectedIndex(placeholderOpts);
+        if (preselectedIdx >= 0) {
+          syncValue(readOptionValue(placeholderOpts[preselectedIdx]));
+        } else {
+          syncValue("");
+        }
+      }
+    } else if (initialValue !== undefined) {
       syncValue(initialValue);
     } else {
       var opts = getOptions();
@@ -1000,6 +1071,60 @@ window.helpers = window.helpers || {
     });
   },
 
+  _activeOverlays: new Map(),
+  _scrollLockCount: 0,
+
+  registerOverlay: function (owner, options) {
+    if (!owner) return;
+    if (this._activeOverlays.has(owner)) return;
+    var lockScroll = !(options && options.lockScroll === false);
+    this._activeOverlays.set(owner, { lockScroll: lockScroll });
+    if (lockScroll) {
+      this._scrollLockCount += 1;
+      if (
+        this._scrollLockCount === 1 &&
+        typeof document !== "undefined" &&
+        document.documentElement
+      ) {
+        document.documentElement.setAttribute("data-miku-scroll-locked", "true");
+      }
+    }
+  },
+
+  unregisterOverlay: function (owner) {
+    if (!owner || !this._activeOverlays.has(owner)) return;
+    var entry = this._activeOverlays.get(owner);
+    this._activeOverlays.delete(owner);
+    if (entry && entry.lockScroll) {
+      this._scrollLockCount = Math.max(0, this._scrollLockCount - 1);
+      if (
+        this._scrollLockCount === 0 &&
+        typeof document !== "undefined" &&
+        document.documentElement
+      ) {
+        document.documentElement.removeAttribute("data-miku-scroll-locked");
+      }
+    }
+  },
+
+  hasActiveOverlay: function () {
+    if (this._activeOverlays.size === 0) return false;
+    var stale = [];
+    this._activeOverlays.forEach(function (_entry, owner) {
+      if (owner && typeof owner === "object" && owner.isConnected === false) {
+        stale.push(owner);
+      }
+    });
+    for (var i = 0; i < stale.length; i++) {
+      this.unregisterOverlay(stale[i]);
+    }
+    return this._activeOverlays.size > 0;
+  },
+
+  getScrollLockCount: function () {
+    return this._scrollLockCount;
+  },
+
   bindModalDialog: function (config) {
     if (!config || !config.backdrop || !config.dialog) return null;
     var backdrop = config.backdrop;
@@ -1012,7 +1137,16 @@ window.helpers = window.helpers || {
           };
     var onClose = typeof config.onClose === "function" ? config.onClose : function () {};
     var onBeforeEscape = typeof config.onBeforeEscape === "function" ? config.onBeforeEscape : null;
-    var stopKeydownPropagation = Boolean(config.stopKeydownPropagation);
+    var stopKeydownPropagation = config.stopKeydownPropagation !== false;
+    var lockScroll = config.lockScroll !== false;
+
+    function notifyOpen() {
+      window.helpers.registerOverlay(backdrop, { lockScroll: lockScroll });
+    }
+
+    function notifyClose() {
+      window.helpers.unregisterOverlay(backdrop);
+    }
 
     function handleBackdropClick(event) {
       if (event.target === backdrop) {
@@ -1070,7 +1204,10 @@ window.helpers = window.helpers || {
     document.addEventListener("keydown", handleKeydown);
 
     return {
+      notifyOpen: notifyOpen,
+      notifyClose: notifyClose,
       destroy: function () {
+        notifyClose();
         backdrop.removeEventListener("click", handleBackdropClick);
         if (stopKeydownPropagation) {
           dialog.removeEventListener("keydown", handleDialogKeydown);

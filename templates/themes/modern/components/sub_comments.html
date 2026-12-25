@@ -6,7 +6,7 @@
 {% set replies = sub_comments.get('replies') if sub_comments is mapping else [] %}
 {% set _upper = sub_comments.get('upper') if sub_comments is mapping and sub_comments.get('upper') is mapping else {} %}
 {% set _upper_mid = _upper.get('mid') or upper_mid|default('') %}
-<div class="sub-comments-page mt-3 space-y-3 border-l-2 border-on-surface/10 pl-3"
+<div class="sub-comments-page min-w-0 mt-3 space-y-3 border-l-2 border-on-surface/10 pl-3"
      data-page="{{ page_num }}"
      data-count="{{ page_count }}"
      data-is-end="{{ 'true' if page_num * page_size >= page_count else 'false' }}">

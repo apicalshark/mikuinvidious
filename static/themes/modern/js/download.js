@@ -717,7 +717,7 @@
       );
       downloadCompanionAsset(assets.coverUrl, base + ".jpg", coverAssetBtn);
     });
-    window.helpers.bindModalDialog({
+    refs.modalBinding = window.helpers.bindModalDialog({
       backdrop: backdrop,
       dialog: dialog,
       onClose: onCloseButton,
@@ -1204,6 +1204,7 @@
 
     d.backdrop.classList.remove("hidden");
     d.backdrop.classList.add("flex");
+    d.modalBinding?.notifyOpen?.();
     d.close.focus();
   }
 
@@ -1214,6 +1215,7 @@
     sheet.previousFocus = null;
     sheet.backdrop.classList.add("hidden");
     sheet.backdrop.classList.remove("flex");
+    sheet.modalBinding?.notifyClose?.();
     if (previousFocus && previousFocus.isConnected && previousFocus.focus) {
       previousFocus.focus();
     }

@@ -22,14 +22,14 @@
                     {{ avatar_with_pendant(member.get('avatar'), member.get('pendant'), vip=mvip, size_class=avatar_size_class, img_suffix=img_suffix, compact_pendant=true, decorative_vip=true) }}
                 </span>
             {% endif %}
-            <div class="grow {{ body_space_class }}">
+            <div class="min-w-0 grow {{ body_space_class }}">
                 {% set is_vip = mvip is mapping and mvip.get('vipStatus') == 1 and mvip.get('nickname_color') %}
                 <div class="flex items-center gap-1.5 flex-wrap">
                     {% if member_mid %}
                         <a href="/space/{{ member_mid }}"
-                           class="{{ uname_class }} {{ 'bili-vip-name' if is_vip else 'text-on-surface' }} hover:text-primary transition-colors">{{ member_uname }}</a>
+                           class="{{ uname_class }} max-w-full wrap-break-word {{ 'bili-vip-name' if is_vip else 'text-on-surface' }} hover:text-primary transition-colors">{{ member_uname }}</a>
                     {% else %}
-                        <span class="{{ uname_class }} text-on-surface">{{ member_uname }}</span>
+                        <span class="{{ uname_class }} max-w-full wrap-break-word text-on-surface">{{ member_uname }}</span>
                     {% endif %}
                     {{ level_badge(member_level_info.get('current_level'), member.get('is_senior_member')) }}
                     {{ up_badge(member_mid, upper_mid) }}

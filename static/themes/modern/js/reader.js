@@ -305,6 +305,8 @@
         if (window.helpers && typeof window.helpers.initM3Dropdown === "function") {
           window.helpers.initM3Dropdown({
             dropdown: jumpDropdown,
+            allowPlaceholder: true,
+            fireOnReselect: true,
             onChange: function (targetId) {
               var target = document.getElementById(targetId);
               if (target) {

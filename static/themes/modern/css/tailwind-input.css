@@ -9,6 +9,14 @@
     --focus-ring-offset: 2px;
     --focus-ring-color: var(--md-sys-color-primary);
     --focus-ring-halo: var(--md-sys-color-surface);
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
+  }
+
+  html[data-miku-scroll-locked="true"] {
+    overflow: hidden;
   }
 
   html {
@@ -636,6 +644,25 @@
     pointer-events: none;
     user-select: none;
     z-index: 2;
+  }
+
+  #miku-lightbox,
+  #miku-share-backdrop,
+  #miku-dl-backdrop {
+    padding-top: calc(1rem + var(--safe-top));
+    padding-right: calc(1rem + var(--safe-right));
+    padding-bottom: calc(1rem + var(--safe-bottom));
+    padding-left: calc(1rem + var(--safe-left));
+  }
+
+  #miku-lightbox > .absolute.top-0 {
+    padding-top: calc(0.75rem + var(--safe-top));
+    padding-right: calc(1rem + var(--safe-right));
+    padding-left: calc(1rem + var(--safe-left));
+  }
+
+  #miku-lightbox > .absolute.bottom-4 {
+    bottom: calc(1rem + var(--safe-bottom));
   }
 
   .miku-m3-spinner {

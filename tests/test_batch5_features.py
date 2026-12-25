@@ -509,13 +509,18 @@ video.dispatchEvent(new Event("leavepictureinpicture"));
 assert.strictEqual(trackZh.mode, "hidden");
 assert.strictEqual(stage.classList.contains("hidden"), false);
 
-// Task 4: Timing offset shifts cue start/end from cached originals and resets cleanly
+// Task 4: Timing offset shifts cue start/end from cached originals, collapses <=0 cues, trims partial negative cues, and resets cleanly
 inst.applyCaptionOffset(1.5);
 assert.strictEqual(zhCue.startTime, 6.5);
 assert.strictEqual(zhCue.endTime, 11.5);
 inst.applyCaptionOffset(-10);
 assert.strictEqual(zhCue.startTime, 0);
-assert.ok(zhCue.endTime > zhCue.startTime);
+assert.strictEqual(zhCue.endTime, 0);
+trackZh.dispatchCueChange();
+assert.strictEqual(stage.querySelectorAll(".miku-caption-cue:not(.miku-caption-secondary)").length, 0, "Collapsed [0, 0] cue must be skipped in renderCaptionStage");
+inst.applyCaptionOffset(-7);
+assert.strictEqual(zhCue.startTime, 0);
+assert.strictEqual(zhCue.endTime, 3);
 inst.applyCaptionOffset(0);
 assert.strictEqual(zhCue.startTime, 5);
 assert.strictEqual(zhCue.endTime, 10);
@@ -539,13 +544,25 @@ const switchedCue = trList.querySelector("button[data-transcript-cue]");
 assert.ok(switchedCue && switchedCue.children[1].textContent.includes("Secondary"), "Transcript should switch to English track");
 assert.strictEqual(trLangLabel.textContent, "English");
 
-let trScrollCalls = 0;
+let trCueScrollIntoViewCalls = 0;
+let trListScrollCalls = 0;
 const activeCueBtn = trList.querySelector("button[data-transcript-cue]");
-activeCueBtn.scrollIntoView = () => {{ trScrollCalls += 1; }};
+activeCueBtn.scrollIntoView = () => {{ trCueScrollIntoViewCalls += 1; }};
+trList.clientHeight = 120;
+trList.scrollHeight = 400;
+trList.scrollTop = 0;
+trList.getBoundingClientRect = () => ({{ top: 100, bottom: 220, height: 120 }});
+activeCueBtn.getBoundingClientRect = () => ({{ top: 260, bottom: 296, height: 36 }});
+trList.scrollTo = (opts) => {{
+  trListScrollCalls += 1;
+  trList.scrollTop = opts.top;
+}};
 assert.strictEqual(trAuto.getAttribute("aria-pressed"), "true");
 video.currentTime = 6;
 video.dispatchEvent(new Event("timeupdate"));
-assert.strictEqual(trScrollCalls, 1, "Auto-scroll should run initially when aria-pressed=true");
+assert.strictEqual(trCueScrollIntoViewCalls, 0, "Auto-scroll must not call cue.scrollIntoView");
+assert.strictEqual(trListScrollCalls, 1, "Auto-scroll should scroll #transcript-list container when aria-pressed=true");
+assert.strictEqual(trList.scrollTop, 76);
 trAuto.dispatchEvent(new Event("click"));
 assert.strictEqual(trAuto.getAttribute("aria-pressed"), "false");
 trAuto.dispatchEvent(new Event("click"));

@@ -224,6 +224,7 @@
     var lastPaintedSectionId = null;
     var searchTimer = null;
     var lastPillTotalCount = -1;
+    var lastPillSort = null;
     var pillButtons = [];
     var pillsVisible = false;
 
@@ -304,6 +305,26 @@
       }
     }
 
+    function formatRangePillLabel(rangeIdx, totalCount, sort) {
+      var start;
+      var end;
+      if (sort === "desc") {
+        start = totalCount - rangeIdx * RANGE_SIZE;
+        end = Math.max(1, totalCount - (rangeIdx + 1) * RANGE_SIZE + 1);
+      } else {
+        start = rangeIdx * RANGE_SIZE + 1;
+        end = Math.min((rangeIdx + 1) * RANGE_SIZE, totalCount);
+      }
+      return start === end ? String(start) : start + "\u2013" + end;
+    }
+
+    function syncRangePillLabels(totalCount) {
+      for (var i = 0; i < pillButtons.length; i++) {
+        pillButtons[i].textContent = formatRangePillLabel(i, totalCount, activeSort);
+      }
+      lastPillSort = activeSort;
+    }
+
     function renderRangePills(totalCount) {
       if (!rangeContainer) return;
       if (activeQuery || totalCount <= RANGE_SIZE) {
@@ -322,6 +343,7 @@
           }
           pillButtons = [];
           lastPillTotalCount = -1;
+          lastPillSort = null;
           pillsVisible = false;
         }
         return;
@@ -329,6 +351,9 @@
       var rangeCount = Math.ceil(totalCount / RANGE_SIZE);
       if (activeRange >= rangeCount) activeRange = 0;
       if (totalCount === lastPillTotalCount && pillButtons.length === rangeCount) {
+        if (lastPillSort !== activeSort) {
+          syncRangePillLabels(totalCount);
+        }
         syncRangePillSelection();
         if (!pillsVisible) {
           rangeContainer.classList.remove("hidden");
@@ -338,16 +363,15 @@
         return;
       }
       lastPillTotalCount = totalCount;
+      lastPillSort = activeSort;
       pillButtons = [];
       var frag = document.createDocumentFragment();
       for (var r = 0; r < rangeCount; r++) {
         (function (rangeIdx) {
-          var start = rangeIdx * RANGE_SIZE + 1;
-          var end = Math.min((rangeIdx + 1) * RANGE_SIZE, totalCount);
           var btn = document.createElement("button");
           btn.type = "button";
           btn.dataset.epRange = String(rangeIdx);
-          btn.textContent = start + "\u2013" + end;
+          btn.textContent = formatRangePillLabel(rangeIdx, totalCount, activeSort);
           btn.addEventListener("click", function () {
             flushPendingSearch();
             activeRange = rangeIdx;
@@ -681,6 +705,19 @@
     var toggleBtn = document.querySelector("[data-bangumi-synopsis-toggle]");
     var synopsisEl = document.querySelector("[data-bangumi-synopsis-text]");
     if (!toggleBtn || !synopsisEl) return;
+
+    function syncVisibility() {
+      if (toggleBtn.getAttribute("aria-expanded") === "true") {
+        toggleBtn.classList.remove("hidden");
+        return;
+      }
+      var ch = Number(synopsisEl.clientHeight);
+      var sh = Number(synopsisEl.scrollHeight);
+      if (Number.isFinite(ch) && Number.isFinite(sh) && (ch > 0 || sh > 0)) {
+        toggleBtn.classList.toggle("hidden", sh <= ch + 1);
+      }
+    }
+
     toggleBtn.addEventListener("click", function () {
       var expanded = toggleBtn.getAttribute("aria-expanded") === "true";
       var next = !expanded;
@@ -689,7 +726,13 @@
       toggleBtn.textContent = next
         ? toggleBtn.dataset.labelLess || I18n.t("Show less")
         : toggleBtn.dataset.labelMore || I18n.t("Show more");
+      syncVisibility();
     });
+
+    syncVisibility();
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("resize", syncVisibility, { passive: true });
+    }
   }
 
   window.MikuBangumi = {

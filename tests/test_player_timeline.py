@@ -1271,6 +1271,10 @@ const bottomBar = new MockEl("div");
 bottomBar.setAttribute("data-skin-bottom", "");
 root.appendChild(bottomBar);
 
+const scrubber = new MockEl("div");
+scrubber.setAttribute("data-scrubber", "");
+bottomBar.appendChild(scrubber);
+
 const hudPill = new MockEl("div");
 hudPill.setAttribute("data-player-hud-pill", "");
 const hudIcon = new MockEl("span");
@@ -1411,6 +1415,17 @@ assert(hudText.textContent === "Shader Setup", "HUD should show previous chapter
 fireKey(docTarget, "ArrowRight", {{ shiftKey: true }});
 assert(video.currentTime === 180, "Shift+ArrowRight should jump to next chapter");
 assert(hudText.textContent === "Benchmarks", "HUD should show next chapter title");
+
+// Task 8: Shift+ArrowLeft/ArrowRight on scrubber must NOT be swallowed by scrubber's +-5s handler
+const scrubberShiftLeft = fireKey(scrubber, "ArrowLeft", {{ shiftKey: true }});
+assert(scrubberShiftLeft.defaultPrevented === false, "Scrubber must ignore Shift+ArrowLeft so it bubbles to jumpChapter");
+assert(video.currentTime === 180, "Scrubber Shift+ArrowLeft must not seek -5s");
+const scrubberShiftRight = fireKey(scrubber, "ArrowRight", {{ shiftKey: true }});
+assert(scrubberShiftRight.defaultPrevented === false, "Scrubber must ignore Shift+ArrowRight so it bubbles to jumpChapter");
+assert(video.currentTime === 180, "Scrubber Shift+ArrowRight must not seek +5s");
+const scrubberPlainRight = fireKey(scrubber, "ArrowRight");
+assert(scrubberPlainRight.defaultPrevented === true, "Plain ArrowRight on scrubber must still seek +5s");
+assert(video.currentTime === 185, "Plain ArrowRight on scrubber should seek +5s");
 
 mobileViewport = true;
 chaptersBtn.dispatchEvent(Object.assign(new Event("click"), {{ stopPropagation() {{}} }}));

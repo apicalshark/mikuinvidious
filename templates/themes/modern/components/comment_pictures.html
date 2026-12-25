@@ -3,7 +3,7 @@
     {% if pics %}
         {% set is_single = pics|length == 1 %}
         {% set grid_cols = "grid-cols-2 max-w-60" if pics|length in (2, 4) else "grid-cols-3 max-w-88" %}
-        <div class="comment-pictures mt-2 {{ 'inline-block' if is_single else 'grid gap-1.5 ' ~ grid_cols }}">
+        <div class="comment-pictures mt-2 {{ 'inline-block max-w-full' if is_single else 'grid gap-1.5 ' ~ grid_cols }}">
             {% for pic in pics %}
                 <a href="{{ pic.src }}"
                    target="_blank"

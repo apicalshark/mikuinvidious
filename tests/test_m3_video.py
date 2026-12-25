@@ -53,7 +53,11 @@ class TestM3Video(unittest.TestCase):
         )
         self.assertRegex(
             html,
-            r'data-live-chat-home\s+class="bg-surface-container-low\b',
+            r'data-live-chat-home\s+class="bg-surface-container-low\b[^"]*\bsticky\b[^"]*\btop-20\b',
+        )
+        self.assertNotRegex(
+            html,
+            r'data-live-chat-home\s+class="[^"]*\btop-6\b',
         )
         self.assertRegex(
             html,

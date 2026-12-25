@@ -215,13 +215,16 @@
       state.lastRenderedEnd = -1;
     }
 
-    function renderVirtualWindow(state) {
+    function renderVirtualWindow(state, overrideScrollTop) {
       const container = state.container;
       if (!container || !state.filtered.length) return;
       ensureVirtualShell(state, container);
 
       const total = state.filtered.length;
-      const scrollTop = container.scrollTop || 0;
+      const scrollTop =
+        typeof overrideScrollTop === "number" && Number.isFinite(overrideScrollTop)
+          ? Math.max(0, overrideScrollTop)
+          : container.scrollTop || 0;
       const viewH = container.clientHeight || (state.isDesktop ? 320 : 208);
       const start = Math.max(
         0,
@@ -398,6 +401,53 @@
       return -1;
     }
 
+    function getTranscriptScrollBehavior() {
+      if (
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ) {
+        return "auto";
+      }
+      return "smooth";
+    }
+
+    function applyContainerScrollTop(container, targetTop, behavior) {
+      if (!container) return;
+      if (typeof container.scrollTo === "function") {
+        try {
+          container.scrollTo({ top: targetTop, behavior });
+          return;
+        } catch {}
+      }
+      container.scrollTop = targetTop;
+    }
+
+    function scrollContainerToCue(container, nextBtn) {
+      if (!container || !nextBtn) return;
+      const listH = container.clientHeight || 0;
+      if (listH <= 0) return;
+      if (
+        typeof container.getBoundingClientRect !== "function" ||
+        typeof nextBtn.getBoundingClientRect !== "function"
+      ) {
+        return;
+      }
+      const listRect = container.getBoundingClientRect();
+      const btnRect = nextBtn.getBoundingClientRect();
+      if (btnRect.top >= listRect.top && btnRect.bottom <= listRect.bottom) {
+        return;
+      }
+      const curTop = container.scrollTop || 0;
+      const rawTop =
+        btnRect.top < listRect.top
+          ? curTop + (btnRect.top - listRect.top)
+          : curTop + (btnRect.bottom - listRect.bottom);
+      const maxScroll = Math.max(0, (container.scrollHeight || 0) - listH);
+      const targetTop = Math.max(0, Math.min(maxScroll, rawTop));
+      applyContainerScrollTop(container, targetTop, getTranscriptScrollBehavior());
+    }
+
     function syncActiveCue(currentTime) {
       const desktopVis = isDesktopVisible();
       const mobileVis = isMobileVisible();
@@ -413,6 +463,7 @@
 
       if (desktopVis) {
         let nextBtn = activeIdx >= 0 ? desktopState.btnMap.get(activeIdx) || null : null;
+        let jumpedContainer = false;
         if (desktopState.activeBtn && desktopState.activeBtn !== nextBtn) {
           setBtnActive(desktopState.activeBtn, false);
         }
@@ -423,25 +474,36 @@
           desktopState.container &&
           desktopState.filtered.length > 0
         ) {
-          const filteredPos = findFilteredPosByCueIndex(desktopState.filtered, activeIdx);
-          if (filteredPos >= 0) {
-            const viewH = desktopState.container.clientHeight || 320;
-            const targetTop = Math.max(
-              0,
-              filteredPos * TRANSCRIPT_ROW_HEIGHT - Math.floor(viewH / 3)
-            );
-            desktopState.container.scrollTop = targetTop;
-            cancelPendingViewRender(desktopState);
-            renderVirtualWindow(desktopState);
-            nextBtn = desktopState.btnMap.get(activeIdx) || null;
+          const rawH = desktopState.container.clientHeight;
+          const listH = rawH === 0 ? 0 : rawH || 320;
+          if (listH > 0) {
+            const filteredPos = findFilteredPosByCueIndex(desktopState.filtered, activeIdx);
+            if (filteredPos >= 0) {
+              const totalH = Math.max(
+                desktopState.container.scrollHeight || 0,
+                desktopState.filtered.length * TRANSCRIPT_ROW_HEIGHT
+              );
+              const maxScroll = Math.max(0, totalH - listH);
+              const targetTop = Math.max(
+                0,
+                Math.min(maxScroll, filteredPos * TRANSCRIPT_ROW_HEIGHT - Math.floor(listH / 3))
+              );
+              applyContainerScrollTop(
+                desktopState.container,
+                targetTop,
+                getTranscriptScrollBehavior()
+              );
+              cancelPendingViewRender(desktopState);
+              renderVirtualWindow(desktopState, targetTop);
+              nextBtn = desktopState.btnMap.get(activeIdx) || null;
+              jumpedContainer = true;
+            }
           }
         }
         if (nextBtn) {
           setBtnActive(nextBtn, true);
-          if (transcriptAutoscrollActive && typeof nextBtn.scrollIntoView === "function") {
-            try {
-              nextBtn.scrollIntoView({ block: "nearest", behavior: "smooth" });
-            } catch {}
+          if (transcriptAutoscrollActive && !jumpedContainer && desktopState.container) {
+            scrollContainerToCue(desktopState.container, nextBtn);
           }
         }
         desktopState.activeBtn = nextBtn;
@@ -636,6 +698,15 @@
         }
         bindListDelegation(els.list);
         bindListScroll(els.list, desktopState);
+        if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+          window.addEventListener(
+            "resize",
+            () => {
+              if (isDesktopVisible()) scheduleVirtualRender(desktopState);
+            },
+            { passive: true, signal }
+          );
+        }
       }
     }
 
@@ -745,6 +816,13 @@
       }
     }
 
+    function refreshWindow() {
+      if (isDesktopVisible() && desktopState.container && desktopState.filtered.length > 0) {
+        cancelPendingViewRender(desktopState);
+        renderVirtualWindow(desktopState);
+      }
+    }
+
     return {
       init,
       toggleDesktop,
@@ -753,6 +831,7 @@
       openPanel,
       activateInDrawer,
       refreshForTrack,
+      refreshWindow,
       onTrackLoad,
       syncActiveCue,
       isExpanded: () => transcriptExpanded,
@@ -1044,6 +1123,15 @@
           signal,
         });
       }
+      if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+        window.addEventListener(
+          "resize",
+          () => {
+            if (expanded) scheduleRender();
+          },
+          { passive: true, signal }
+        );
+      }
     }
 
     function setComments(comments) {
@@ -1180,6 +1268,22 @@
       return list;
     }
 
+    function scheduleActivePanelRefresh() {
+      const refresh = () => {
+        if (!drawerOpen) return;
+        if (activeDrawerPanelKey === "transcript") {
+          getTranscriptCtrl()?.refreshWindow?.();
+        } else if (activeDrawerPanelKey === "danmaku") {
+          getDanmakuListCtrl()?.renderWindow?.();
+        }
+      };
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(refresh);
+      } else {
+        refresh();
+      }
+    }
+
     function activatePanel(key) {
       if (!reparentedPanels.length) return;
       const target = reparentedPanels.find((p) => p.key === key) || reparentedPanels[0];
@@ -1207,6 +1311,9 @@
           btn.classList.toggle("text-white", isOn);
           btn.classList.toggle("text-white/65", !isOn);
         });
+      }
+      if (drawerOpen) {
+        scheduleActivePanelRefresh();
       }
     }
 
@@ -1313,6 +1420,7 @@
       drawerOpen = true;
       onDrawerStateChange(true);
       showControls(false);
+      scheduleActivePanelRefresh();
       if (isLive && reparentedEl) {
         reparentedEl.scrollTop = reparentedEl.scrollHeight;
       }

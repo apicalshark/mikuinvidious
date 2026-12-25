@@ -297,6 +297,8 @@
       updatePreview();
     }
 
+    var modalBinding = null;
+
     function isOpen() {
       return !backdrop.classList.contains("hidden");
     }
@@ -305,6 +307,7 @@
       if (!isOpen()) return;
       backdrop.classList.add("hidden");
       backdrop.classList.remove("flex");
+      modalBinding?.notifyClose?.();
       if (triggerEl && typeof triggerEl.focus === "function") {
         triggerEl.focus();
       }
@@ -328,6 +331,7 @@
       updatePreview();
       backdrop.classList.remove("hidden");
       backdrop.classList.add("flex");
+      modalBinding?.notifyOpen?.();
       copyBtn.focus();
     }
 
@@ -402,7 +406,7 @@
 
     closeBtn.addEventListener("click", close);
 
-    window.helpers.bindModalDialog({
+    modalBinding = window.helpers.bindModalDialog({
       backdrop: backdrop,
       dialog: dialog,
       isOpen: isOpen,
