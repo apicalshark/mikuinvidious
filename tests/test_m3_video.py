@@ -2178,3 +2178,49 @@ class VideoMetadataValidationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("[data-player-drawer],\n[data-mobile-sheet-panel]", css)
         self.assertIn("--md-sys-color-on-surface: #f4f4f5;", css)
         self.assertNotIn("[data-player-drawer] .text-on-surface {", css)
+
+    def test_dash_player_skips_resolving_overlay_and_themes_autoplay_button(self):
+        helper = TestM3Video()
+        helper.setUp()
+        template = helper.env.get_template("themes/modern/components/player_part.html")
+        base_ctx = {
+            "vid": "BV1dash",
+            "idx": 0,
+            "vinfo": {"bvid": "BV1dash", "title": "DASH Test", "pic": ""},
+            "supported_src": [],
+            "is_live": False,
+            "is_dash": True,
+            "dash_url": "/proxy/dash/BV1dash_0.mpd",
+            "subtitles": [],
+            "paywall": False,
+            "is_audio": False,
+            "download_options": None,
+            "is_progressive_audio": False,
+            "ato": False,
+            "ep_id": None,
+            "csp_nonce": "nonce",
+        }
+        rendered_dash = template.render(**base_ctx)
+        self.assertNotIn("Resolving video URL...", rendered_dash)
+        self.assertIn('data-dash-url="/proxy/dash/BV1dash_0.mpd"', rendered_dash)
+        autoplay_pos = rendered_dash.index('id="autoplay-overlay"')
+        autoplay_tag = rendered_dash[autoplay_pos : rendered_dash.index(">", autoplay_pos)]
+        self.assertIn("bg-black/40", autoplay_tag)
+
+        rendered_audio = template.render(**dict(base_ctx, is_audio=True))
+        self.assertNotIn("Resolving video URL...", rendered_audio)
+        audio_autoplay_pos = rendered_audio.index('id="autoplay-overlay"')
+        audio_autoplay_tag = rendered_audio[audio_autoplay_pos : rendered_audio.index(">", audio_autoplay_pos)]
+        self.assertIn("bg-surface/65 dark:bg-black/60", audio_autoplay_tag)
+
+        rendered_unresolved = template.render(**dict(base_ctx, is_dash=False, dash_url=""))
+        self.assertIn("Resolving video URL...", rendered_unresolved)
+
+        css = PLAYER_CSS.read_text(encoding="utf-8")
+        btn_start = css.index("#autoplay-unlock-btn {")
+        btn_end = css.index("}", btn_start)
+        btn_block = css[btn_start : btn_end + 1]
+        self.assertNotIn("!important", btn_block)
+        self.assertIn("#autoplay-unlock-btn:hover {", css)
+        self.assertIn('[data-audio-mode="true"] #autoplay-unlock-btn {', css)
+        self.assertIn('.dark [data-audio-mode="true"] #autoplay-unlock-btn {', css)
