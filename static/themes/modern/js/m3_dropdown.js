@@ -23,6 +23,8 @@
       menu.style.right = "";
       menu.style.transform = "";
       menu.style.maxHeight = "";
+      menu.style.overflowY = "";
+      menu.style.overscrollBehavior = "";
       menu.classList.remove("bottom-full", "mb-2");
       menu.classList.add("top-full", "mt-2");
 
@@ -48,6 +50,30 @@
         var triggerRect = trigger.getBoundingClientRect();
         var boundTop = 0;
         var boundBottom = vh;
+        if (typeof document !== "undefined" && typeof document.querySelector === "function") {
+          var stickyHeader =
+            document.querySelector("header.sticky") || document.querySelector("header");
+          if (stickyHeader && typeof stickyHeader.getBoundingClientRect === "function") {
+            var isHeaderSticky = Boolean(
+              stickyHeader.classList &&
+              typeof stickyHeader.classList.contains === "function" &&
+              stickyHeader.classList.contains("sticky")
+            );
+            if (!isHeaderSticky && typeof window.getComputedStyle === "function") {
+              var headerStyle = window.getComputedStyle(stickyHeader);
+              var headerPos = headerStyle ? headerStyle.position || "" : "";
+              isHeaderSticky = headerPos === "sticky" || headerPos === "fixed";
+            }
+            var triggerInHeader =
+              typeof stickyHeader.contains === "function" && stickyHeader.contains(trigger);
+            if (isHeaderSticky && !triggerInHeader) {
+              var headerRect = stickyHeader.getBoundingClientRect();
+              if (headerRect && headerRect.height > 0 && headerRect.bottom > 0) {
+                boundTop = Math.max(boundTop, headerRect.bottom);
+              }
+            }
+          }
+        }
         if (typeof window.getComputedStyle === "function") {
           var ancestor = trigger.parentElement;
           while (ancestor && ancestor !== document.body && ancestor !== document.documentElement) {
@@ -73,9 +99,13 @@
           menu.classList.add("bottom-full", "mb-2");
           if (rect.height > spaceAbove && spaceAbove > 0) {
             menu.style.maxHeight = Math.floor(spaceAbove) + "px";
+            menu.style.overflowY = "auto";
+            menu.style.overscrollBehavior = "contain";
           }
         } else if (rect.height > spaceBelow && spaceBelow > 0) {
           menu.style.maxHeight = Math.floor(spaceBelow) + "px";
+          menu.style.overflowY = "auto";
+          menu.style.overscrollBehavior = "contain";
         }
       }
     },
@@ -86,6 +116,8 @@
       menu.style.right = "";
       menu.style.transform = "";
       menu.style.maxHeight = "";
+      menu.style.overflowY = "";
+      menu.style.overscrollBehavior = "";
       menu.classList.remove("bottom-full", "mb-2");
       menu.classList.add("top-full", "mt-2");
     },

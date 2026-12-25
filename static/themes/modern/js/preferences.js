@@ -364,10 +364,22 @@
           if (swatchActiveStates[index] !== match) {
             swatchActiveStates[index] = match;
             if (match) {
-              sw.classList.add("active", "ring-2", "ring-offset-2", "ring-primary");
+              sw.classList.add(
+                "active",
+                "ring-2",
+                "ring-offset-2",
+                "ring-offset-surface-container",
+                "ring-primary"
+              );
               sw.setAttribute("aria-checked", "true");
             } else {
-              sw.classList.remove("active", "ring-2", "ring-offset-2", "ring-primary");
+              sw.classList.remove(
+                "active",
+                "ring-2",
+                "ring-offset-2",
+                "ring-offset-surface-container",
+                "ring-primary"
+              );
               sw.setAttribute("aria-checked", "false");
             }
           }

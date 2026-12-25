@@ -657,6 +657,7 @@
         if (allEntries.length === 0) return;
         if (typeof clearDialog.showModal === "function") {
           clearDialog.showModal();
+          window.helpers?.registerOverlay?.(clearDialog);
         } else if (window.confirm(I18n.t("Clear all locally saved watch history?"))) {
           finalizePendingRemoval();
           H.clearAll().then(() => {
@@ -664,6 +665,24 @@
             render();
             showStatus(I18n.t("Watch history cleared."), false);
           });
+        }
+      });
+
+      clearDialog.addEventListener("close", () => {
+        window.helpers?.unregisterOverlay?.(clearDialog);
+      });
+
+      clearDialog.addEventListener("click", (e) => {
+        if (!e || (e.clientX === 0 && e.clientY === 0)) return;
+        if (typeof clearDialog.getBoundingClientRect !== "function") return;
+        const rect = clearDialog.getBoundingClientRect();
+        if (
+          e.clientX < rect.left ||
+          e.clientX > rect.right ||
+          e.clientY < rect.top ||
+          e.clientY > rect.bottom
+        ) {
+          clearDialog.close();
         }
       });
 

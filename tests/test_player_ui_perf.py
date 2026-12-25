@@ -1344,6 +1344,291 @@ function mountCtrl() {{
 """
         assert_node_script(self, script)
 
+    def test_transcript_variable_heights_keyed_reuse_and_mobile_sync(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+const {{ MockEl, createMockFragment }} = require({str(DOM_MOCK_PATH)!r});
+
+const body = new MockEl("body");
+const trCard = new MockEl("div"); trCard.id = "transcript-card";
+const trToggle = new MockEl("button"); trToggle.id = "transcript-toggle";
+const trBody = new MockEl("div"); trBody.id = "transcript-body"; trBody.classList.add("hidden");
+const trAuto = new MockEl("button"); trAuto.id = "transcript-autoscroll"; trAuto.setAttribute("aria-pressed", "true");
+const trList = new MockEl("div"); trList.id = "transcript-list";
+trList.clientHeight = 200;
+trList.clientWidth = 320;
+trList.scrollTop = 0;
+trCard.appendChild(trToggle);
+trCard.appendChild(trBody);
+trBody.appendChild(trAuto);
+trBody.appendChild(trList);
+body.appendChild(trCard);
+
+const mobileSection = new MockEl("div");
+const mobilePanel = new MockEl("div");
+body.appendChild(mobileSection);
+body.appendChild(mobilePanel);
+
+const doc = Object.assign(new EventTarget(), {{
+  body,
+  activeElement: null,
+  createElement: (tag) => new MockEl(tag),
+  createDocumentFragment: () => createMockFragment(),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+
+const observers = [];
+class FakeResizeObserver {{
+  constructor(cb) {{
+    this.cb = cb;
+    this.targets = new Set();
+    this.disconnected = false;
+    observers.push(this);
+  }}
+  observe(el) {{ this.targets.add(el); }}
+  unobserve(el) {{ this.targets.delete(el); }}
+  disconnect() {{ this.targets.clear(); this.disconnected = true; }}
+}}
+
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  Element: MockEl,
+  Event,
+  AbortController,
+  ResizeObserver: FakeResizeObserver,
+  I18n: {{ t: (k) => k }},
+  helpers: {{ formatDuration: (s) => String(Math.floor(s)) }},
+  matchMedia: () => ({{ matches: false }}),
+  requestAnimationFrame: (cb) => {{ cb(Date.now()); return 1; }},
+  cancelAnimationFrame: () => {{}},
+  setTimeout,
+  clearTimeout,
+}});
+win.window = win;
+win.globalThis = win;
+
+const ctx = vm.createContext(win);
+vm.runInContext(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"), ctx);
+
+const video = {{ currentTime: 0, paused: false }};
+const cues = Array.from({{ length: 80 }}, (_, i) => ({{
+  startTime: i * 3,
+  endTime: i * 3 + 2.5,
+  text: i % 5 === 0 ? "Wrapped long cue " + i + " ".repeat(20) : "Short " + i,
+}}));
+const track = {{ label: "English", language: "en", cues }};
+const ac = new AbortController();
+
+const ctrl = win.MikuPlayerUIPanels.createTranscriptController({{
+  video,
+  signal: ac.signal,
+  subtitleEntries: [{{ track, label: "English", lang: "en" }}],
+  getPrimaryCaptionTrack: () => track,
+  getOriginalCueTiming: (cue) => ({{ startTime: cue.startTime, endTime: cue.endTime }}),
+  stripCueFormatting: (text) => String(text || ""),
+  canSeek: () => true,
+  updateScrubberVisual: () => {{}},
+  isMobileSheetOpen: () => true,
+  getMobileSheetMode: () => "captions",
+  closeMobileSheet: () => {{}},
+  isFullscreen: () => false,
+  openDrawer: () => {{}},
+  isDrawerTranscriptActive: () => false,
+  mobileTranscriptSection: mobileSection,
+  mobileTranscriptPanel: mobilePanel,
+}});
+ctrl.init();
+ctrl.toggleDesktop();
+
+const desktopScrollCalls = [];
+trList.scrollTo = (opts) => {{
+  desktopScrollCalls.push(opts);
+  trList.scrollTop = opts.top;
+}};
+
+const cue2Before = trList.querySelector('button[data-transcript-cue="2"]');
+assert.ok(cue2Before);
+doc.activeElement = cue2Before;
+
+trList.scrollTop = 100;
+trList.dispatchEvent(new Event("scroll"));
+const cue2After = trList.querySelector('button[data-transcript-cue="2"]');
+assert.strictEqual(cue2After, cue2Before);
+
+const rowObserver = observers.find((o) => o.targets.has(cue2After));
+assert.ok(rowObserver);
+cue2After.offsetHeight = 140;
+trList.scrollTop = 400;
+rowObserver.cb([{{ target: cue2After }}]);
+assert.strictEqual(trList.scrollTop, 440);
+
+ctrl.onMobileExpand();
+ctrl.ensureMobileDom();
+const mobileList = mobilePanel.querySelector("[data-mobile-transcript-list]");
+assert.ok(mobileList);
+mobileList.clientHeight = 200;
+mobileList.scrollTop = 0;
+const mobileScrollCalls = [];
+mobileList.scrollTo = (opts) => {{
+  mobileScrollCalls.push(opts);
+  mobileList.scrollTop = opts.top;
+}};
+
+video.currentTime = 180;
+ctrl.syncActiveCue(180);
+assert.ok(desktopScrollCalls.length >= 1);
+assert.strictEqual(desktopScrollCalls[desktopScrollCalls.length - 1].behavior, "auto");
+assert.ok(mobileScrollCalls.length >= 1);
+assert.strictEqual(mobileScrollCalls[mobileScrollCalls.length - 1].behavior, "auto");
+
+const dmCard = new MockEl("div"); dmCard.id = "danmaku-list-card";
+const dmToggle = new MockEl("button"); dmToggle.id = "danmaku-list-toggle";
+const dmBody = new MockEl("div"); dmBody.id = "danmaku-list-body"; dmBody.classList.add("hidden");
+const dmViewport = new MockEl("div"); dmViewport.id = "danmaku-list-viewport";
+dmViewport.clientHeight = 160;
+dmViewport.scrollTop = 0;
+const dmSpacer = new MockEl("div"); dmSpacer.id = "danmaku-list-spacer";
+const dmItems = new MockEl("div"); dmItems.id = "danmaku-list-items";
+dmSpacer.appendChild(dmItems);
+dmViewport.appendChild(dmSpacer);
+dmBody.appendChild(dmViewport);
+dmCard.appendChild(dmToggle);
+dmCard.appendChild(dmBody);
+body.appendChild(dmCard);
+
+const dmCtrl = win.MikuPlayerUIPanels.createDanmakuListController({{
+  video,
+  signal: ac.signal,
+  isLive: false,
+  isAudio: false,
+  canSeek: () => true,
+  updateScrubberVisual: () => {{}},
+  getDanmakuSettings: () => ({{ blockedKeywords: [] }}),
+  normalizeDanmakuKeywords: (k) => k || [],
+  updateDanmakuSettings: () => {{}},
+  showHud: () => {{}},
+}});
+video.currentTime = 0;
+dmCtrl.init();
+dmCtrl.setComments(Array.from({{ length: 60 }}, (_, i) => ({{ time: i * 2, text: "DM " + i, uid: "u" + i }})));
+dmCtrl.toggleDesktop();
+const dmRow2Before = dmItems.querySelector('[data-danmaku-row="2"]');
+assert.ok(dmRow2Before);
+dmViewport.scrollTop = 40;
+dmViewport.dispatchEvent(new Event("scroll"));
+const dmRow2After = dmItems.querySelector('[data-danmaku-row="2"]');
+assert.strictEqual(dmRow2After, dmRow2Before);
+dmCtrl.destroy();
+
+ctrl.destroy();
+assert.ok(observers.every((o) => o.disconnected));
+ac.abort();
+"""
+        assert_node_script(self, script)
+
+    def test_fullscreen_drawer_title_sync_and_late_source_mounting(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+const {{ MockEl, createMockFragment }} = require({str(DOM_MOCK_PATH)!r});
+
+const body = new MockEl("body");
+const drawer = new MockEl("aside");
+drawer.classList.add("hidden");
+const drawerTitle = new MockEl("span");
+drawerTitle.setAttribute("data-player-drawer-title", "");
+const drawerTabs = new MockEl("div");
+const drawerBody = new MockEl("div");
+drawer.appendChild(drawerTitle);
+drawer.appendChild(drawerTabs);
+drawer.appendChild(drawerBody);
+body.appendChild(drawer);
+
+const playlistHome = new MockEl("div");
+playlistHome.setAttribute("data-playlist-home", "");
+const playlistContent = new MockEl("div");
+playlistContent.setAttribute("data-playlist-content", "");
+playlistHome.appendChild(playlistContent);
+body.appendChild(playlistHome);
+
+const transcriptHome = new MockEl("div");
+transcriptHome.setAttribute("data-transcript-home", "");
+const transcriptContent = new MockEl("div");
+transcriptContent.setAttribute("data-transcript-content", "");
+transcriptHome.appendChild(transcriptContent);
+body.appendChild(transcriptHome);
+
+const doc = Object.assign(new EventTarget(), {{
+  body,
+  createElement: (tag) => new MockEl(tag),
+  createDocumentFragment: () => createMockFragment(),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  Element: MockEl,
+  Event,
+  AbortController,
+  I18n: {{ t: (k) => k }},
+}});
+win.window = win;
+win.globalThis = win;
+
+const ctx = vm.createContext(win);
+vm.runInContext(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"), ctx);
+
+const subtitleEntries = [];
+const drawerCtrl = win.MikuPlayerUIPanels.createFullscreenDrawerController({{
+  drawer,
+  drawerTabs,
+  drawerBody,
+  drawerToggleBtn: new MockEl("button"),
+  drawerCloseBtn: null,
+  isFullscreen: () => true,
+  isLive: false,
+  subtitleEntries,
+  getDanmakuCommentsLength: () => 0,
+  getTranscriptCtrl: () => ({{ activateInDrawer: () => {{}}, refreshWindow: () => {{}}, restoreExpandedState: () => {{}} }}),
+  getDanmakuListCtrl: () => null,
+  isSettingsOpen: () => false,
+  closeSettings: () => {{}},
+  isChaptersOpen: () => false,
+  closeChapters: () => {{}},
+  showControls: () => {{}},
+  scheduleIdle: () => {{}},
+  onDrawerStateChange: () => {{}},
+}});
+
+drawerCtrl.open();
+assert.strictEqual(drawerTitle.textContent, "Playlist");
+assert.strictEqual(drawer.getAttribute("aria-label"), "Playlist");
+assert.strictEqual(drawerTabs.classList.contains("hidden"), true);
+
+subtitleEntries.push({{ label: "English", lang: "en" }});
+drawerCtrl.mountContent();
+assert.strictEqual(drawerTabs.classList.contains("hidden"), false);
+assert.strictEqual(drawerCtrl.getActivePanelKey(), "playlist");
+assert.strictEqual(drawerTitle.textContent, "Playlist");
+
+const trTab = drawerTabs.querySelector('[data-drawer-tab="transcript"]');
+assert.ok(trTab);
+trTab.dispatchEvent(new Event("click"));
+assert.strictEqual(drawerCtrl.getActivePanelKey(), "transcript");
+assert.strictEqual(drawerTitle.textContent, "Transcript");
+assert.strictEqual(drawer.getAttribute("aria-label"), "Transcript");
+
+drawerCtrl.restoreContent();
+"""
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()

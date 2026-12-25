@@ -57,12 +57,14 @@ video#player::cue {
 }
 
 .miku-caption-stage {
-  transition: transform 200ms ease-out;
-  transform: translateY(var(--miku-cue-offset, 0rem));
+  --miku-caption-bottom: min(calc(1rem - var(--miku-cue-offset, 0rem)), 35%);
+  bottom: var(--miku-caption-bottom);
+  max-height: calc(100% - var(--miku-caption-bottom) - 0.5rem);
+  transition: bottom 200ms ease-out;
 }
 
 #miku-player:has([data-skin-bottom][data-visible]) .miku-caption-stage {
-  transform: translateY(calc(-4.25rem + var(--miku-cue-offset, 0rem)));
+  --miku-caption-bottom: min(calc(5.25rem - var(--miku-cue-offset, 0rem)), 45%);
 }
 
 .miku-caption-cue {

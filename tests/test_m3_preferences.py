@@ -472,3 +472,14 @@ for (const id of prefOnlyIds) {{
 assert.ok(win.MikuThemes && typeof win.MikuThemes.setThemeModeSync === "function");
 """
         assert_node_script(self, script)
+
+    def test_ring_offset_colors_match_surfaces(self):
+        base_html = BASE_HTML.read_text(encoding="utf-8")
+        self.assertIn("focus:ring-offset-background", base_html)
+
+        tw_css = (ROOT / "static" / "themes" / "modern" / "css" / "tailwind-input.css").read_text(encoding="utf-8")
+        self.assertIn('[class*="ring-offset-"]', tw_css)
+        self.assertIn("--tw-ring-offset-color: var(--md-sys-color-surface);", tw_css)
+
+        pref_js = PREFERENCES_JS.read_text(encoding="utf-8")
+        self.assertGreaterEqual(pref_js.count("ring-offset-surface-container"), 2)

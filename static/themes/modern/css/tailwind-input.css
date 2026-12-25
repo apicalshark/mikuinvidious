@@ -34,6 +34,10 @@
     cursor: pointer;
   }
 
+  [class*="ring-offset-"] {
+    --tw-ring-offset-color: var(--md-sys-color-surface);
+  }
+
   :where(a, button, input, select, textarea, summary, [tabindex], [role="button"]):focus-visible {
     outline: var(--focus-ring-width) solid var(--focus-ring-color);
     outline-offset: var(--focus-ring-offset);

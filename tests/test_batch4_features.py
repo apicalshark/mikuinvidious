@@ -968,6 +968,104 @@ window.MikuLightbox.close();
 """
         assert_node_script(self, script)
 
+    def test_lightbox_overlay_keydown_and_pinch_drag_guards(self):
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const body = new MockEl("body");
+const doc = Object.assign(new EventTarget(), {{
+  body,
+  activeElement: null,
+  readyState: "complete",
+  createElement: (tag) => new MockEl(tag),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  innerWidth: 800,
+  innerHeight: 600,
+  matchMedia: () => ({{ matches: false }}),
+}});
+globalThis.document = doc;
+globalThis.window = win;
+globalThis.I18n = {{ t: (s) => s }};
+
+vm.runInThisContext(fs.readFileSync({str(JS_DIR / "_helpers.js")!r}, "utf8"));
+vm.runInThisContext(fs.readFileSync({str(JS_DIR / "lightbox.js")!r}, "utf8"));
+
+window.MikuLightbox.open([
+  {{ src: "/proxy/pic/a.jpg", alt: "A" }},
+  {{ src: "/proxy/pic/b.jpg", alt: "B" }},
+  {{ src: "/proxy/pic/c.jpg", alt: "C" }},
+], 0);
+
+const overlay = body.querySelector("#miku-lightbox");
+const img = overlay.querySelector("img");
+const stage = img.parentNode;
+stage.getBoundingClientRect = () => ({{ left: 0, top: 0, width: 400, height: 300 }});
+img.naturalWidth = 1000;
+img.naturalHeight = 800;
+
+let docKeySeen = false;
+doc.addEventListener("keydown", () => {{ docKeySeen = true; }});
+
+const rightEvt = new Event("keydown", {{ cancelable: true, bubbles: true }});
+rightEvt.key = "ArrowRight";
+overlay.dispatchEvent(rightEvt);
+assert.strictEqual(img.alt, "B");
+assert.strictEqual(docKeySeen, false);
+
+const rightBoth = new Event("keydown", {{ cancelable: true, bubbles: true }});
+rightBoth.key = "ArrowRight";
+overlay.dispatchEvent(rightBoth);
+doc.dispatchEvent(rightBoth);
+assert.strictEqual(img.alt, "C");
+
+const allBtns = overlay.querySelectorAll("button");
+const zoom1Btn = allBtns.find((b) => b.textContent === "1x");
+zoom1Btn.click();
+
+let releasedId = null;
+img.setPointerCapture = () => {{}};
+img.releasePointerCapture = (id) => {{ releasedId = id; }};
+
+const down1 = new Event("pointerdown", {{ cancelable: true }});
+down1.pointerId = 10;
+down1.clientX = 100;
+down1.clientY = 100;
+img.dispatchEvent(down1);
+
+const moveWrong = new Event("pointermove", {{ cancelable: true }});
+moveWrong.pointerId = 99;
+moveWrong.clientX = 200;
+moveWrong.clientY = 200;
+img.dispatchEvent(moveWrong);
+assert.strictEqual(img.style.transform, "");
+
+const pinchStart = new Event("touchstart");
+pinchStart.touches = [{{}}, {{}}];
+stage.dispatchEvent(pinchStart);
+assert.strictEqual(releasedId, 10);
+
+const moveAfterPinch = new Event("pointermove", {{ cancelable: true }});
+moveAfterPinch.pointerId = 10;
+moveAfterPinch.clientX = 250;
+moveAfterPinch.clientY = 250;
+img.dispatchEvent(moveAfterPinch);
+assert.strictEqual(img.style.transform, "");
+
+const escEvt = new Event("keydown", {{ cancelable: true, bubbles: true }});
+escEvt.key = "Escape";
+overlay.dispatchEvent(escEvt);
+assert.strictEqual(overlay.classList.contains("hidden"), true);
+"""
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()

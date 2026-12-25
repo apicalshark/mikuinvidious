@@ -57,6 +57,7 @@
   var panX = 0;
   var panY = 0;
   var dragging = false;
+  var activePointerId = null;
   var dragStartX = 0;
   var dragStartY = 0;
   var touchStartX = 0;
@@ -75,6 +76,7 @@
   var lastAppliedOneToOne = null;
   var lastAppliedFit = null;
   var lastAppliedCursor = "";
+  var handledKeydownEvents = typeof WeakSet === "function" ? new WeakSet() : null;
 
   function getScale() {
     if (zoomMode === "fit" || zoomMode === "1") return 1;
@@ -319,9 +321,24 @@
     }
   }
 
+  function cancelActiveDrag(releaseCapture) {
+    if (releaseCapture && activePointerId !== null && imgEl && imgEl.releasePointerCapture) {
+      try {
+        imgEl.releasePointerCapture(activePointerId);
+      } catch {
+        // Ignore capture release errors.
+      }
+    }
+    dragging = false;
+    activePointerId = null;
+    cancelGestureFrame();
+  }
+
   function showIndex(idx) {
     if (!items.length || !imgEl) return;
-    cancelGestureFrame();
+    cancelActiveDrag(true);
+    pinchActive = false;
+    touchSwipeDismissing = false;
     invalidateGeometry();
     currentIdx = ((idx % items.length) + items.length) % items.length;
     setZoom("fit");
@@ -366,6 +383,58 @@
       list.push(zoomBtns[i]);
     }
     return list;
+  }
+
+  function handleLightboxKeydown(ev) {
+    if (!overlay || overlay.classList.contains("hidden")) return;
+    if (handledKeydownEvents) {
+      if (handledKeydownEvents.has(ev)) return;
+      handledKeydownEvents.add(ev);
+    } else if (ev._mikuLightboxHandled) {
+      return;
+    } else {
+      ev._mikuLightboxHandled = true;
+    }
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      if (typeof ev.stopPropagation === "function") ev.stopPropagation();
+      close();
+    } else if (ev.key === "ArrowLeft" && items.length > 1) {
+      ev.preventDefault();
+      if (typeof ev.stopPropagation === "function") ev.stopPropagation();
+      showIndex(currentIdx - 1);
+    } else if (ev.key === "ArrowRight" && items.length > 1) {
+      ev.preventDefault();
+      if (typeof ev.stopPropagation === "function") ev.stopPropagation();
+      showIndex(currentIdx + 1);
+    } else if (ev.key === "+" || ev.key === "=") {
+      ev.preventDefault();
+      if (typeof ev.stopPropagation === "function") ev.stopPropagation();
+      var s = getScale();
+      setZoom(s < 1.5 ? "1.5" : "2");
+    } else if (ev.key === "-") {
+      ev.preventDefault();
+      if (typeof ev.stopPropagation === "function") ev.stopPropagation();
+      var cur = getScale();
+      setZoom(cur > 1.5 ? "1.5" : "fit");
+    } else if (ev.key === "0") {
+      ev.preventDefault();
+      if (typeof ev.stopPropagation === "function") ev.stopPropagation();
+      setZoom("fit");
+    } else if (ev.key === "Tab") {
+      ev.preventDefault();
+      if (typeof ev.stopPropagation === "function") ev.stopPropagation();
+      var focusables = getFocusableControls();
+      if (!focusables.length) return;
+      var idx = focusables.indexOf(document.activeElement);
+      var nextIdx =
+        idx === -1
+          ? ev.shiftKey
+            ? focusables.length - 1
+            : 0
+          : (idx + (ev.shiftKey ? -1 : 1) + focusables.length) % focusables.length;
+      focusables[nextIdx].focus();
+    }
   }
 
   function ensureOverlay() {
@@ -533,6 +602,7 @@
     });
     overlay.addEventListener("keydown", function (ev) {
       if (!overlay || overlay.classList.contains("hidden")) return;
+      handleLightboxKeydown(ev);
       if (typeof ev.stopPropagation === "function") {
         ev.stopPropagation();
       }
@@ -544,9 +614,11 @@
     });
 
     imgEl.addEventListener("pointerdown", function (ev) {
+      if (pinchActive || activePointerId !== null) return;
       measureGeometry();
       if (!canPan()) return;
       dragging = true;
+      activePointerId = ev.pointerId;
       dragStartX = ev.clientX - panX;
       dragStartY = ev.clientY - panY;
       if (imgEl.setPointerCapture) {
@@ -559,17 +631,22 @@
       applyZoomTransform();
     });
     imgEl.addEventListener("pointermove", function (ev) {
-      if (!dragging) return;
+      if (!dragging || pinchActive) return;
+      if (activePointerId !== null && ev.pointerId !== activePointerId) return;
       panX = ev.clientX - dragStartX;
       panY = ev.clientY - dragStartY;
       scheduleGestureTransform();
     });
-    imgEl.addEventListener("pointerup", function () {
+    imgEl.addEventListener("pointerup", function (ev) {
+      if (activePointerId !== null && ev.pointerId !== activePointerId) return;
+      activePointerId = null;
       if (!dragging) return;
       dragging = false;
       flushGestureTransform();
     });
-    imgEl.addEventListener("pointercancel", function () {
+    imgEl.addEventListener("pointercancel", function (ev) {
+      if (activePointerId !== null && ev.pointerId !== activePointerId) return;
+      activePointerId = null;
       dragging = false;
       flushGestureTransform();
     });
@@ -580,6 +657,7 @@
         if (ev.touches.length === 2) {
           pinchActive = true;
           touchSwipeDismissing = false;
+          cancelActiveDrag(true);
           pinchStartDist = touchDistance(ev.touches[0], ev.touches[1]);
           pinchStartScale = getScale();
           measureGeometry();
@@ -661,49 +739,7 @@
       { passive: true }
     );
 
-    document.addEventListener("keydown", function (ev) {
-      if (!overlay || overlay.classList.contains("hidden")) return;
-      if (ev.key === "Escape") {
-        ev.preventDefault();
-        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
-        close();
-      } else if (ev.key === "ArrowLeft" && items.length > 1) {
-        ev.preventDefault();
-        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
-        showIndex(currentIdx - 1);
-      } else if (ev.key === "ArrowRight" && items.length > 1) {
-        ev.preventDefault();
-        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
-        showIndex(currentIdx + 1);
-      } else if (ev.key === "+" || ev.key === "=") {
-        ev.preventDefault();
-        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
-        var s = getScale();
-        setZoom(s < 1.5 ? "1.5" : "2");
-      } else if (ev.key === "-") {
-        ev.preventDefault();
-        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
-        var cur = getScale();
-        setZoom(cur > 1.5 ? "1.5" : "fit");
-      } else if (ev.key === "0") {
-        ev.preventDefault();
-        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
-        setZoom("fit");
-      } else if (ev.key === "Tab") {
-        ev.preventDefault();
-        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
-        var focusables = getFocusableControls();
-        if (!focusables.length) return;
-        var idx = focusables.indexOf(document.activeElement);
-        var nextIdx =
-          idx === -1
-            ? ev.shiftKey
-              ? focusables.length - 1
-              : 0
-            : (idx + (ev.shiftKey ? -1 : 1) + focusables.length) % focusables.length;
-        focusables[nextIdx].focus();
-      }
-    });
+    document.addEventListener("keydown", handleLightboxKeydown);
 
     window.addEventListener("resize", function () {
       if (!isOpen()) return;
@@ -753,10 +789,10 @@
 
   function close() {
     if (!overlay || overlay.classList.contains("hidden")) return;
-    cancelGestureFrame();
+    cancelActiveDrag(true);
     invalidateGeometry();
-    dragging = false;
     pinchActive = false;
+    touchSwipeDismissing = false;
     loadSeq++;
     overlay.classList.add("hidden");
     overlay.classList.remove("flex");

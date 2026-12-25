@@ -892,3 +892,75 @@ assert.deepStrictEqual(reselectChanges, ["h1", "h1"], "fireOnReselect=true must 
         reader_src = reader_js.read_text(encoding="utf-8")
         self.assertIn("allowPlaceholder: true", reader_src)
         self.assertIn("fireOnReselect: true", reader_src)
+
+    def test_dropdown_vertical_scroll_clamp_and_sticky_header_offset(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const body = new MockEl("body");
+const header = new MockEl("header", {{ rect: {{ top: 0, bottom: 64, left: 0, right: 1280, width: 1280, height: 64 }} }});
+const dd = new MockEl("div");
+const trigger = new MockEl("button", {{ rect: {{ top: 200, bottom: 240, left: 100, right: 260, width: 160, height: 40 }} }});
+trigger.setAttribute("data-m3-dropdown-trigger", "");
+const menu = new MockEl("div");
+menu.setAttribute("data-m3-dropdown-menu", "");
+menu.classList.add("hidden");
+menu.scrollHeight = 400;
+menu.getBoundingClientRect = () => ({{ top: 240, bottom: 640, left: 100, right: 260, width: 160, height: 400 }});
+const opt = new MockEl("button");
+opt.setAttribute("role", "option");
+opt.setAttribute("data-m3-option", "");
+opt.setAttribute("data-m3-option-value", "a");
+menu.appendChild(opt);
+dd.appendChild(trigger);
+dd.appendChild(menu);
+body.appendChild(header);
+body.appendChild(dd);
+
+const doc = Object.assign(new EventTarget(), {{
+  body,
+  activeElement: null,
+  documentElement: new MockEl("html"),
+  createElement: (t) => new MockEl(t),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+MockEl.prototype.focus = function () {{ doc.activeElement = this; }};
+
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  Element: MockEl,
+  Event,
+  innerWidth: 1280,
+  innerHeight: 350,
+  getComputedStyle: (el) => ({{
+    position: el === header ? "sticky" : "static",
+    overflowY: "visible",
+    overflow: "visible",
+  }}),
+}});
+win.window = win;
+win.globalThis = win;
+
+const ctx = vm.createContext(win);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS.with_name("m3_dropdown.js"))!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r}, "utf8"), ctx);
+
+win.helpers.initM3Dropdown({{ dropdown: dd }});
+trigger.dispatchEvent(new Event("click"));
+
+assert.strictEqual(menu.classList.contains("bottom-full"), true);
+assert.strictEqual(menu.style.maxHeight, "128px");
+assert.strictEqual(menu.style.overflowY, "auto");
+assert.strictEqual(menu.style.overscrollBehavior, "contain");
+
+trigger.dispatchEvent(new Event("click"));
+assert.strictEqual(menu.style.maxHeight, "");
+assert.strictEqual(menu.style.overflowY, "");
+assert.strictEqual(menu.style.overscrollBehavior, "");
+"""
+        assert_node_script(self, script)

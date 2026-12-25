@@ -4,6 +4,7 @@
   const SEARCH_DEBOUNCE_MS = 130;
   const DANMAKU_ROW_HEIGHT = 32;
   const TRANSCRIPT_ROW_HEIGHT = 40;
+  const TRANSCRIPT_ROW_GAP = 4;
   const TRANSCRIPT_OVERSCAN = 8;
 
   function readTogglePressed(btn, fallback = true) {
@@ -68,14 +69,20 @@
         spacer: null,
         itemsEl: null,
         filtered: [],
+        heights: new Float64Array(0),
+        offsets: new Float64Array(1),
         datasetVersion: 0,
         lastRenderedVersion: -1,
         lastRenderedStart: -1,
         lastRenderedEnd: -1,
-        lastSpacerTotal: -1,
+        lastSpacerHeight: -1,
+        lastContainerWidth: 0,
         rafId: null,
         btnMap: new Map(),
         activeBtn: null,
+        rowResizeObserver: null,
+        containerResizeObserver: null,
+        observedBtns: new Set(),
       };
     }
 
@@ -88,6 +95,141 @@
           cancelAnimationFrame(state.rafId);
         }
         state.rafId = null;
+      }
+    }
+
+    function initViewHeights(state, count) {
+      const heights = new Float64Array(count);
+      const offsets = new Float64Array(count + 1);
+      let acc = 0;
+      for (let i = 0; i < count; i++) {
+        heights[i] = TRANSCRIPT_ROW_HEIGHT;
+        acc += TRANSCRIPT_ROW_HEIGHT;
+        offsets[i + 1] = acc;
+      }
+      state.heights = heights;
+      state.offsets = offsets;
+      state.lastSpacerHeight = -1;
+    }
+
+    function recomputeOffsetsFrom(state, fromIdx) {
+      const total = state.heights.length;
+      let acc = fromIdx > 0 ? state.offsets[fromIdx] : 0;
+      for (let i = fromIdx; i < total; i++) {
+        acc += state.heights[i];
+        state.offsets[i + 1] = acc;
+      }
+    }
+
+    function findOffsetIndex(offsets, total, y) {
+      if (total <= 0 || y <= 0) return 0;
+      if (y >= offsets[total]) return total;
+      let lo = 0;
+      let hi = total - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (offsets[mid + 1] > y) {
+          hi = mid;
+        } else {
+          lo = mid + 1;
+        }
+      }
+      return lo;
+    }
+
+    function disconnectViewObservers(state) {
+      if (state.rowResizeObserver) {
+        state.rowResizeObserver.disconnect();
+        state.rowResizeObserver = null;
+      }
+      if (state.containerResizeObserver) {
+        state.containerResizeObserver.disconnect();
+        state.containerResizeObserver = null;
+      }
+      state.observedBtns.clear();
+    }
+
+    function invalidateViewHeights(state) {
+      if (!state.filtered.length) return;
+      initViewHeights(state, state.filtered.length);
+      state.lastContainerWidth = state.container?.clientWidth || 0;
+      state.lastRenderedStart = -1;
+      state.lastRenderedEnd = -1;
+    }
+
+    function applyMeasuredHeights(state, updates) {
+      const total = state.heights.length;
+      if (!total || !updates.length) return false;
+      const curScrollTop = state.container ? state.container.scrollTop || 0 : 0;
+      const anchorIdx = curScrollTop > 0 ? findOffsetIndex(state.offsets, total, curScrollTop) : 0;
+      let minChanged = total;
+      let scrollDelta = 0;
+
+      for (let i = 0; i < updates.length; i++) {
+        const pos = updates[i][0];
+        const measuredH = updates[i][1];
+        if (pos < 0 || pos >= total || !(measuredH > 0)) continue;
+        const nextH = measuredH + (pos < total - 1 ? TRANSCRIPT_ROW_GAP : 0);
+        const prevH = state.heights[pos];
+        if (Math.abs(nextH - prevH) < 0.5) continue;
+        state.heights[pos] = nextH;
+        if (pos < minChanged) minChanged = pos;
+        if (curScrollTop > 0 && pos < anchorIdx) {
+          scrollDelta += nextH - prevH;
+        }
+      }
+
+      if (minChanged >= total) return false;
+      recomputeOffsetsFrom(state, minChanged);
+      const totalH = state.offsets[total];
+      if (state.spacer && totalH !== state.lastSpacerHeight) {
+        state.spacer.style.height = totalH + "px";
+        state.lastSpacerHeight = totalH;
+      }
+      if (state.itemsEl && state.lastRenderedStart >= 0 && state.lastRenderedStart <= total) {
+        state.itemsEl.style.transform = `translateY(${state.offsets[state.lastRenderedStart]}px)`;
+      }
+      if (scrollDelta !== 0 && state.container) {
+        state.container.scrollTop = Math.max(0, curScrollTop + scrollDelta);
+      }
+      return true;
+    }
+
+    function ensureResizeObservers(state) {
+      if (typeof ResizeObserver !== "function") return;
+      if (!state.rowResizeObserver) {
+        state.rowResizeObserver = new ResizeObserver((entries) => {
+          if (!state.container || !state.filtered.length) return;
+          const updates = [];
+          for (let i = 0; i < entries.length; i++) {
+            const entry = entries[i];
+            const el = entry.target;
+            const pos = Number(el?.dataset?.filteredPos);
+            if (!Number.isInteger(pos) || pos < 0 || pos >= state.filtered.length) continue;
+            const h =
+              (entry.borderBoxSize && entry.borderBoxSize[0]?.blockSize) ||
+              el.offsetHeight ||
+              entry.contentRect?.height ||
+              0;
+            if (h > 0) updates.push([pos, h]);
+          }
+          if (updates.length && applyMeasuredHeights(state, updates)) {
+            scheduleVirtualRender(state);
+          }
+        });
+      }
+      if (!state.containerResizeObserver && state.container) {
+        state.containerResizeObserver = new ResizeObserver(() => {
+          if (!state.container || !state.filtered.length) return;
+          const nextW = state.container.clientWidth || 0;
+          if (nextW > 0 && state.lastContainerWidth > 0 && nextW !== state.lastContainerWidth) {
+            invalidateViewHeights(state);
+            scheduleVirtualRender(state);
+          } else if (nextW > 0) {
+            state.lastContainerWidth = nextW;
+          }
+        });
+        state.containerResizeObserver.observe(state.container);
       }
     }
 
@@ -211,6 +353,25 @@
       btn.setAttribute("aria-current", active ? "true" : "false");
     }
 
+    function createTranscriptCueButton(item, filteredPos) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.dataset.transcriptCue = String(item.index);
+      btn.dataset.cueStart = String(item.startTime);
+      btn.dataset.filteredPos = String(filteredPos);
+      btn.className =
+        "w-full flex items-start gap-2.5 rounded-xl px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-surface-container-high cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary/50";
+      const ts = document.createElement("span");
+      ts.className = "shrink-0 font-mono text-[11px] font-medium text-primary tabular-nums pt-0.5";
+      ts.textContent = item.formattedTime;
+      const txt = document.createElement("span");
+      txt.className = "min-w-0 flex-1 text-on-surface leading-relaxed break-words";
+      txt.textContent = item.text;
+      btn.appendChild(ts);
+      btn.appendChild(txt);
+      return btn;
+    }
+
     function ensureVirtualShell(state, container) {
       if (
         state.container === container &&
@@ -218,8 +379,12 @@
         state.itemsEl &&
         state.spacer.parentNode === container
       ) {
+        ensureResizeObservers(state);
         return;
       }
+      disconnectViewObservers(state);
+      state.btnMap.clear();
+      state.activeBtn = null;
       container.innerHTML = "";
       const spacer = document.createElement("div");
       spacer.dataset.transcriptSpacer = "1";
@@ -232,10 +397,12 @@
       state.container = container;
       state.spacer = spacer;
       state.itemsEl = itemsEl;
-      state.lastSpacerTotal = -1;
+      state.lastSpacerHeight = -1;
       state.lastRenderedVersion = -1;
       state.lastRenderedStart = -1;
       state.lastRenderedEnd = -1;
+      state.lastContainerWidth = container.clientWidth || 0;
+      ensureResizeObservers(state);
     }
 
     function renderVirtualWindow(state, overrideScrollTop) {
@@ -244,30 +411,41 @@
       ensureVirtualShell(state, container);
 
       const total = state.filtered.length;
+      if (state.heights.length !== total || state.offsets.length !== total + 1) {
+        initViewHeights(state, total);
+      }
+
+      const curW = container.clientWidth || 0;
+      if (curW > 0 && state.lastContainerWidth > 0 && curW !== state.lastContainerWidth) {
+        initViewHeights(state, total);
+        state.lastRenderedStart = -1;
+        state.lastRenderedEnd = -1;
+      }
+      if (curW > 0) {
+        state.lastContainerWidth = curW;
+      }
+
       const scrollTop =
         typeof overrideScrollTop === "number" && Number.isFinite(overrideScrollTop)
           ? Math.max(0, overrideScrollTop)
           : container.scrollTop || 0;
       const viewH = container.clientHeight || (state.isDesktop ? 320 : 208);
-      const start = Math.max(
-        0,
-        Math.floor(scrollTop / TRANSCRIPT_ROW_HEIGHT) - TRANSCRIPT_OVERSCAN
-      );
-      const end = Math.min(
-        total,
-        Math.ceil((scrollTop + viewH) / TRANSCRIPT_ROW_HEIGHT) + TRANSCRIPT_OVERSCAN
-      );
+      const firstVisible = findOffsetIndex(state.offsets, total, scrollTop);
+      const start = Math.max(0, firstVisible - TRANSCRIPT_OVERSCAN);
+      let endVisible = findOffsetIndex(state.offsets, total, scrollTop + viewH);
+      if (endVisible < total && state.offsets[endVisible] < scrollTop + viewH) {
+        endVisible += 1;
+      }
+      const end = Math.min(total, endVisible + TRANSCRIPT_OVERSCAN);
 
-      if (total !== state.lastSpacerTotal) {
-        state.spacer.style.height = total * TRANSCRIPT_ROW_HEIGHT + "px";
-        state.lastSpacerTotal = total;
+      const totalH = state.offsets[total];
+      if (totalH !== state.lastSpacerHeight) {
+        state.spacer.style.height = totalH + "px";
+        state.lastSpacerHeight = totalH;
       }
 
-      if (
-        state.datasetVersion === state.lastRenderedVersion &&
-        start === state.lastRenderedStart &&
-        end === state.lastRenderedEnd
-      ) {
+      const datasetChanged = state.datasetVersion !== state.lastRenderedVersion;
+      if (!datasetChanged && start === state.lastRenderedStart && end === state.lastRenderedEnd) {
         return;
       }
 
@@ -275,37 +453,91 @@
       state.lastRenderedStart = start;
       state.lastRenderedEnd = end;
 
-      state.itemsEl.style.transform = `translateY(${start * TRANSCRIPT_ROW_HEIGHT}px)`;
-      state.itemsEl.innerHTML = "";
-      state.btnMap.clear();
-      state.activeBtn = null;
+      state.itemsEl.style.transform = `translateY(${state.offsets[start]}px)`;
 
-      const frag = document.createDocumentFragment();
+      if (datasetChanged) {
+        for (const existingBtn of state.btnMap.values()) {
+          if (state.rowResizeObserver && state.observedBtns.has(existingBtn)) {
+            state.rowResizeObserver.unobserve(existingBtn);
+            state.observedBtns.delete(existingBtn);
+          }
+          if (existingBtn.parentNode === state.itemsEl) {
+            state.itemsEl.removeChild(existingBtn);
+          }
+        }
+        state.btnMap.clear();
+        state.activeBtn = null;
+      } else {
+        const keepKeys = new Set();
+        for (let i = start; i < end; i++) {
+          keepKeys.add(state.filtered[i].index);
+        }
+        for (const [key, existingBtn] of state.btnMap.entries()) {
+          if (!keepKeys.has(key)) {
+            if (state.rowResizeObserver && state.observedBtns.has(existingBtn)) {
+              state.rowResizeObserver.unobserve(existingBtn);
+              state.observedBtns.delete(existingBtn);
+            }
+            if (existingBtn.parentNode === state.itemsEl) {
+              state.itemsEl.removeChild(existingBtn);
+            }
+            state.btnMap.delete(key);
+            if (state.activeBtn === existingBtn) {
+              state.activeBtn = null;
+            }
+          }
+        }
+      }
+      if (state.itemsEl.children && state.itemsEl.children.length > state.btnMap.size) {
+        const keepNodes = new Set(state.btnMap.values());
+        for (let c = state.itemsEl.children.length - 1; c >= 0; c--) {
+          const child = state.itemsEl.children[c];
+          if (!keepNodes.has(child)) {
+            state.itemsEl.removeChild(child);
+          }
+        }
+      }
+
+      const measuredUpdates = [];
       for (let i = start; i < end; i++) {
         const item = state.filtered[i];
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.dataset.transcriptCue = String(item.index);
-        btn.dataset.cueStart = String(item.startTime);
-        btn.className =
-          "w-full flex items-start gap-2.5 rounded-xl px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-surface-container-high cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary/50";
-        const ts = document.createElement("span");
-        ts.className =
-          "shrink-0 font-mono text-[11px] font-medium text-primary tabular-nums pt-0.5";
-        ts.textContent = item.formattedTime;
-        const txt = document.createElement("span");
-        txt.className = "min-w-0 flex-1 text-on-surface leading-relaxed break-words";
-        txt.textContent = item.text;
-        btn.appendChild(ts);
-        btn.appendChild(txt);
-        if (item.index === transcriptActiveCueIndex) {
-          setBtnActive(btn, true);
-          state.activeBtn = btn;
+        let btn = state.btnMap.get(item.index);
+        if (!btn) {
+          btn = createTranscriptCueButton(item, i);
+          state.btnMap.set(item.index, btn);
+        } else {
+          btn.dataset.filteredPos = String(i);
         }
-        state.btnMap.set(item.index, btn);
-        frag.appendChild(btn);
+        const isActive = item.index === transcriptActiveCueIndex;
+        setBtnActive(btn, isActive);
+        if (isActive) {
+          state.activeBtn = btn;
+        } else if (state.activeBtn === btn) {
+          state.activeBtn = null;
+        }
+
+        const pos = i - start;
+        const currentAtPos = state.itemsEl.children ? state.itemsEl.children[pos] || null : null;
+        if (currentAtPos !== btn) {
+          if (currentAtPos && typeof state.itemsEl.insertBefore === "function") {
+            state.itemsEl.insertBefore(btn, currentAtPos);
+          } else {
+            state.itemsEl.appendChild(btn);
+          }
+        }
+        if (state.rowResizeObserver && !state.observedBtns.has(btn)) {
+          state.rowResizeObserver.observe(btn);
+          state.observedBtns.add(btn);
+        }
+        const h = btn.offsetHeight || 0;
+        if (h > 0) {
+          measuredUpdates.push([i, h]);
+        }
       }
-      state.itemsEl.appendChild(frag);
+
+      if (measuredUpdates.length) {
+        applyMeasuredHeights(state, measuredUpdates);
+      }
     }
 
     function scheduleVirtualRender(state) {
@@ -353,6 +585,7 @@
       cancelPendingViewRender(state);
       state.container = container;
       state.filtered = filtered;
+      initViewHeights(state, filtered.length);
       state.datasetVersion += 1;
       if (state.isDesktop) {
         desktopDirty = false;
@@ -360,9 +593,10 @@
         mobileDirty = false;
       }
       if (filtered.length === 0) {
+        disconnectViewObservers(state);
         state.spacer = null;
         state.itemsEl = null;
-        state.lastSpacerTotal = -1;
+        state.lastSpacerHeight = -1;
         state.lastRenderedVersion = -1;
         state.lastRenderedStart = -1;
         state.lastRenderedEnd = -1;
@@ -471,6 +705,51 @@
       applyContainerScrollTop(container, targetTop, getTranscriptScrollBehavior());
     }
 
+    function syncViewActiveCue(state, activeIdx, shouldAutoScroll) {
+      let nextBtn = activeIdx >= 0 ? state.btnMap.get(activeIdx) || null : null;
+      let jumpedContainer = false;
+      if (state.activeBtn && state.activeBtn !== nextBtn) {
+        setBtnActive(state.activeBtn, false);
+      }
+      if (
+        !nextBtn &&
+        activeIdx >= 0 &&
+        shouldAutoScroll &&
+        state.container &&
+        state.filtered.length > 0
+      ) {
+        const rawH = state.container.clientHeight;
+        const listH = rawH === 0 ? 0 : rawH || (state.isDesktop ? 320 : 208);
+        if (listH > 0) {
+          const filteredPos = findFilteredPosByCueIndex(state.filtered, activeIdx);
+          if (filteredPos >= 0) {
+            const total = state.filtered.length;
+            if (state.heights.length !== total || state.offsets.length !== total + 1) {
+              initViewHeights(state, total);
+            }
+            const totalH = Math.max(state.container.scrollHeight || 0, state.offsets[total] || 0);
+            const maxScroll = Math.max(0, totalH - listH);
+            const targetTop = Math.max(
+              0,
+              Math.min(maxScroll, state.offsets[filteredPos] - Math.floor(listH / 3))
+            );
+            applyContainerScrollTop(state.container, targetTop, "auto");
+            cancelPendingViewRender(state);
+            renderVirtualWindow(state, targetTop);
+            nextBtn = state.btnMap.get(activeIdx) || null;
+            jumpedContainer = true;
+          }
+        }
+      }
+      if (nextBtn) {
+        setBtnActive(nextBtn, true);
+        if (shouldAutoScroll && !jumpedContainer && state.container) {
+          scrollContainerToCue(state.container, nextBtn);
+        }
+      }
+      state.activeBtn = nextBtn;
+    }
+
     function syncActiveCue(currentTime) {
       const desktopVis = isDesktopVisible();
       const mobileVis = isMobileVisible();
@@ -485,62 +764,11 @@
       transcriptActiveCueIndex = activeIdx;
 
       if (desktopVis) {
-        let nextBtn = activeIdx >= 0 ? desktopState.btnMap.get(activeIdx) || null : null;
-        let jumpedContainer = false;
-        if (desktopState.activeBtn && desktopState.activeBtn !== nextBtn) {
-          setBtnActive(desktopState.activeBtn, false);
-        }
-        if (
-          !nextBtn &&
-          activeIdx >= 0 &&
-          transcriptAutoscrollActive &&
-          desktopState.container &&
-          desktopState.filtered.length > 0
-        ) {
-          const rawH = desktopState.container.clientHeight;
-          const listH = rawH === 0 ? 0 : rawH || 320;
-          if (listH > 0) {
-            const filteredPos = findFilteredPosByCueIndex(desktopState.filtered, activeIdx);
-            if (filteredPos >= 0) {
-              const totalH = Math.max(
-                desktopState.container.scrollHeight || 0,
-                desktopState.filtered.length * TRANSCRIPT_ROW_HEIGHT
-              );
-              const maxScroll = Math.max(0, totalH - listH);
-              const targetTop = Math.max(
-                0,
-                Math.min(maxScroll, filteredPos * TRANSCRIPT_ROW_HEIGHT - Math.floor(listH / 3))
-              );
-              applyContainerScrollTop(
-                desktopState.container,
-                targetTop,
-                getTranscriptScrollBehavior()
-              );
-              cancelPendingViewRender(desktopState);
-              renderVirtualWindow(desktopState, targetTop);
-              nextBtn = desktopState.btnMap.get(activeIdx) || null;
-              jumpedContainer = true;
-            }
-          }
-        }
-        if (nextBtn) {
-          setBtnActive(nextBtn, true);
-          if (transcriptAutoscrollActive && !jumpedContainer && desktopState.container) {
-            scrollContainerToCue(desktopState.container, nextBtn);
-          }
-        }
-        desktopState.activeBtn = nextBtn;
+        syncViewActiveCue(desktopState, activeIdx, transcriptAutoscrollActive);
       }
 
       if (mobileVis) {
-        const nextBtn = activeIdx >= 0 ? mobileState.btnMap.get(activeIdx) || null : null;
-        if (mobileState.activeBtn && mobileState.activeBtn !== nextBtn) {
-          setBtnActive(mobileState.activeBtn, false);
-        }
-        if (nextBtn) {
-          setBtnActive(nextBtn, true);
-        }
-        mobileState.activeBtn = nextBtn;
+        syncViewActiveCue(mobileState, activeIdx, transcriptAutoscrollActive);
       }
     }
 
@@ -712,7 +940,14 @@
           window.addEventListener(
             "resize",
             () => {
-              if (isDesktopVisible()) scheduleVirtualRender(desktopState);
+              if (isDesktopVisible()) {
+                invalidateViewHeights(desktopState);
+                scheduleVirtualRender(desktopState);
+              }
+              if (isMobileVisible()) {
+                invalidateViewHeights(mobileState);
+                scheduleVirtualRender(mobileState);
+              }
             },
             { passive: true, signal }
           );
@@ -776,6 +1011,7 @@
       const els = getElements();
       if (els?.body) els.body.classList.remove("hidden");
       transcriptExpanded = true;
+      invalidateViewHeights(desktopState);
       if (transcriptSelectedTrack) {
         refreshForTrack(transcriptSelectedTrack);
       } else if (desktopDirty) {
@@ -800,6 +1036,8 @@
       }
       cancelPendingViewRender(desktopState);
       cancelPendingViewRender(mobileState);
+      disconnectViewObservers(desktopState);
+      disconnectViewObservers(mobileState);
       desktopState.btnMap.clear();
       mobileState.btnMap.clear();
       desktopState.activeBtn = null;
@@ -880,6 +1118,8 @@
     let lastSpacerTotal = -1;
     let renderRafId = null;
     let searchTimer = null;
+    const rowMap = new Map();
+    let emptyEl = null;
 
     function getElements() {
       if (cachedEls && cachedEls.card) return cachedEls;
@@ -909,6 +1149,48 @@
       }
     }
 
+    function createDanmakuRow(c, i) {
+      const row = document.createElement("div");
+      row.dataset.danmakuRow = String(i);
+      row.className =
+        "group flex items-center gap-2 h-8 px-2 rounded-lg hover:bg-surface-container-high text-xs";
+
+      const seekBtn = document.createElement("button");
+      seekBtn.type = "button";
+      seekBtn.dataset.danmakuAction = "seek";
+      seekBtn.className =
+        "flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded";
+      const ts = document.createElement("span");
+      ts.className = "shrink-0 font-mono text-[11px] text-primary tabular-nums";
+      ts.textContent = window.helpers.formatDuration(Number(c.time) || 0);
+      const txt = document.createElement("span");
+      txt.className = "min-w-0 flex-1 truncate text-on-surface";
+      txt.textContent = String(c.text || "");
+      seekBtn.appendChild(ts);
+      seekBtn.appendChild(txt);
+      row.appendChild(seekBtn);
+
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.dataset.danmakuAction = "copy";
+      copyBtn.setAttribute("aria-label", I18n.t("Copy danmaku"));
+      copyBtn.className =
+        "shrink-0 opacity-0 group-hover:opacity-100 focus:opacity-100 rounded px-1.5 py-0.5 text-[10px] font-medium text-on-surface-variant hover:text-primary cursor-pointer";
+      copyBtn.textContent = I18n.t("Copy");
+      row.appendChild(copyBtn);
+
+      const blockBtn = document.createElement("button");
+      blockBtn.type = "button";
+      blockBtn.dataset.danmakuAction = "block";
+      blockBtn.setAttribute("aria-label", I18n.t("Block danmaku"));
+      blockBtn.className =
+        "shrink-0 opacity-0 group-hover:opacity-100 focus:opacity-100 rounded px-1.5 py-0.5 text-[10px] font-medium text-on-surface-variant hover:text-error cursor-pointer";
+      blockBtn.textContent = I18n.t("Block");
+      row.appendChild(blockBtn);
+
+      return row;
+    }
+
     function renderWindow() {
       const els = getElements();
       if (!els || !els.viewport || !els.spacer || !els.items) return;
@@ -924,11 +1206,8 @@
         lastSpacerTotal = total;
       }
 
-      if (
-        datasetVersion === lastRenderedVersion &&
-        start === lastRenderedStart &&
-        end === lastRenderedEnd
-      ) {
+      const datasetChanged = datasetVersion !== lastRenderedVersion;
+      if (!datasetChanged && start === lastRenderedStart && end === lastRenderedEnd) {
         return;
       }
 
@@ -937,59 +1216,62 @@
       lastRenderedEnd = end;
 
       els.items.style.transform = `translateY(${start * DANMAKU_ROW_HEIGHT}px)`;
-      els.items.innerHTML = "";
       if (total === 0) {
-        const empty = document.createElement("div");
-        empty.className = "px-3 py-4 text-center text-xs text-on-surface-variant";
-        empty.textContent = I18n.t("No matching danmaku");
-        els.items.appendChild(empty);
+        for (const row of rowMap.values()) {
+          if (row.parentNode === els.items) {
+            els.items.removeChild(row);
+          }
+        }
+        rowMap.clear();
+        if (!emptyEl) {
+          emptyEl = document.createElement("div");
+          emptyEl.className = "px-3 py-4 text-center text-xs text-on-surface-variant";
+          emptyEl.textContent = I18n.t("No matching danmaku");
+        }
+        if (emptyEl.parentNode !== els.items) {
+          els.items.appendChild(emptyEl);
+        }
         return;
       }
 
-      const frag = document.createDocumentFragment();
-      for (let i = start; i < end; i++) {
-        const c = filtered[i];
-        const row = document.createElement("div");
-        row.dataset.danmakuRow = String(i);
-        row.className =
-          "group flex items-center gap-2 h-8 px-2 rounded-lg hover:bg-surface-container-high text-xs";
-
-        const seekBtn = document.createElement("button");
-        seekBtn.type = "button";
-        seekBtn.dataset.danmakuAction = "seek";
-        seekBtn.className =
-          "flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded";
-        const ts = document.createElement("span");
-        ts.className = "shrink-0 font-mono text-[11px] text-primary tabular-nums";
-        ts.textContent = window.helpers.formatDuration(Number(c.time) || 0);
-        const txt = document.createElement("span");
-        txt.className = "min-w-0 flex-1 truncate text-on-surface";
-        txt.textContent = String(c.text || "");
-        seekBtn.appendChild(ts);
-        seekBtn.appendChild(txt);
-        row.appendChild(seekBtn);
-
-        const copyBtn = document.createElement("button");
-        copyBtn.type = "button";
-        copyBtn.dataset.danmakuAction = "copy";
-        copyBtn.setAttribute("aria-label", I18n.t("Copy danmaku"));
-        copyBtn.className =
-          "shrink-0 opacity-0 group-hover:opacity-100 focus:opacity-100 rounded px-1.5 py-0.5 text-[10px] font-medium text-on-surface-variant hover:text-primary cursor-pointer";
-        copyBtn.textContent = I18n.t("Copy");
-        row.appendChild(copyBtn);
-
-        const blockBtn = document.createElement("button");
-        blockBtn.type = "button";
-        blockBtn.dataset.danmakuAction = "block";
-        blockBtn.setAttribute("aria-label", I18n.t("Block danmaku"));
-        blockBtn.className =
-          "shrink-0 opacity-0 group-hover:opacity-100 focus:opacity-100 rounded px-1.5 py-0.5 text-[10px] font-medium text-on-surface-variant hover:text-error cursor-pointer";
-        blockBtn.textContent = I18n.t("Block");
-        row.appendChild(blockBtn);
-
-        frag.appendChild(row);
+      if (emptyEl && emptyEl.parentNode === els.items) {
+        els.items.removeChild(emptyEl);
       }
-      els.items.appendChild(frag);
+
+      if (datasetChanged) {
+        for (const row of rowMap.values()) {
+          if (row.parentNode === els.items) {
+            els.items.removeChild(row);
+          }
+        }
+        rowMap.clear();
+      } else {
+        for (const [idx, row] of rowMap.entries()) {
+          if (idx < start || idx >= end) {
+            if (row.parentNode === els.items) {
+              els.items.removeChild(row);
+            }
+            rowMap.delete(idx);
+          }
+        }
+      }
+
+      for (let i = start; i < end; i++) {
+        let row = rowMap.get(i);
+        if (!row) {
+          row = createDanmakuRow(filtered[i], i);
+          rowMap.set(i, row);
+        }
+        const pos = i - start;
+        const currentAtPos = els.items.children ? els.items.children[pos] || null : null;
+        if (currentAtPos !== row) {
+          if (currentAtPos && typeof els.items.insertBefore === "function") {
+            els.items.insertBefore(row, currentAtPos);
+          } else {
+            els.items.appendChild(row);
+          }
+        }
+      }
     }
 
     function scheduleRender() {
@@ -1190,6 +1472,8 @@
         clearTimeout(searchTimer);
         searchTimer = null;
       }
+      rowMap.clear();
+      emptyEl = null;
       cachedEls = null;
     }
 
@@ -1242,6 +1526,7 @@
     let activeDrawerPanelKey = null;
     let reparentedPanels = [];
     let drawerOpen = false;
+    const drawerTitle = drawer?.querySelector?.("[data-player-drawer-title]") || null;
 
     function findDrawerSources() {
       if (typeof document.querySelector !== "function") return [];
@@ -1253,7 +1538,7 @@
             : null;
         const home = document.querySelector("[data-live-chat-home]");
         if (el && home) {
-          list.push({ key: "chat", label: I18n.t("Chat"), el, home });
+          list.push({ key: "chat", label: I18n.t("Live chat"), el, home });
         }
         return list;
       }
@@ -1298,6 +1583,12 @@
       if (!reparentedPanels.length) return;
       const target = reparentedPanels.find((p) => p.key === key) || reparentedPanels[0];
       activeDrawerPanelKey = target.key;
+      if (drawerTitle) {
+        drawerTitle.textContent = target.label;
+      }
+      if (drawer && typeof drawer.setAttribute === "function") {
+        drawer.setAttribute("aria-label", target.label);
+      }
       reparentedPanels.forEach((p) => {
         const isOn = p.key === activeDrawerPanelKey;
         p.el.classList.toggle("hidden", !isOn);
@@ -1327,45 +1618,53 @@
       }
     }
 
+    function rebuildDrawerTabs() {
+      if (!drawerTabs) return;
+      drawerTabs.innerHTML = "";
+      if (reparentedPanels.length > 1) {
+        reparentedPanels.forEach((p) => {
+          const tab = document.createElement("button");
+          tab.type = "button";
+          tab.setAttribute("role", "tab");
+          tab.dataset.drawerTab = p.key;
+          tab.className =
+            "rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-white/70";
+          tab.textContent = p.label;
+          tab.addEventListener("click", (e) => {
+            e.stopPropagation();
+            activatePanel(p.key);
+          });
+          drawerTabs.appendChild(tab);
+        });
+        drawerTabs.classList.remove("hidden");
+        drawerTabs.classList.add("flex");
+      } else {
+        drawerTabs.classList.add("hidden");
+        drawerTabs.classList.remove("flex");
+      }
+    }
+
     function mountContent(preferredKey) {
       if (!drawerBody || (typeof isFullscreen === "function" && !isFullscreen())) return;
-      if (reparentedPanels.length === 0) {
-        const sources = findDrawerSources();
-        if (!sources.length) return;
-        reparentedPanels = sources.map((src) => ({
-          ...src,
-          wasHidden: src.el.classList.contains("hidden"),
-        }));
-        reparentedEl = reparentedPanels[0].el;
-        reparentedPanels.forEach((p) => {
-          p.el.setAttribute("data-in-drawer", "1");
-          drawerBody.appendChild(p.el);
+      const sources = findDrawerSources();
+      const mountedKeys = new Set(reparentedPanels.map((p) => p.key));
+      const newSources = sources.filter((src) => !mountedKeys.has(src.key));
+      if (newSources.length > 0) {
+        newSources.forEach((src) => {
+          const panel = {
+            ...src,
+            wasHidden: src.el.classList.contains("hidden"),
+          };
+          reparentedPanels.push(panel);
+          panel.el.setAttribute("data-in-drawer", "1");
+          drawerBody.appendChild(panel.el);
         });
-        if (drawerTabs) {
-          drawerTabs.innerHTML = "";
-          if (reparentedPanels.length > 1) {
-            reparentedPanels.forEach((p) => {
-              const tab = document.createElement("button");
-              tab.type = "button";
-              tab.setAttribute("role", "tab");
-              tab.dataset.drawerTab = p.key;
-              tab.className =
-                "rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-white/70";
-              tab.textContent = p.label;
-              tab.addEventListener("click", (e) => {
-                e.stopPropagation();
-                activatePanel(p.key);
-              });
-              drawerTabs.appendChild(tab);
-            });
-            drawerTabs.classList.remove("hidden");
-            drawerTabs.classList.add("flex");
-          } else {
-            drawerTabs.classList.add("hidden");
-            drawerTabs.classList.remove("flex");
-          }
+        if (!reparentedEl && reparentedPanels.length > 0) {
+          reparentedEl = reparentedPanels[0].el;
         }
+        rebuildDrawerTabs();
       }
+      if (!reparentedPanels.length) return;
       activatePanel(preferredKey || activeDrawerPanelKey || reparentedPanels[0].key);
       if (isLive && reparentedEl) {
         reparentedEl.scrollTop = reparentedEl.scrollHeight;

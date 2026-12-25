@@ -1262,3 +1262,107 @@ eval(fs.readFileSync({str(WATCH_HISTORY_JS)!r}, "utf8"));
 }});
 """
         assert_node_script(self, test_script)
+
+    def test_history_clear_dialog_overlay_scroll_lock_and_backdrop_close(self):
+        html = HISTORY_HTML.read_text(encoding="utf-8")
+        self.assertIn("modal_overlay.min.js", html)
+        self.assertLess(html.index("modal_overlay.min.js"), html.index("history_page.min.js"))
+
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const clearBtn = new MockEl("button");
+const clearDialog = new MockEl("dialog", {{ rect: {{ left: 100, right: 300, top: 100, bottom: 250, width: 200, height: 150 }} }});
+clearDialog.open = false;
+clearDialog.showModal = function () {{ this.open = true; }};
+clearDialog.close = function () {{
+  if (!this.open) return;
+  this.open = false;
+  this.dispatchEvent(new Event("close"));
+}};
+const elements = {{
+  "history-grid": new MockEl("div"),
+  "history-pagination": new MockEl("div"),
+  "history-scroll-sentinel": new MockEl("div"),
+  "history-load-more-btn": new MockEl("button"),
+  "history-empty-state": new MockEl("div"),
+  "history-empty-title": new MockEl("h2"),
+  "history-empty-desc": new MockEl("p"),
+  "history-retention-notice": new MockEl("span"),
+  "history-tab-count": new MockEl("span"),
+  "history-clear-btn": clearBtn,
+  "history-clear-dialog": clearDialog,
+}};
+const htmlEl = new MockEl("html");
+const doc = Object.assign(new EventTarget(), {{
+  documentElement: htmlEl,
+  body: new MockEl("body"),
+  getElementById: (id) => elements[id] || null,
+  createElement: (t) => new MockEl(t),
+  createDocumentFragment: () => ({{ _isFragment: true, children: [], appendChild(c) {{ this.children.push(c); return c; }} }}),
+}});
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  location: {{ search: "", hash: "", pathname: "/history" }},
+  I18n: {{ t: (s) => s }},
+  MikuWatchHistory: {{
+    MIN_RESUME_SECONDS: 5,
+    isEnabled: () => true,
+    getRetention: () => "never",
+    openDb: async () => ({{}}),
+    purgeExpired: async () => {{}},
+    listEntries: async () => [{{ key: "BV1aa411c001:0", vid: "BV1aa411c001", idx: 0, title: "Demo", author: "A", duration: 100, position: 20, progress: 20, completed: false, watchedAt: 1000 }}],
+    clearAll: async () => {{}},
+    buildVideoUrl: (v) => "/video/" + v,
+    formatDuration: () => "0:00",
+  }},
+}});
+win.window = win;
+win.globalThis = win;
+
+const ctx = vm.createContext(win);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS.with_name("scroll_paginator.js"))!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(HISTORY_PAGE_JS)!r}, "utf8"), ctx);
+
+(async () => {{
+  doc.dispatchEvent(new Event("DOMContentLoaded"));
+  await new Promise((r) => setTimeout(r, 20));
+
+  clearBtn.dispatchEvent(new Event("click"));
+  assert.strictEqual(clearDialog.open, true);
+  assert.strictEqual(win.helpers.hasActiveOverlay(), true);
+  assert.strictEqual(htmlEl.getAttribute("data-miku-scroll-locked"), "true");
+
+  const zeroClick = new Event("click");
+  Object.defineProperty(zeroClick, "target", {{ value: clearDialog }});
+  zeroClick.clientX = 0;
+  zeroClick.clientY = 0;
+  clearDialog.dispatchEvent(zeroClick);
+  assert.strictEqual(clearDialog.open, true);
+
+  const insideClick = new Event("click");
+  Object.defineProperty(insideClick, "target", {{ value: clearDialog }});
+  insideClick.clientX = 150;
+  insideClick.clientY = 150;
+  clearDialog.dispatchEvent(insideClick);
+  assert.strictEqual(clearDialog.open, true);
+
+  const outsideClick = new Event("click");
+  Object.defineProperty(outsideClick, "target", {{ value: clearDialog }});
+  outsideClick.clientX = 20;
+  outsideClick.clientY = 20;
+  clearDialog.dispatchEvent(outsideClick);
+  assert.strictEqual(clearDialog.open, false);
+  assert.strictEqual(win.helpers.hasActiveOverlay(), false);
+  assert.strictEqual(htmlEl.getAttribute("data-miku-scroll-locked"), null);
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)
