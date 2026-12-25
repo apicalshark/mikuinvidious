@@ -509,6 +509,18 @@
       }
     },
   });
+
+  function autoInit() {
+    window.helpers.initAutoM3Dropdowns();
+  }
+
+  if (typeof document !== "undefined") {
+    if (document.readyState === "loading" && typeof document.addEventListener === "function") {
+      document.addEventListener("DOMContentLoaded", autoInit, { once: true });
+    } else {
+      autoInit();
+    }
+  }
 })();
 
 /* @license-end */
