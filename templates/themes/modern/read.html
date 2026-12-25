@@ -18,6 +18,13 @@
     {% endif %}
 {% endblock %}
 {% block content %}
+    <!-- Fixed Reading Progress Bar -->
+    <div id="reader-scroll-progress-track"
+         class="fixed top-0 inset-x-0 z-50 h-0.5 w-full bg-transparent pointer-events-none"
+         aria-hidden="true">
+        <div id="reader-scroll-progress"
+             class="h-full w-0 bg-primary transition-[width] duration-75"></div>
+    </div>
     <div class="max-w-4xl mx-auto">
         <!-- Article Header -->
         <div class="bg-surface-container-low rounded-t-3xl overflow-hidden shadow-xs mb-px">
@@ -155,11 +162,6 @@
             <!-- Reader Toolbar -->
             <div id="reader-toolbar"
                  class="mb-8 rounded-2xl bg-surface-container border border-outline-variant/20 shadow-xs">
-                <div class="h-0.5 w-full rounded-t-2xl bg-surface-variant/30 overflow-hidden"
-                     aria-hidden="true">
-                    <div id="reader-scroll-progress"
-                         class="h-full w-0 bg-primary transition-[width] duration-75"></div>
-                </div>
                 <div class="px-3 py-2 flex flex-wrap items-center justify-between gap-2">
                     <div class="flex flex-wrap items-center gap-2">
                         {{ m3_dropdown(
