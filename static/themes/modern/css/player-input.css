@@ -1,13 +1,3 @@
-@reference "tailwindcss/theme";
-@reference "./tailwind-theme.css";
-@import "tailwindcss/utilities" source(none);
-
-@source "../../../../templates/macros.html";
-@source "../../../../templates/themes/modern/video.html";
-@source "../../../../templates/themes/modern/components/player_part.html";
-@source "../js/player*.js";
-@source "../js/live_chat.js";
-
 #miku-player {
   accent-color: var(--player-primary, var(--theme-primary, #ff97b5));
   background: #000;
