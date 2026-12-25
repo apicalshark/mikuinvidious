@@ -1180,6 +1180,166 @@ Promise.resolve().then(() => new Promise((r) => setTimeout(r, 10))).then(() => {
 """
         assert_node_script(self, script)
 
+    def test_transcript_controller_rebinds_scroll_click_and_mobile_search_across_remount(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+const {{ MockEl, createMockFragment }} = require({str(DOM_MOCK_PATH)!r});
+
+const trCard = new MockEl("div");
+trCard.id = "transcript-card";
+const trToggle = new MockEl("button");
+trToggle.id = "transcript-toggle";
+trToggle.setAttribute("aria-expanded", "false");
+const trBody = new MockEl("div");
+trBody.id = "transcript-body";
+trBody.classList.add("hidden");
+const trList = new MockEl("div");
+trList.id = "transcript-list";
+trList.clientHeight = 200;
+const trSearch = new MockEl("input");
+trSearch.id = "transcript-search";
+trBody.appendChild(trSearch);
+trBody.appendChild(trList);
+trCard.appendChild(trToggle);
+trCard.appendChild(trBody);
+
+const mobileSection = new MockEl("div");
+mobileSection.classList.add("hidden");
+const mobilePanel = new MockEl("div");
+mobileSection.appendChild(mobilePanel);
+
+const body = new MockEl("body");
+body.appendChild(trCard);
+body.appendChild(mobileSection);
+
+const doc = Object.assign(new EventTarget(), {{
+  body,
+  createElement: (tag) => new MockEl(tag),
+  createDocumentFragment: () => createMockFragment(),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+
+const video = new MockEl("video");
+video.duration = 600;
+video.currentTime = 0;
+
+const cues = [];
+for (let i = 0; i < 80; i++) {{
+  cues.push({{ startTime: i * 5, endTime: i * 5 + 4, text: i === 55 ? "unique needle phrase" : "Cue line " + i }});
+}}
+const track = {{ kind: "subtitles", label: "English", language: "en", mode: "hidden", cues }};
+
+let seekCalls = 0;
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  Element: MockEl,
+  Event,
+  AbortController,
+  I18n: {{ t: (k) => k }},
+  requestAnimationFrame: (cb) => {{
+    cb(Date.now());
+    return 1;
+  }},
+  cancelAnimationFrame: () => {{}},
+  setTimeout,
+  clearTimeout,
+}});
+win.window = win;
+win.globalThis = win;
+
+const ctx = vm.createContext(win);
+vm.runInContext(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"), ctx);
+
+function mountCtrl() {{
+  const ac = new AbortController();
+  const ctrl = win.MikuPlayerUIPanels.createTranscriptController({{
+    video,
+    subtitleEntries: [{{ track, label: "English" }}],
+    signal: ac.signal,
+    mobileTranscriptSection: mobileSection,
+    mobileTranscriptPanel: mobilePanel,
+    canSeek: () => true,
+    updateScrubberVisual: () => {{ seekCalls += 1; }},
+    formatDuration: (s) => String(s),
+    getOriginalCueTiming: (cue) => ({{ startTime: cue.startTime, endTime: cue.endTime }}),
+    stripCueFormatting: (s) => String(s || ""),
+    getPrimaryCaptionTrack: () => track,
+    isMobileSheetOpen: () => true,
+    getMobileSheetMode: () => "captions",
+    closeMobileSheet: () => {{}},
+    isFullscreen: () => false,
+    openDrawer: () => {{}},
+    isDrawerTranscriptActive: () => false,
+    onExpandedChange: () => {{}},
+  }});
+  ctrl.init();
+  ctrl.refreshForTrack(track);
+  return {{ ac, ctrl }};
+}}
+
+(async () => {{
+  const m1 = mountCtrl();
+  m1.ctrl.toggleDesktop();
+  m1.ctrl.onMobileExpand();
+  m1.ctrl.ensureMobileDom();
+  assert.strictEqual(trList._mikuTranscriptDelegated, undefined, "Must not attach DOM expando flag");
+  assert.strictEqual(trList._mikuTranscriptScrollBound, undefined, "Must not attach DOM expando flag");
+
+  const mobileSearch = mobilePanel.querySelector("[data-mobile-transcript-search]");
+  const mobileList = mobilePanel.querySelector("[data-mobile-transcript-list]");
+  assert.ok(mobileSearch && mobileList, "Mobile transcript DOM should be created");
+
+  m1.ctrl.destroy();
+  m1.ac.abort();
+
+  trBody.classList.add("hidden");
+  trList.scrollTop = 0;
+  video.currentTime = 0;
+  seekCalls = 0;
+
+  const m2 = mountCtrl();
+  m2.ctrl.toggleDesktop();
+  trList.scrollTop = 2000;
+  trList.dispatchEvent(new Event("scroll"));
+  const renderedBtns = Array.from(trList.querySelectorAll("button")).filter(
+    (b) => b.dataset && b.dataset.transcriptCue !== undefined
+  );
+  assert.ok(renderedBtns.length > 0, "Virtualized cues should render after scroll on remount");
+  const maxIdx = Math.max(...renderedBtns.map((b) => Number(b.dataset.transcriptCue)));
+  assert.ok(maxIdx > 20, "Scroll virtualization must advance past initial window after remount, got maxIdx=" + maxIdx);
+
+  const targetBtn = renderedBtns[0];
+  const clickEvt = new Event("click", {{ bubbles: true }});
+  Object.defineProperty(clickEvt, "target", {{ value: targetBtn }});
+  trList.dispatchEvent(clickEvt);
+  assert.strictEqual(video.currentTime, Number(targetBtn.dataset.cueStart), "Click-to-seek must work after remount");
+  assert.strictEqual(seekCalls, 1, "Click listener must fire exactly once per click");
+
+  m2.ctrl.onMobileExpand();
+  m2.ctrl.ensureMobileDom();
+  assert.strictEqual(mobilePanel.querySelector("[data-mobile-transcript-search]"), mobileSearch, "Must reuse mobile search input");
+  mobileSearch.value = "needle";
+  mobileSearch.dispatchEvent(new Event("input"));
+  await new Promise((r) => setTimeout(r, 180));
+  const filteredMobileBtns = Array.from(mobileList.querySelectorAll("button")).filter(
+    (b) => b.dataset && b.dataset.transcriptCue !== undefined
+  );
+  assert.strictEqual(filteredMobileBtns.length, 1, "Rebound mobile search input must filter cues after remount");
+  assert.strictEqual(filteredMobileBtns[0].dataset.transcriptCue, "55");
+
+  m2.ctrl.destroy();
+  m2.ac.abort();
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()

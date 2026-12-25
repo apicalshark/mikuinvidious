@@ -258,6 +258,31 @@ async def _safe_redis_get(key: str, *, default=None):
     return await run_with_breaker(appredis, lambda: appredis.get(key), default=default)
 
 
+async def _safe_redis_ttl(key: str) -> float | None:
+    ttl_fn = getattr(appredis, "ttl", None)
+    if ttl_fn is None:
+        return None
+    if getattr(ttl_fn, "__self__", None) is appredis:
+        if getattr(getattr(appredis, "get", None), "__self__", None) is not appredis:
+            return None
+        pool = getattr(appredis, "connection_pool", None)
+        if pool is not None:
+            avail = getattr(pool, "_available_connections", None)
+            in_use = getattr(pool, "_in_use_connections", None)
+            if avail is not None or in_use is not None:
+                if not avail and not in_use:
+                    return None
+            elif getattr(pool, "_created_connections", 1) == 0:
+                return None
+    try:
+        raw_ttl = await ttl_fn(key)
+    except Exception:
+        return None
+    if isinstance(raw_ttl, (int, float)) and raw_ttl > 0:
+        return float(raw_ttl)
+    return None
+
+
 async def _safe_redis_mget(keys, *, default=_REDIS_GET_ERROR):
     if not keys:
         return []
@@ -2057,13 +2082,27 @@ async def proxy_main(subpath):
                             break
         else:
             durl_key = f"mikuinv_{vid}_{vidx}_{vqn}"
-            url = _durl_mem_get(durl_key)
-            if not url:
+            if isinstance(vid, str) and vid.startswith("am"):
                 url = await _safe_redis_get(durl_key, default=_REDIS_GET_ERROR)
-                if isinstance(url, bytes):
-                    url = url.decode()
-                if isinstance(url, str) and url:
-                    _durl_mem_put(durl_key, url)
+                if url is _REDIS_GET_ERROR:
+                    mem_url = _durl_mem_get(durl_key)
+                    if mem_url:
+                        url = mem_url
+                else:
+                    if isinstance(url, bytes):
+                        url = url.decode()
+                    if isinstance(url, str) and url:
+                        rem_ttl = await _safe_redis_ttl(durl_key)
+                        _durl_mem_put(durl_key, url, ttl=rem_ttl)
+            else:
+                url = _durl_mem_get(durl_key)
+                if not url:
+                    url = await _safe_redis_get(durl_key, default=_REDIS_GET_ERROR)
+                    if isinstance(url, bytes):
+                        url = url.decode()
+                    if isinstance(url, str) and url:
+                        rem_ttl = await _safe_redis_ttl(durl_key)
+                        _durl_mem_put(durl_key, url, ttl=rem_ttl)
 
         if url is _REDIS_GET_ERROR:
             return Response("Service Unavailable", status=503)

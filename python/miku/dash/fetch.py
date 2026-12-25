@@ -543,31 +543,55 @@ class _BoundedTtlCache[V]:
         self._ttl = ttl
         self._max_size = max_size
         self._entries: dict[str, tuple[float, V]] = {}
+        self._expiries: dict[str, float] = {}
 
     def get(self, cache_name: str) -> V | None:
         entry = self._entries.get(cache_name)
         if entry is None:
+            self._expiries.pop(cache_name, None)
             return None
         stored_at, value = entry
-        if time.monotonic() - stored_at >= self._ttl:
+        expires_at = self._expiries.get(cache_name)
+        now = time.monotonic()
+        if (expires_at is not None and now >= expires_at) or (now - stored_at >= self._ttl):
             self._entries.pop(cache_name, None)
+            self._expiries.pop(cache_name, None)
             return None
         return value
 
-    def put(self, cache_name: str, value: V, *, now: float | None = None) -> float:
+    def put(
+        self,
+        cache_name: str,
+        value: V,
+        *,
+        now: float | None = None,
+        ttl: float | None = None,
+    ) -> float:
         stored_at = time.monotonic() if now is None else now
+        if ttl is not None:
+            entry_ttl = min(self._ttl, float(ttl))
+            if entry_ttl <= 0:
+                self._entries.pop(cache_name, None)
+                self._expiries.pop(cache_name, None)
+                return stored_at
+            self._expiries[cache_name] = stored_at + entry_ttl
+        else:
+            self._expiries.pop(cache_name, None)
         self._entries[cache_name] = (stored_at, value)
         while len(self._entries) > self._max_size:
             oldest = min(self._entries, key=lambda k: self._entries[k][0])
             self._entries.pop(oldest, None)
+            self._expiries.pop(oldest, None)
         return stored_at
 
     def pop(self, cache_name: str, default=None):
+        self._expiries.pop(cache_name, None)
         entry = self._entries.pop(cache_name, None)
         return default if entry is None else entry[1]
 
     def clear(self) -> None:
         self._entries.clear()
+        self._expiries.clear()
 
     def __contains__(self, cache_name: object) -> bool:
         return cache_name in self._entries
@@ -588,8 +612,8 @@ def _durl_mem_get(cache_key: str) -> str | None:
     return _durl_mem.get(cache_key)
 
 
-def _durl_mem_put(cache_key: str, url: str) -> None:
-    _durl_mem.put(cache_key, url)
+def _durl_mem_put(cache_key: str, url: str, *, ttl: float | None = None) -> None:
+    _durl_mem.put(cache_key, url, ttl=ttl)
 
 
 def _durl_mem_delete(cache_key: str) -> None:
@@ -600,10 +624,12 @@ async def _cache_durl_entry(vid: str, idx: int, qn: int, desc: str, node: dict |
     """Cache one quality's durl URLs; return its ``supported_src`` entry."""
     if not isinstance(node, dict):
         return None
-    durl = node.get("durl") or []
-    if not durl or not isinstance(durl[0], dict) or not durl[0].get("url"):
+    durl = node.get("durl")
+    if not isinstance(durl, list) or not durl or not isinstance(durl[0], dict):
         return None
-    url = durl[0]["url"]
+    url = durl[0].get("url")
+    if not isinstance(url, str) or not url:
+        return None
     ext = ".flv" if ".flv" in url.lower() else ".mp4"
     actual_qn = node.get("quality", qn)
     try:
@@ -612,8 +638,12 @@ async def _cache_durl_entry(vid: str, idx: int, qn: int, desc: str, node: dict |
         actual_qn = qn
     durl_key = f"mikuinv_{vid}_{idx}_{actual_qn}"
     _durl_mem_put(durl_key, url)
-    backups = durl[0].get("backup_url", []) or []
-    backup_url = backups[0] if backups and backups[0] != url else None
+    backups = durl[0].get("backup_url")
+    backup_url = (
+        backups[0]
+        if isinstance(backups, list) and backups and isinstance(backups[0], str) and backups[0] and backups[0] != url
+        else None
+    )
 
     async def _write_durl() -> None:
         if backup_url:
@@ -770,18 +800,25 @@ async def fetch_durl_supported_src(
     return await _durl_sf.do((vid, idx, ep_id, cid, max_qualities), _fetch_uncached)
 
 
-def _choose_durl_entry(supported: list, want: int) -> tuple:
+def _choose_durl_entry(supported: list, want: int) -> tuple | None:
     """Pick (quality, ext) from a durl supported_src list.
 
     Best quality at or below the request (mirrors /proxy/video/ fallback
     order); want=0 (e.g. listen-page download) means "best available".
     """
+    valid = [
+        s
+        for s in (supported if isinstance(supported, list) else [])
+        if isinstance(s, dict) and isinstance(s.get("quality"), int) and not isinstance(s.get("quality"), bool)
+    ]
+    if not valid:
+        return None
     try:
         want = int(want)
     except TypeError, ValueError:
         want = 0
-    candidates = [s for s in supported if s["quality"] <= want] if want > 0 else []
-    chosen = candidates[0] if candidates else supported[0]
+    candidates = [s for s in valid if s["quality"] <= want] if want > 0 else []
+    chosen = candidates[0] if candidates else valid[0]
     return chosen["quality"], chosen.get("ext") or ".mp4"
 
 
@@ -817,11 +854,12 @@ async def _resolve_durl_download(v, vid: str, idx: int, qual: int, play_data: di
             if force:
                 raise _DurlResolveError("upstream error", status=502) from exc
             continue
-        if not supported:
+        chosen = _choose_durl_entry(supported, qual) if supported else None
+        if chosen is None:
             if force:
                 raise _DurlResolveError("no progressive sources", status=404)
             continue
-        qn, ext = _choose_durl_entry(supported, qual)
+        qn, ext = chosen
         durl_key = f"mikuinv_{vid}_{idx}_{qn}"
         url = await run_with_breaker(
             appredis,
@@ -1235,7 +1273,9 @@ def _lookup_track(dash_data, media_type: str, qn: int, cid: int) -> dict | None:
     """Return a single normalized track from a dash node for a given media type."""
     if not dash_data or not isinstance(dash_data, dict):
         return None
-    dash = dash_data.get("dash") or {}
+    dash = dash_data.get("dash")
+    if not isinstance(dash, dict):
+        return None
     if media_type == "audio":
         tracks = list(_normalize_track_urls(dash.get("audio")))
         for extra_key in ("dolby", "flac"):

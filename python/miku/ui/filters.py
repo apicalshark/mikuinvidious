@@ -66,7 +66,7 @@ def _unwrap_proxy_pic_url(url):
 def _signed_resized_pic_url(url, suffix: str) -> str:
     unwrapped = _unwrap_proxy_pic_url(url)
     resized = _append_bili_resize_suffix(unwrapped, suffix)
-    if unwrapped != url and resized == unwrapped:
+    if unwrapped != url and resized == unwrapped and is_allowed_url_host(unwrapped, ALLOWED_PROXY_DOMAINS) is None:
         return url
     return build_signed_pic_url(resized)
 

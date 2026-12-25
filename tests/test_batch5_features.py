@@ -395,7 +395,24 @@ doc.body = body;
 doc.documentElement = body;
 doc.appendChild(body);
 doc.createElement = (tag) => new MockEl(tag);
-doc.createElementNS = (_ns, tag) => new MockEl(tag);
+doc.createElementNS = (_ns, tag) => {{
+  const el = new MockEl(tag);
+  const origSetAttr = el.setAttribute.bind(el);
+  el.setAttribute = (k, v) => {{
+    if (k === "class") {{
+      el.attrs.set("class", String(v));
+      return;
+    }}
+    return origSetAttr(k, v);
+  }};
+  Object.defineProperty(el, "className", {{
+    get() {{
+      return {{ baseVal: el.getAttribute("class") || "", animVal: el.getAttribute("class") || "" }};
+    }},
+    configurable: true,
+  }});
+  return el;
+}};
 doc.createDocumentFragment = () => createMockFragment();
 doc.createTextNode = (txt) => ({{ nodeType: 3, textContent: String(txt) }});
 doc.getElementById = (id) => body.querySelector("#" + id);
@@ -578,6 +595,7 @@ win.MikuPlayerUI.setDanmakuData(bigComments, hist);
 assert.strictEqual(heatmap.classList.contains("hidden"), false);
 const svgEl = heatmap.querySelector("svg");
 assert.ok(svgEl && svgEl.querySelector("path"), "SVG area curve rendered");
+assert.strictEqual(svgEl.getAttribute("class"), "w-full h-full block", "SVG class attribute must be set via setAttribute");
 
 assert.strictEqual(dmCard.classList.contains("hidden"), false);
 dmToggle.dispatchEvent(new Event("click"));

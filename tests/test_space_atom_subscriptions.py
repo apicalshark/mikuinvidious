@@ -1516,6 +1516,167 @@ eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
 """
         assert_node_script(self, test_script)
 
+    def test_pending_unsubscribe_preserved_during_load_feeds_metadata_sync_and_undo(self):
+        test_script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const lsMap = new Map([
+  [
+    "miku_subscriptions_v1",
+    JSON.stringify({{
+      version: 1,
+      channels: [
+        {{ mid: "100", name: "Alice", group: "", addedAt: 1 }},
+        {{ mid: "200", name: "UID 200", group: "", addedAt: 2 }},
+      ],
+    }}),
+  ],
+]);
+const ssMap = new Map();
+
+const elements = {{}};
+function reg(id, tag = "div") {{
+  const el = new MockEl(tag);
+  el.id = id;
+  elements[id] = el;
+  return el;
+}}
+
+reg("subscriptions-page");
+reg("panel-subscriptions", "section");
+const groupStrip = reg("subs-group-strip");
+const creatorStrip = reg("subs-creator-strip");
+const groupEditor = reg("subs-group-editor");
+groupEditor.classList.add("hidden");
+const grid = reg("subs-video-grid");
+reg("subs-empty-state").classList.add("hidden");
+reg("subs-loading").classList.add("hidden");
+reg("subs-degraded-banner").classList.add("hidden");
+reg("subs-degraded-text", "p");
+reg("subs-creator-count", "span");
+reg("subs-tab-count", "span");
+reg("subs-refresh-btn", "button");
+reg("subs-pagination").classList.add("hidden");
+reg("subs-load-more-btn", "button");
+reg("subs-scroll-sentinel");
+
+let lastSnackbarAction = null;
+let lastSnackbarExpire = null;
+let releaseFetch200 = null;
+
+const doc = new EventTarget();
+doc.readyState = "complete";
+doc.getElementById = (id) => elements[id] || null;
+doc.querySelector = () => null;
+doc.querySelectorAll = () => [];
+doc.createElement = (tag) => new MockEl(tag);
+doc.createDocumentFragment = () => ({{
+  _isFragment: true,
+  children: [],
+  appendChild(c) {{
+    this.children.push(c);
+    return c;
+  }},
+}});
+
+globalThis.Element = MockEl;
+globalThis.document = doc;
+globalThis.window = Object.assign(new EventTarget(), {{
+  document: doc,
+  location: {{ origin: "http://localhost:8000", pathname: "/subscriptions" }},
+  localStorage: {{
+    getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+    setItem: (k, v) => lsMap.set(k, String(v)),
+    removeItem: (k) => lsMap.delete(k),
+  }},
+  sessionStorage: {{
+    getItem: (k) => (ssMap.has(k) ? ssMap.get(k) : null),
+    setItem: (k, v) => ssMap.set(k, String(v)),
+    removeItem: (k) => ssMap.delete(k),
+  }},
+}});
+globalThis.localStorage = globalThis.window.localStorage;
+globalThis.sessionStorage = globalThis.window.sessionStorage;
+
+globalThis.fetch = (url) => {{
+  const mid = String(url).match(/\\/space\\/(\\d+)\\/json/)[1];
+  if (mid === "200") {{
+    return new Promise((resolve) => {{
+      releaseFetch200 = () => resolve({{
+        ok: true,
+        headers: {{ get: () => null }},
+        json: async () => ({{
+          title: "Bob Resolved",
+          items: [{{ id: "BV1vid200", title: "Video 200", _duration: "02:00", _views: 50, _created: 1700000200 }}],
+        }}),
+      }});
+    }});
+  }}
+  return Promise.resolve({{
+    ok: true,
+    headers: {{ get: () => null }},
+    json: async () => ({{
+      title: "Alice",
+      items: [{{ id: "BV1vid100", title: "Video 100", _duration: "03:00", _views: 100, _created: 1700000100 }}],
+    }}),
+  }});
+}};
+
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+globalThis.window.helpers.showSnackbar = (_msg, opts) => {{
+  lastSnackbarAction = opts && opts.onAction ? opts.onAction : null;
+  lastSnackbarExpire = opts && opts.onExpire ? opts.onExpire : null;
+  return {{ dismiss() {{}} }};
+}};
+globalThis.helpers = globalThis.window.helpers;
+globalThis.I18n = globalThis.window.I18n;
+eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
+
+(async () => {{
+  await new Promise((r) => setTimeout(r, 20));
+  const chip100 = creatorStrip.children.find((el) => el.dataset && el.dataset.creatorChip === "100");
+  assert.ok(chip100, "Expected Creator 100 chip while fetch 200 is in flight");
+  chip100.children[2].click();
+  assert.strictEqual(typeof lastSnackbarAction, "function", "Expected Undo callback");
+
+  releaseFetch200();
+  await new Promise((r) => setTimeout(r, 30));
+
+  const storedBeforeUndo = JSON.parse(lsMap.get("miku_subscriptions_v1")).channels;
+  assert.deepStrictEqual(
+    storedBeforeUndo.map((c) => [c.mid, c.name]),
+    [["100", "Alice"], ["200", "Bob Resolved"]],
+    "Pending unsubscribe must stay in localStorage when metadata sync writes another creator"
+  );
+  const visibleBeforeUndo = creatorStrip.children.filter((el) => el.dataset && el.dataset.creatorChip);
+  assert.deepStrictEqual(visibleBeforeUndo.map((el) => el.dataset.creatorChip), ["200"]);
+
+  lastSnackbarAction();
+  const storedAfterUndo = JSON.parse(lsMap.get("miku_subscriptions_v1")).channels;
+  assert.deepStrictEqual(
+    storedAfterUndo.map((c) => c.mid),
+    ["100", "200"],
+    "Undo must keep restored creator persisted in localStorage"
+  );
+
+  const chip100Again = creatorStrip.children.find((el) => el.dataset && el.dataset.creatorChip === "100");
+  chip100Again.children[2].click();
+  lastSnackbarExpire();
+  const storedAfterExpire = JSON.parse(lsMap.get("miku_subscriptions_v1")).channels;
+  assert.deepStrictEqual(
+    storedAfterExpire.map((c) => c.mid),
+    ["200"],
+    "Expiring snackbar must remove pendingMid from localStorage"
+  );
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, test_script)
+
 
 if __name__ == "__main__":
     unittest.main()

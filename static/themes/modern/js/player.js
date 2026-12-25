@@ -646,6 +646,7 @@ class StreamRecoveryController {
         const retryBtn = document.createElement("button");
         retryBtn.type = "button";
         retryBtn.dataset.recoveryRetryNow = "1";
+        retryBtn.disabled = !this.isWaiting;
         retryBtn.className =
           "ml-1 rounded-full px-1.5 py-0.5 text-xs font-semibold text-sakura-light hover:text-white active:scale-95 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white";
         retryBtn.textContent = typeof I18n !== "undefined" ? I18n.t("Retry now") : "Retry now";
@@ -663,11 +664,20 @@ class StreamRecoveryController {
             ? this._pillEl.querySelector("[data-recovery-status]")
             : null;
         if (label) label.textContent = statusText;
+        this._setRetryNowDisabled(!this.isWaiting);
       }
     }
 
     if (typeof window !== "undefined") {
       window.helpers?.announce?.(statusText, "polite");
+    }
+  }
+
+  _setRetryNowDisabled(disabled) {
+    if (!this._pillEl || typeof this._pillEl.querySelector !== "function") return;
+    const retryBtn = this._pillEl.querySelector("[data-recovery-retry-now]");
+    if (retryBtn) {
+      retryBtn.disabled = Boolean(disabled);
     }
   }
 
@@ -727,6 +737,7 @@ class StreamRecoveryController {
       this.clear();
       return;
     }
+    this._setRetryNowDisabled(true);
     this._attachPlaybackListeners();
     if (this.onRetry) {
       this.onRetry(this.attempts);
@@ -769,7 +780,7 @@ class StreamRecoveryController {
   }
 
   retryNow() {
-    if (this.destroyed) return;
+    if (this.destroyed || !this.isWaiting) return;
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
@@ -897,6 +908,9 @@ class LiveStreamManager {
 
   init() {
     if (typeof mpegts === "undefined" || !mpegts.isSupported() || this.destroyed) return;
+    if (this.player || this._timeUpdateHandler || this.monitorInterval) {
+      this.destroy(false);
+    }
 
     console.log("[LiveManager] Initializing stream:", this.url);
     this.streamEnded = false;
@@ -1204,6 +1218,9 @@ class VodStreamManager {
 
   init({ autoplay = true } = {}) {
     if (typeof mpegts === "undefined" || !mpegts.isSupported() || this.destroyed) return;
+    if (this.player || this._onLoadedMetadata) {
+      this.destroy(false);
+    }
 
     console.log("[VodManager] Initializing VOD:", this.url);
     const absoluteUrl = new URL(this.url, window.location.href).href;
@@ -1452,6 +1469,16 @@ class DashPlayerManager {
       console.error("[DashManager] dash.js not loaded");
       this.fallbackToNative();
       return;
+    }
+    if (
+      this.player ||
+      this._onVideoPlaying ||
+      this._onVideoSeeking ||
+      this._onVideoTimeUpdate ||
+      this._onVideoEnded ||
+      this._onLoadedMetadata
+    ) {
+      this.destroy(false);
     }
     this._userAudioChoice = false;
     this._segErrStreak = 0;

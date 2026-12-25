@@ -1,37 +1,42 @@
 {% from "themes/modern/components/user_meta.html" import avatar_with_pendant, level_badge %}
 {% macro creator_head_meta(uinfo, include_json_feed=false) %}
-    <title>{{ uinfo['name'] }} - MikuInvidious</title>
-    <meta name="description" content="{{ uinfo['sign'] }}" />
+    {% set u = uinfo if uinfo is mapping else {} %}
+    <title>{{ u.get('name', '') }} - MikuInvidious</title>
+    <meta name="description" content="{{ u.get('sign', '') }}" />
     <meta property="og:site_name" content="MikuInvidious" />
-    <meta property="og:url" content="{{ site_url }}/space/{{ uinfo['mid'] }}" />
-    <meta property="og:title" content="{{ uinfo['name'] }}" />
-    <meta property="og:image" content="{{ uinfo['face']|pic }}" />
-    <meta property="og:description" content="{{ uinfo['sign'] }}" />
+    <meta property="og:url"
+          content="{{ site_url }}/space/{{ u.get('mid', '') }}" />
+    <meta property="og:title" content="{{ u.get('name', '') }}" />
+    <meta property="og:image" content="{{ u.get('face', '')|pic }}" />
+    <meta property="og:description" content="{{ u.get('sign', '') }}" />
     <meta name="twitter:card" content="summary" />
-    <meta name="twitter:url" content="{{ site_url }}/space/{{ uinfo['mid'] }}" />
-    <meta name="twitter:title" content="{{ uinfo['name'] }}" />
-    <meta name="twitter:description" content="{{ uinfo['sign'] }}" />
-    <meta name="twitter:image" content="{{ uinfo['face']|pic }}" />
-    <link rel="alternate" href="https://space.bilibili.com/{{ uinfo['mid'] }}" />
+    <meta name="twitter:url"
+          content="{{ site_url }}/space/{{ u.get('mid', '') }}" />
+    <meta name="twitter:title" content="{{ u.get('name', '') }}" />
+    <meta name="twitter:description" content="{{ u.get('sign', '') }}" />
+    <meta name="twitter:image" content="{{ u.get('face', '')|pic }}" />
+    <link rel="alternate"
+          href="https://space.bilibili.com/{{ u.get('mid', '') }}" />
     {% if include_json_feed %}
         <link rel="alternate"
               type="application/feed+json"
-              title="{{ uinfo['name'] }} ({{ _('JSON Feed') }})"
-              href="{{ site_url }}/space/{{ uinfo['mid'] }}/json" />
+              title="{{ u.get('name', '') }} ({{ _('JSON Feed') }})"
+              href="{{ site_url }}/space/{{ u.get('mid', '') }}/json" />
     {% endif %}
 {% endmacro %}
 
 {% macro creator_profile_header(uinfo, mode="space") %}
+    {% set u = uinfo if uinfo is mapping else {} %}
     <div class="bg-surface-container-low text-on-surface rounded-3xl p-6 md:p-10 mb-8 shadow-xs relative overflow-hidden">
         <div class="relative flex flex-col md:flex-row items-center md:items-start gap-6 md:gap-8">
             <div class="shrink-0 p-3 md:p-4">
                 {{ avatar_with_pendant(
-                    uinfo['face'],
-                    uinfo.get('pendant'),
-                    vip=uinfo.get('vip'),
+                    u.get('face', ''),
+                    u.get('pendant'),
+                    vip=u.get('vip'),
                     size_class="w-28 h-28 md:w-36 md:h-36",
                     img_suffix="@160w_160h.webp",
-                    alt=uinfo['name'],
+                    alt=u.get('name', ''),
                     ring_class="ring-4 ring-outline-variant/30 shadow-md bg-surface-container",
                     loading="eager",
                     fetchpriority="high"
@@ -39,33 +44,34 @@
             </div>
             <div class="grow text-center md:text-left space-y-3.5 w-full">
                 <div class="space-y-1">
-                    {% set uvip = uinfo.get('vip') %}
+                    {% set uvip = u.get('vip') %}
                     {% set is_vip = uvip is mapping and (uvip.get('status') == 1 or uvip.get('vipStatus') == 1) and uvip.get('nickname_color') %}
                     <div class="flex items-center justify-center md:justify-start gap-2.5 flex-wrap">
                         <h1 class="text-2xl md:text-3xl font-bold tracking-tight {{ 'bili-vip-name' if is_vip else 'text-on-surface' }}">
-                            {{ uinfo['name'] }}
+                            {{ u.get('name', '') }}
                         </h1>
-                        {% set ulevel = uinfo.get('level') if uinfo.get('level') is not none else (uinfo.get('level_info') or {}).get('current_level') %}
-                        {{ level_badge(ulevel, uinfo.get('is_senior_member')) }}
+                        {% set ulevel_info = u.get('level_info') if u.get('level_info') is mapping else {} %}
+                        {% set ulevel = u.get('level') if u.get('level') is not none else ulevel_info.get('current_level') %}
+                        {{ level_badge(ulevel, u.get('is_senior_member')) }}
                     </div>
                     <div class="flex items-center justify-center md:justify-start gap-3 flex-wrap text-xs font-mono text-on-surface-variant opacity-75">
-                        <span>{{ _("Creator ID: %(id)s")|format(id=uinfo['mid']) }}</span>
-                        {% if uinfo.get("ip_location") %}<span>{{ uinfo['ip_location'] }}</span>{% endif %}
-                        {% if uinfo.get("birthday") %}<span>{{ uinfo['birthday'] }}</span>{% endif %}
+                        <span>{{ _("Creator ID: %(id)s")|format(id=u.get('mid', '')) }}</span>
+                        {% if u.get("ip_location") %}<span>{{ u.get('ip_location', '') }}</span>{% endif %}
+                        {% if u.get("birthday") %}<span>{{ u.get('birthday', '') }}</span>{% endif %}
                     </div>
                 </div>
-                <div class="text-on-surface-variant text-sm leading-relaxed max-w-3xl whitespace-pre-line">{{ uinfo['sign'] or _("This user has no bio yet.") }}</div>
+                <div class="text-on-surface-variant text-sm leading-relaxed max-w-3xl whitespace-pre-line">{{ u.get('sign', '') or _("This user has no bio yet.") }}</div>
                 <div class="flex flex-wrap justify-center md:justify-start gap-2.5 pt-1">
                     <button type="button"
                             data-subscribe-btn
-                            data-mid="{{ uinfo['mid'] }}"
-                            data-name="{{ uinfo['name'] }}"
+                            data-mid="{{ u.get('mid', '') }}"
+                            data-name="{{ u.get('name', '') }}"
                             aria-pressed="false"
                             class="md3-button md3-button-filled">
                         <i data-sub-icon class="icon ion-ios-notifications" aria-hidden="true"></i>
                         <span data-sub-label>{{ _("Subscribe") }}</span>
                     </button>
-                    <a href="https://space.bilibili.com/{{ uinfo['mid'] }}"
+                    <a href="https://space.bilibili.com/{{ u.get('mid', '') }}"
                        target="_blank"
                        rel="noopener noreferrer"
                        class="md3-button md3-button-tonal">
@@ -73,17 +79,19 @@
                         <span>{{ _("Bilibili Space") }}</span>
                     </a>
                     {% if mode == "space" %}
-                        <a href="/author/{{ uinfo['mid'] }}" class="md3-button md3-button-tonal">
+                        <a href="/author/{{ u.get('mid', '') }}"
+                           class="md3-button md3-button-tonal">
                             <i class="icon ion-ios-paper" aria-hidden="true"></i>
                             <span>{{ _("Articles") }}</span>
                         </a>
-                        <a href="/space/{{ uinfo['mid'] }}/json"
+                        <a href="/space/{{ u.get('mid', '') }}/json"
                            class="md3-button md3-button-outlined">
                             <i class="icon ion-ios-code" aria-hidden="true"></i>
                             <span>{{ _("JSON Feed") }}</span>
                         </a>
                     {% elif mode == "author" %}
-                        <a href="/space/{{ uinfo['mid'] }}" class="md3-button md3-button-tonal">
+                        <a href="/space/{{ u.get('mid', '') }}"
+                           class="md3-button md3-button-tonal">
                             <i class="icon ion-md-videocam" aria-hidden="true"></i>
                             <span>{{ _("Videos") }}</span>
                         </a>

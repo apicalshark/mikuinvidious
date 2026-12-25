@@ -57,6 +57,9 @@
     let mobileListEl = null;
     let mobileSearchEl = null;
     let initialized = false;
+    const delegatedLists = new WeakSet();
+    const scrollBoundLists = new WeakSet();
+    const boundMobileSearchInputs = new WeakSet();
 
     function createViewState(isDesktop) {
       return {
@@ -146,8 +149,8 @@
     }
 
     function bindListDelegation(listEl) {
-      if (!listEl || listEl._mikuTranscriptDelegated) return;
-      listEl._mikuTranscriptDelegated = true;
+      if (!listEl || delegatedLists.has(listEl)) return;
+      delegatedLists.add(listEl);
       listEl.addEventListener(
         "click",
         (e) => {
@@ -170,14 +173,34 @@
     }
 
     function bindListScroll(container, state) {
-      if (!container || container._mikuTranscriptScrollBound) return;
-      container._mikuTranscriptScrollBound = true;
+      if (!container || scrollBoundLists.has(container)) return;
+      scrollBoundLists.add(container);
       container.addEventListener(
         "scroll",
         () => {
           scheduleVirtualRender(state);
         },
         { passive: true, signal }
+      );
+    }
+
+    function bindMobileSearchInput(searchInput, listWrap) {
+      if (!searchInput || !listWrap || boundMobileSearchInputs.has(searchInput)) return;
+      boundMobileSearchInputs.add(searchInput);
+      searchInput.addEventListener(
+        "input",
+        () => {
+          if (mobileSearchTimer) clearTimeout(mobileSearchTimer);
+          mobileSearchTimer = setTimeout(() => {
+            mobileSearchTimer = null;
+            if (isMobileVisible()) {
+              renderListInto(listWrap, mobileState, transcriptCuesCache, searchInput.value, null);
+            } else {
+              mobileDirty = true;
+            }
+          }, SEARCH_DEBOUNCE_MS);
+        },
+        { signal }
       );
     }
 
@@ -554,6 +577,7 @@
       if (existingSearch && existingList) {
         mobileSearchEl = existingSearch;
         mobileListEl = existingList;
+        bindMobileSearchInput(mobileSearchEl, mobileListEl);
         bindListDelegation(mobileListEl);
         bindListScroll(mobileListEl, mobileState);
         return;
@@ -567,21 +591,7 @@
       const listWrap = document.createElement("div");
       listWrap.dataset.mobileTranscriptList = "1";
       listWrap.className = "max-h-52 overflow-y-auto flex flex-col gap-1";
-      searchInput.addEventListener(
-        "input",
-        () => {
-          if (mobileSearchTimer) clearTimeout(mobileSearchTimer);
-          mobileSearchTimer = setTimeout(() => {
-            mobileSearchTimer = null;
-            if (isMobileVisible()) {
-              renderListInto(listWrap, mobileState, transcriptCuesCache, searchInput.value, null);
-            } else {
-              mobileDirty = true;
-            }
-          }, SEARCH_DEBOUNCE_MS);
-        },
-        { signal }
-      );
+      bindMobileSearchInput(searchInput, listWrap);
       bindListDelegation(listWrap);
       bindListScroll(listWrap, mobileState);
       mobileTranscriptPanel.appendChild(searchInput);

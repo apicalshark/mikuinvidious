@@ -1926,7 +1926,7 @@
       svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
       svg.setAttribute("preserveAspectRatio", "none");
       svg.setAttribute("aria-hidden", "true");
-      svg.className = "w-full h-full block";
+      svg.setAttribute("class", "w-full h-full block");
       const path = document.createElementNS(svgNS, "path");
       path.setAttribute("d", pathD);
       path.setAttribute("fill", "var(--player-primary, #ff97b5)");

@@ -1112,6 +1112,16 @@
                   if (pendingUnsubscribe === pending) {
                     pendingUnsubscribe = null;
                   }
+                  const stored = loadSubscriptions();
+                  if (
+                    !stored.some(function (c) {
+                      return c.mid === pending.ch.mid;
+                    })
+                  ) {
+                    const storedInsertAt = Math.min(pending.index, stored.length);
+                    stored.splice(storedInsertAt, 0, pending.ch);
+                    saveSubscriptions(stored);
+                  }
                   const restored = currentChannels.slice();
                   const insertAt = Math.min(pending.index, restored.length);
                   restored.splice(insertAt, 0, pending.ch);
@@ -1625,7 +1635,8 @@
       isLoadingFeeds = false;
       const pendingMid =
         pendingUnsubscribe && !pendingUnsubscribe.finalized ? pendingUnsubscribe.ch.mid : null;
-      const currentSubs = loadSubscriptions().filter(function (c) {
+      const storedSubs = loadSubscriptions();
+      const currentSubs = storedSubs.filter(function (c) {
         return !pendingMid || c.mid !== pendingMid;
       });
       currentChannels = currentSubs;
@@ -1648,7 +1659,7 @@
             return [c.mid, c.name];
           })
         );
-        const mergedSubs = currentSubs.map(function (c) {
+        const mergedStoredSubs = storedSubs.map(function (c) {
           const nextName = updatedNames.get(c.mid);
           if (nextName && nextName !== c.name && isPlaceholderName(c.name, c.mid)) {
             subsChanged = true;
@@ -1657,7 +1668,10 @@
           return c;
         });
         if (subsChanged) {
-          finalSubs = saveSubscriptions(mergedSubs);
+          const savedSubs = saveSubscriptions(mergedStoredSubs);
+          finalSubs = savedSubs.filter(function (c) {
+            return !pendingMid || c.mid !== pendingMid;
+          });
           currentChannels = finalSubs;
         }
       }

@@ -380,6 +380,35 @@ class TestTask8ReaderGalleryAndToolbar(unittest.IsolatedAsyncioTestCase):
         self.assertIn("reader.min.js", single_html)
         self.assertNotIn("comments.min.js", single_html)
 
+    async def test_read_template_guards_non_dict_author_level_info_and_copyright(self):
+        cases = [
+            (["bad"], ["bad-copy"]),
+            ("bad-author", "bad-copy"),
+            (123, 456),
+            ({"mid": 39, "name": "MikuAuthor", "face": "", "level_info": ["bad-level"]}, "bad-copy"),
+        ]
+        for bad_author, bad_copyright in cases:
+            with self.subTest(author=bad_author, copyright=bad_copyright):
+                arinfo = {
+                    "title": "Guarded Article Title",
+                    "publish_time": 1700000000,
+                    "author": bad_author,
+                    "copyright": bad_copyright,
+                    "stats": {"view": 100, "like": 10, "coin": 5, "favorite": 3, "share": 1},
+                    "covers": [],
+                }
+                async with miku.app.app.test_request_context("/read/cv999"):
+                    html = await shared_state.render_template_with_theme(
+                        "read.html",
+                        cid="cv999",
+                        is_opus=False,
+                        arinfo=arinfo,
+                        article_content="<p>Body</p>",
+                    )
+                self.assertIn("Guarded Article Title", html)
+                if not isinstance(bad_author, dict):
+                    self.assertNotIn("data-subscribe-btn", html)
+
     async def test_read_gallery_thumbnails_use_resized_avatar_filter_and_preserve_full_stage_urls(self):
         from miku.core.url_signing import build_signed_pic_url
 

@@ -166,6 +166,49 @@ class TestM3Video(unittest.TestCase):
                 self.assertIn("Related No Stat", rendered)
                 self.assertIn("Related Null Stat", rendered)
 
+    def test_video_template_guards_non_dict_owner_owner_info_and_level_info(self):
+        template = self.env.get_template("themes/modern/video.html")
+        cases = [
+            (["bad"], None),
+            ("bad-owner", "bad-owner-info"),
+            (123, {"level_info": ["bad-level"]}),
+            ({"mid": 42, "name": "Creator", "face": ""}, {"level_info": "bad-level"}),
+            ({"mid": 42, "name": "Creator", "face": ""}, 999),
+        ]
+        for bad_owner, bad_owner_info in cases:
+            with self.subTest(owner=bad_owner, owner_info=bad_owner_info):
+                vinfo = {
+                    "bvid": "BV1test",
+                    "title": "Guarded Video Title",
+                    "pic": "https://i0.hdslb.com/bfs/archive/cover.jpg",
+                    "desc": "Test Description",
+                    "pubdate": 1600000000,
+                    "tid": 1,
+                    "tname": "Animation",
+                    "owner": bad_owner,
+                    "stat": {"view": 10, "like": 1},
+                }
+                rendered = template.render(
+                    vinfo=vinfo,
+                    owner_info=bad_owner_info,
+                    vset=[{"page": 1, "part": "P1", "cid": 1}],
+                    idx=0,
+                    vid="BV1test",
+                    is_live=False,
+                    vcomments={"page": {"count": 0}, "replies": []},
+                    vrelated=[],
+                    keywords="",
+                    site_url="https://miku.example",
+                    asset_version="1",
+                    csp_nonce="test-nonce",
+                    locale="en",
+                    i18n_catalog={},
+                )
+                self.assertIn("Guarded Video Title", rendered)
+                if not isinstance(bad_owner, dict):
+                    self.assertNotIn("data-subscribe-btn", rendered)
+                    self.assertNotIn("subscriptions.min.js", rendered)
+
     def test_video_template_renders_with_mock_context(self):
         template = self.env.get_template("themes/modern/video.html")
         context = {

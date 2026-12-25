@@ -94,6 +94,32 @@ def _extract_audio_download_url(asrc) -> str | None:
     return asrc.get("url")
 
 
+async def _redis_remaining_ttl(key: str, *, max_ttl: float | None = None) -> float | None:
+    ttl_fn = getattr(appredis, "ttl", None)
+    if ttl_fn is None:
+        return max_ttl
+    if getattr(ttl_fn, "__self__", None) is appredis:
+        if getattr(getattr(appredis, "get", None), "__self__", None) is not appredis:
+            return max_ttl
+        pool = getattr(appredis, "connection_pool", None)
+        if pool is not None:
+            avail = getattr(pool, "_available_connections", None)
+            in_use = getattr(pool, "_in_use_connections", None)
+            if avail is not None or in_use is not None:
+                if not avail and not in_use:
+                    return max_ttl
+            elif getattr(pool, "_created_connections", 1) == 0:
+                return max_ttl
+    try:
+        raw_ttl = await ttl_fn(key)
+    except Exception:
+        return max_ttl
+    if isinstance(raw_ttl, (int, float)) and raw_ttl > 0:
+        rem = float(raw_ttl)
+        return min(rem, max_ttl) if max_ttl is not None else rem
+    return max_ttl
+
+
 async def _ensure_single_audio_stream_url(
     auid: str,
     auid_int: int,
@@ -104,18 +130,25 @@ async def _ensure_single_audio_stream_url(
     proxy_key = f"mikuinv_{auid}_0_0"
 
     async def _ensure() -> None:
-        exists = bool(await run_with_breaker(appredis, lambda: appredis.exists(proxy_key), default=False))
-        if exists:
-            return
+        raw_cached = await run_with_breaker(appredis, lambda: appredis.get(proxy_key), default=None)
+        if raw_cached:
+            cached_url = raw_cached.decode() if isinstance(raw_cached, bytes) else raw_cached
+            if isinstance(cached_url, str) and cached_url:
+                rem_ttl = await _redis_remaining_ttl(proxy_key, max_ttl=float(stream_ttl))
+                _durl_mem_put(proxy_key, cached_url, ttl=rem_ttl)
+                return
         track = audio_obj if audio_obj is not None else audio.Audio(auid_int, credential=appcred)
         try:
             asrc = await track.get_download_url()
         except Exception:
+            _durl_mem_delete(proxy_key)
             return
         url = _extract_audio_download_url(asrc)
         if url:
             await run_with_breaker(appredis, lambda: appredis.setex(proxy_key, stream_ttl, url))
-            _durl_mem_put(proxy_key, url)
+            _durl_mem_put(proxy_key, url, ttl=float(stream_ttl))
+        else:
+            _durl_mem_delete(proxy_key)
 
     await _audio_stream_sf.do(proxy_key, _ensure)
 
@@ -142,6 +175,10 @@ async def _ensure_playlist_audio_stream_url(
             exists = cached_url is not None
             cached_song = raw_song.decode() if isinstance(raw_song, bytes) else raw_song
         if exists and cached_song == expected_song:
+            decoded_url = cached_url.decode() if isinstance(cached_url, bytes) else cached_url
+            if isinstance(decoded_url, str) and decoded_url:
+                rem_ttl = await _redis_remaining_ttl(proxy_key)
+                _durl_mem_put(proxy_key, decoded_url, ttl=rem_ttl)
             return
         track = audio_obj if audio_obj is not None else audio.Audio(song_id, credential=appcred)
         url = None
@@ -155,12 +192,13 @@ async def _ensure_playlist_audio_stream_url(
                 appredis,
                 lambda: appredis.eval(_AUDIO_PAIR_SET, 2, proxy_key, song_key, url, expected_song),
             )
-            _durl_mem_put(proxy_key, url)
-        elif exists:
-            await run_with_breaker(
-                appredis,
-                lambda: appredis.eval(_AUDIO_PAIR_DELETE, 2, proxy_key, song_key, cached_url, raw_song or ""),
-            )
+            _durl_mem_put(proxy_key, url, ttl=float(_DEFAULT_AUDIO_STREAM_TTL))
+        else:
+            if exists:
+                await run_with_breaker(
+                    appredis,
+                    lambda: appredis.eval(_AUDIO_PAIR_DELETE, 2, proxy_key, song_key, cached_url, raw_song or ""),
+                )
             _durl_mem_delete(proxy_key)
 
     await _audio_stream_sf.do(f"{proxy_key}:{expected_song}", _ensure)

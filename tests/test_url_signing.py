@@ -576,6 +576,46 @@ class TestNamedPicResizeFilters(unittest.TestCase):
         disallowed_proxy = "/proxy/pic/example.com/evil.jpg"
         self.assertEqual(pic_avatar(disallowed_proxy), disallowed_proxy)
 
+    def test_resize_filters_resign_allowed_proxy_urls_on_noop_and_key_rotation(self):
+        import miku.app  # noqa: F401
+        from miku.core.url_signing import verify_signed_pic_subpath
+        from miku.state import app
+
+        pic_avatar = app.jinja_env.filters["pic_avatar"]
+
+        gif_unsigned = "/proxy/pic/i0.hdslb.com/bfs/article/anim.gif?x=1"
+        resized_unsigned = "/proxy/pic/i0.hdslb.com/bfs/article/cover.jpg@160w_160h_1c.webp?q=2"
+
+        def _verify_pic_url(url: str) -> bool:
+            path, _, qs = url.removeprefix("/proxy/pic/").partition("?")
+            return verify_signed_pic_subpath(path, qs) is not None
+
+        gif_out = pic_avatar(gif_unsigned)
+        resized_out = pic_avatar(resized_unsigned)
+        self.assertTrue(gif_out.startswith("/proxy/pic/s/"))
+        self.assertTrue(resized_out.startswith("/proxy/pic/s/"))
+        self.assertTrue(_verify_pic_url(gif_out))
+        self.assertTrue(_verify_pic_url(resized_out))
+        self.assertIn("x=1", gif_out)
+        self.assertIn("q=2", resized_out)
+
+        orig_key = app.secret_key
+        try:
+            app.secret_key = "old-secret-key-for-rotation-test"
+            old_gif = build_signed_pic_url("https://i0.hdslb.com/bfs/article/anim.gif")
+            old_resized = build_signed_pic_url("https://i0.hdslb.com/bfs/article/cover.jpg@160w_160h_1c.webp")
+
+            app.secret_key = "new-secret-key-for-rotation-test"
+            self.assertFalse(_verify_pic_url(old_gif))
+            self.assertFalse(_verify_pic_url(old_resized))
+
+            rotated_gif = pic_avatar(old_gif)
+            rotated_resized = pic_avatar(old_resized)
+            self.assertTrue(_verify_pic_url(rotated_gif))
+            self.assertTrue(_verify_pic_url(rotated_resized))
+        finally:
+            app.secret_key = orig_key
+
 
 if __name__ == "__main__":
     unittest.main()

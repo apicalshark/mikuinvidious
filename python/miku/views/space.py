@@ -203,6 +203,13 @@ async def _recover_space_profile(mid):
         return None
 
 
+async def _ensure_valid_creator_profile(mid, uinfo):
+    if isinstance(uinfo, dict) and uinfo:
+        return uinfo
+    recovered = await _space_profile_sf.do(str(mid), lambda: _recover_space_profile(mid))
+    return recovered if isinstance(recovered, dict) and recovered else None
+
+
 async def _resolve_space_html_result(
     mid,
     pn: int,
@@ -230,8 +237,7 @@ async def _resolve_space_html_result(
         else:
             load_failed = True
         uvids = {}
-    if not isinstance(uinfo, dict) or not uinfo:
-        uinfo = await _space_profile_sf.do(str(mid), lambda: _recover_space_profile(mid))
+    uinfo = await _ensure_valid_creator_profile(mid, uinfo)
     stale = False
     if (not isinstance(uinfo, dict) or not uinfo) and use_cache:
         suinfo, suvids, is_stale = await _read_space_data_stale(
@@ -915,9 +921,35 @@ async def author_view(mid):
 
         sf_key = f"{mid}:{pn}" if sort == "publish_time" else f"{mid}:{pn}:{sort}"
         uinfo, uarticles, cache_hit = await _author_sf.do(sf_key, _load_author)
+    stale = False
+    degraded = False
+    if not cache_hit:
+        uinfo = await _ensure_valid_creator_profile(mid, uinfo)
+        if uinfo is None and use_cache:
+            stale_data, is_stale = await cache_get_stale(cache_key, cache_ttl)
+            if is_stale and isinstance(stale_data, dict):
+                suinfo = stale_data.get("uinfo")
+                suarticles = stale_data.get("uarticles")
+                if isinstance(suinfo, dict) and suinfo:
+                    uinfo = suinfo
+                    uarticles = suarticles if isinstance(suarticles, dict) else {}
+                    stale = True
+                    degraded = True
+    if not isinstance(uinfo, dict) or not uinfo:
+        return await render_template_with_theme(
+            "error.html",
+            status="Space load failed",
+            desc="Failed to fetch this user's profile. Please try again later.",
+            suggest="Please check your network connection or proxy settings.",
+        ), 500
     uarticles = _normalize_author_articles(uarticles, pn=pn, ps=20, uinfo=uinfo)
     html = await render_template_with_theme("author.html", uinfo=uinfo, uarts=uarticles, sort=sort)
-    return html_cache_response(html, cache_ttl if use_cache else 0, cache_hit)
+    return html_cache_response(
+        html,
+        cache_ttl if use_cache else 0,
+        "STALE" if stale else cache_hit,
+        degraded=degraded,
+    )
 
 
 async def _fetch_article_comments(

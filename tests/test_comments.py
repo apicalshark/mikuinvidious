@@ -389,6 +389,36 @@ class CommentCacheServiceTests(unittest.IsolatedAsyncioTestCase):
             render_mock.await_args_list[2].kwargs["vcomments"]["replies"][0]["content"]["message"], "msg-en"
         )
 
+    async def test_comments_more_tolerates_non_dict_emote_meta(self):
+        payload = {
+            "page": {"count": 1, "num": 1, "size": 20},
+            "replies": [
+                {
+                    "rpid": 77,
+                    "ctime": 1700000000,
+                    "like": 1,
+                    "member": {"mid": "1", "uname": "Alice", "avatar": ""},
+                    "content": {
+                        "message": "hello [doge]",
+                        "emote": {
+                            "[doge]": {
+                                "url": "https://i0.hdslb.com/bfs/emote/doge.png",
+                                "meta": ["bad"],
+                            }
+                        },
+                    },
+                }
+            ],
+            "next_offset": "",
+            "is_end": True,
+        }
+        with patch.object(api_comment, "get_comments", AsyncMock(return_value=payload)):
+            client = app.test_client()
+            resp = await client.get("/api/component/comments/BV17x411w7KC/0/more?page=1")
+            body = await resp.get_data(as_text=True)
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("<img", body)
+
     async def test_singleflight_coalesces_all_comment_endpoints(self):
         payload = {
             "page": {"count": 1, "num": 1, "size": 20},

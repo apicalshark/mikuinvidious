@@ -77,6 +77,7 @@ async def dial_happy_eyeballs[T](
     in_flight: set[asyncio.Task[T]] = set()
     losing_conns: list[T] = []
     winner: T | None = None
+    winner_handed_off = False
     last_exc: Exception | None = None
 
     def _start_next() -> None:
@@ -84,6 +85,12 @@ async def dial_happy_eyeballs[T](
         target = ordered[next_idx]
         next_idx += 1
         in_flight.add(asyncio.create_task(dial(target)))
+
+    async def _drain_conns(conns: list[T]) -> None:
+        while conns:
+            conn = conns.pop(0)
+            with contextlib.suppress(Exception):
+                await close_conn(conn)
 
     try:
         async with asyncio.timeout(timeout):
@@ -115,21 +122,35 @@ async def dial_happy_eyeballs[T](
                     else:
                         losing_conns.append(conn)
                 if winner is not None:
+                    winner_handed_off = True
                     return winner
                 if next_idx < len(ordered) and len(in_flight) < max_conc:
                     _start_next()
     finally:
+        if winner is not None and not winner_handed_off:
+            losing_conns.append(winner)
+            winner = None
         for task in in_flight:
             if not task.done():
                 task.cancel()
-        if in_flight:
-            results = await asyncio.gather(*in_flight, return_exceptions=True)
-            for res in results:
-                if not isinstance(res, BaseException):
-                    losing_conns.append(res)
-        for conn in losing_conns:
-            with contextlib.suppress(Exception):
-                await close_conn(conn)
+        try:
+            if in_flight:
+                results = await asyncio.gather(*in_flight, return_exceptions=True)
+                in_flight.clear()
+                for res in results:
+                    if not isinstance(res, BaseException):
+                        losing_conns.append(res)
+            await _drain_conns(losing_conns)
+        except BaseException:
+            if winner is not None:
+                losing_conns.append(winner)
+                winner = None
+            for task in in_flight:
+                if task.done() and not task.cancelled() and task.exception() is None:
+                    losing_conns.append(task.result())
+            in_flight.clear()
+            await _drain_conns(losing_conns)
+            raise
 
     assert last_exc is not None
     raise last_exc
