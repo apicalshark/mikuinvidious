@@ -528,6 +528,173 @@ doc.dispatchEvent(new Event("DOMContentLoaded"));
 """
         assert_node_script(self, script)
 
+    async def test_reader_toolbar_is_not_sticky_or_fixed(self):
+        from bs4 import BeautifulSoup
+
+        arinfo = {
+            "title": "Reader Toolbar Flow Test",
+            "publish_time": 1700000000,
+            "author": {"mid": 39, "name": "MikuAuthor", "face": ""},
+            "stats": {"view": 100, "like": 10, "coin": 5, "favorite": 3, "share": 1},
+            "covers": [],
+        }
+        for path, is_opus in (("/read/cv123", False), ("/opus/123", True)):
+            with self.subTest(path=path, is_opus=is_opus):
+                async with miku.app.app.test_request_context(path):
+                    html = await shared_state.render_template_with_theme(
+                        "read.html",
+                        cid="123" if is_opus else "cv123",
+                        is_opus=is_opus,
+                        arinfo=arinfo,
+                        article_content="<p>Hello</p>",
+                    )
+                soup = BeautifulSoup(html, "html.parser")
+                toolbar = soup.find(id="reader-toolbar")
+                self.assertIsNotNone(toolbar)
+                classes = set(toolbar.get("class") or [])
+                self.assertNotIn("sticky", classes)
+                self.assertNotIn("fixed", classes)
+                self.assertFalse(any(c.startswith("top-") for c in classes))
+
+    def test_reader_line_width_dropdown_and_prose_css_layer_override(self):
+        from node_test_helpers import DOM_MOCK_PATH, assert_node_script
+
+        prose_css = (ROOT / "static/themes/modern/css/prose.css").read_text(encoding="utf-8")
+        main_css = (ROOT / "static/themes/modern/css/main.css").read_text(encoding="utf-8")
+        layer_order_idx = prose_css.find("@layer theme,base,components;")
+        utilities_idx = prose_css.find("@layer utilities{")
+        prose_rule_idx = prose_css.find(".prose{")
+        self.assertGreaterEqual(layer_order_idx, 0)
+        self.assertGreater(utilities_idx, layer_order_idx)
+        self.assertGreater(prose_rule_idx, utilities_idx)
+        for cls in (".max-w-xl{", ".max-w-2xl{", ".max-w-4xl{"):
+            self.assertIn(cls, main_css)
+
+        helpers_js = ROOT / "static/themes/modern/js/_helpers.js"
+        dropdown_js = ROOT / "static/themes/modern/js/m3_dropdown.js"
+        reader_js = ROOT / "static/themes/modern/js/reader.js"
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const body = new MockEl("body");
+const article = new MockEl("article");
+article.id = "main-article";
+article.className = "prose prose-lg max-w-2xl mx-auto";
+body.appendChild(article);
+
+const dropdown = new MockEl("div");
+dropdown.id = "reader-line-width";
+dropdown.setAttribute("data-m3-dropdown", "1");
+dropdown.setAttribute("data-m3-option-attr", "data-value");
+
+const trigger = new MockEl("button");
+trigger.id = "reader-line-width_btn";
+trigger.setAttribute("data-m3-dropdown-trigger", "");
+const label = new MockEl("span");
+label.id = "reader-line-width_label";
+label.setAttribute("data-m3-dropdown-label", "");
+label.textContent = "Comfortable";
+trigger.appendChild(label);
+dropdown.appendChild(trigger);
+
+const menu = new MockEl("div");
+menu.id = "reader-line-width_menu";
+menu.setAttribute("data-m3-dropdown-menu", "");
+menu.setAttribute("role", "listbox");
+menu.classList.add("hidden");
+
+const optionButtons = {{}};
+for (const [idx, [val, text]] of [
+  ["narrow", "Narrow"],
+  ["comfortable", "Comfortable"],
+  ["wide", "Wide"],
+].entries()) {{
+  const opt = new MockEl("button");
+  opt.id = "reader-line-width_menu-opt-" + idx;
+  opt.setAttribute("role", "option");
+  opt.setAttribute("aria-selected", val === "comfortable" ? "true" : "false");
+  opt.setAttribute("data-value", val);
+  opt.setAttribute("data-m3-option-value", val);
+  const span = new MockEl("span");
+  span.setAttribute("data-m3-option-label", "");
+  span.textContent = text;
+  opt.appendChild(span);
+  menu.appendChild(opt);
+  optionButtons[val] = opt;
+}}
+dropdown.appendChild(menu);
+body.appendChild(dropdown);
+
+const storage = new Map();
+const doc = Object.assign(new EventTarget(), {{
+  body,
+  documentElement: new MockEl("html"),
+  readyState: "loading",
+  activeElement: null,
+  createElement: (tag) => new MockEl(tag),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  innerWidth: 1280,
+  innerHeight: 800,
+  localStorage: {{
+    getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+    setItem: (k, v) => storage.set(k, String(v)),
+  }},
+  matchMedia: () => ({{ matches: false }}),
+}});
+const ctx = vm.createContext({{
+  console, Event,
+  document: doc, window: win,
+  I18n: {{ t: (s) => s }},
+}});
+ctx.globalThis = ctx;
+
+vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(dropdown_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(reader_js)!r}, "utf8"), ctx);
+doc.readyState = "interactive";
+doc.dispatchEvent(new Event("DOMContentLoaded"));
+
+function pick(val) {{
+  trigger.click();
+  assert.strictEqual(menu.classList.contains("hidden"), false, "Menu must open on trigger click");
+  const ev = new Event("click", {{ bubbles: true }});
+  Object.defineProperty(ev, "target", {{ value: optionButtons[val] }});
+  menu.dispatchEvent(ev);
+  assert.strictEqual(menu.classList.contains("hidden"), true, "Menu must close after selecting " + val);
+}}
+
+assert.strictEqual(article.classList.contains("max-w-2xl"), true);
+pick("narrow");
+assert.strictEqual(article.classList.contains("max-w-xl"), true);
+assert.strictEqual(article.classList.contains("max-w-2xl"), false);
+assert.strictEqual(article.classList.contains("max-w-4xl"), false);
+assert.strictEqual(label.textContent, "Narrow");
+assert.strictEqual(storage.get("miku_reader_line_width"), "narrow");
+
+pick("wide");
+assert.strictEqual(article.classList.contains("max-w-4xl"), true);
+assert.strictEqual(article.classList.contains("max-w-xl"), false);
+assert.strictEqual(article.classList.contains("max-w-2xl"), false);
+assert.strictEqual(label.textContent, "Wide");
+assert.strictEqual(storage.get("miku_reader_line_width"), "wide");
+
+pick("comfortable");
+assert.strictEqual(article.classList.contains("max-w-2xl"), true);
+assert.strictEqual(article.classList.contains("max-w-xl"), false);
+assert.strictEqual(article.classList.contains("max-w-4xl"), false);
+assert.strictEqual(label.textContent, "Comfortable");
+assert.strictEqual(storage.get("miku_reader_line_width"), "comfortable");
+"""
+        assert_node_script(self, script)
+
     def test_bangumi_mobile_hero_accessible_tabs_and_scoped_continuation(self):
         from node_test_helpers import DOM_MOCK_PATH, assert_node_script
 
