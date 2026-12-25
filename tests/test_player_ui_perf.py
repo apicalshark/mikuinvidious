@@ -316,33 +316,35 @@ video.currentTime = 12;
 ctrl.syncActiveCue(12);
 assert.strictEqual(trList.children.length, 0);
 
-// 2. Expanding renders the 40 cues and highlights active cue at t=12 (index 2: 10..14)
+// 2. Expanding renders a bounded virtual window and highlights active cue at t=12 (index 2: 10..14)
 ctrl.toggleDesktop();
-assert.strictEqual(trList.children.length, 40);
-assert.strictEqual(trList.children[2].getAttribute("aria-current"), "true");
+const renderedAfterExpand = trList.querySelectorAll("button[data-transcript-cue]");
+assert.ok(renderedAfterExpand.length > 0 && renderedAfterExpand.length < 40, "Expected bounded virtual window, got " + renderedAfterExpand.length);
+assert.strictEqual(trList.querySelector('button[data-transcript-cue="2"]').getAttribute("aria-current"), "true");
 
-// 3. Fast-path next cue (t=16 -> index 3) and binary search jump (t=126 -> index 25)
+// 3. Fast-path next cue (t=16 -> index 3) and binary search jump (t=126 -> index 25, off-screen auto-scroll)
 video.currentTime = 16;
 ctrl.syncActiveCue(16);
-assert.strictEqual(trList.children[2].getAttribute("aria-current"), "false");
-assert.strictEqual(trList.children[3].getAttribute("aria-current"), "true");
+assert.strictEqual(trList.querySelector('button[data-transcript-cue="2"]').getAttribute("aria-current"), "false");
+assert.strictEqual(trList.querySelector('button[data-transcript-cue="3"]').getAttribute("aria-current"), "true");
 
 video.currentTime = 126;
 ctrl.syncActiveCue(126);
-assert.strictEqual(trList.children[3].getAttribute("aria-current"), "false");
-assert.strictEqual(trList.children[25].getAttribute("aria-current"), "true");
+const cue25 = trList.querySelector('button[data-transcript-cue="25"]');
+assert.ok(cue25, "Off-screen active cue 25 must be scrolled into virtual window");
+assert.strictEqual(cue25.getAttribute("aria-current"), "true");
 
 // 4. Delegated click on cue button seeks video
-const targetBtn = trList.children[10];
+const targetBtn = trList.querySelector('button[data-transcript-cue="25"]');
 const clickEvt = new Event("click");
 Object.defineProperty(clickEvt, "target", {{ value: targetBtn }});
 trList.dispatchEvent(clickEvt);
-assert.strictEqual(video.currentTime, 50, "Delegated cue click must seek to cue start time");
+assert.strictEqual(video.currentTime, 125, "Delegated cue click must seek to cue start time");
 
 // 5. Search input is debounced and timer is cleared on destroy()
 trSearch.value = "special target";
 trSearch.dispatchEvent(new Event("input"));
-assert.strictEqual(trList.children.length, 40, "Search should be debounced, not immediate");
+assert.ok(trList.querySelectorAll("button[data-transcript-cue]").length > 1, "Search should be debounced, not immediate");
 assert.strictEqual(timers.size, 1, "Expected 1 pending debounce timer");
 
 // Flush debounce timer -> filters to 1 matching cue
@@ -350,7 +352,7 @@ for (const [id, t] of [...timers.entries()]) {{
   timers.delete(id);
   t.fn();
 }}
-assert.strictEqual(trList.children.length, 1, "Debounced search must filter to matching cue");
+assert.strictEqual(trList.querySelectorAll("button[data-transcript-cue]").length, 1, "Debounced search must filter to matching cue");
 
 // Pending search timer is canceled on destroy()
 trSearch.value = "line 1";
@@ -359,6 +361,157 @@ assert.strictEqual(timers.size, 1);
 ctrl.destroy();
 assert.strictEqual(timers.size, 0, "destroy() must clear pending search debounce timer");
 assert.ok(clearedTimers.length >= 1);
+"""
+        assert_node_script(self, script)
+
+    def test_transcript_virtualization_2000_cues_cached_timestamps_and_raf_cleanup(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+const {{ MockEl, createMockFragment }} = require({str(DOM_MOCK_PATH)!r});
+
+const trCard = new MockEl("div");
+trCard.id = "transcript-card";
+const trToggle = new MockEl("button");
+trToggle.id = "transcript-toggle";
+trToggle.setAttribute("aria-expanded", "false");
+const trBody = new MockEl("div");
+trBody.id = "transcript-body";
+trBody.classList.add("hidden");
+const trList = new MockEl("div");
+trList.id = "transcript-list";
+trList.scrollTop = 0;
+trList.clientHeight = 320;
+const trSearch = new MockEl("input");
+trSearch.id = "transcript-search";
+trBody.appendChild(trSearch);
+trBody.appendChild(trList);
+trCard.appendChild(trToggle);
+trCard.appendChild(trBody);
+
+const mobileSection = new MockEl("div");
+const mobilePanel = new MockEl("div");
+const body = new MockEl("body");
+body.appendChild(trCard);
+body.appendChild(mobileSection);
+body.appendChild(mobilePanel);
+
+const doc = Object.assign(new EventTarget(), {{
+  body,
+  createElement: (tag) => new MockEl(tag),
+  createDocumentFragment: () => createMockFragment(),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+
+const rafs = new Map();
+let nextRafId = 1;
+const cancelledRafs = [];
+let formatCalls = 0;
+
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  Element: MockEl,
+  Event,
+  AbortController,
+  I18n: {{ t: (k) => k }},
+  helpers: {{
+    formatDuration: (s) => {{
+      formatCalls += 1;
+      return "t:" + Math.floor(s);
+    }},
+  }},
+  requestAnimationFrame: (cb) => {{
+    const id = nextRafId++;
+    rafs.set(id, cb);
+    return id;
+  }},
+  cancelAnimationFrame: (id) => {{
+    if (rafs.delete(id)) cancelledRafs.push(id);
+  }},
+  setTimeout,
+  clearTimeout,
+}});
+win.window = win;
+win.globalThis = win;
+
+const ctx = vm.createContext(win);
+vm.runInContext(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"), ctx);
+
+const cues = Array.from({{ length: 2000 }}, (_, i) => ({{
+  startTime: i * 2,
+  endTime: i * 2 + 1.8,
+  text: "Transcript line " + i,
+}}));
+const track = {{ label: "English", language: "en", cues }};
+const video = {{ currentTime: 0, duration: 4000, paused: false }};
+let mobileOpen = false;
+const ac = new AbortController();
+
+const ctrl = win.MikuPlayerUIPanels.createTranscriptController({{
+  video,
+  signal: ac.signal,
+  subtitleEntries: [{{ track, label: "English", lang: "en" }}],
+  getPrimaryCaptionTrack: () => track,
+  getOriginalCueTiming: (cue) => ({{ startTime: cue.startTime, endTime: cue.endTime }}),
+  stripCueFormatting: (text) => String(text || ""),
+  canSeek: () => true,
+  updateScrubberVisual: () => {{}},
+  isMobileSheetOpen: () => mobileOpen,
+  getMobileSheetMode: () => "captions",
+  closeMobileSheet: () => {{ mobileOpen = false; }},
+  isFullscreen: () => false,
+  openDrawer: () => {{}},
+  isDrawerTranscriptActive: () => false,
+  mobileTranscriptSection: mobileSection,
+  mobileTranscriptPanel: mobilePanel,
+}});
+
+ctrl.toggleDesktop();
+assert.strictEqual(formatCalls, 2000, "formatDuration should run once per cue in buildCueItems");
+const desktopBtns = trList.querySelectorAll("button[data-transcript-cue]");
+assert.ok(desktopBtns.length > 0 && desktopBtns.length < 40, "Desktop rendered DOM must stay bounded, got " + desktopBtns.length);
+
+// Multiple scroll events coalesce into a single rAF and do not re-call formatDuration
+trList.scrollTop = 4000;
+trList.dispatchEvent(new Event("scroll"));
+trList.scrollTop = 8000;
+trList.dispatchEvent(new Event("scroll"));
+assert.strictEqual(rafs.size, 1, "Scroll events must coalesce into one rAF");
+for (const [id, cb] of [...rafs.entries()]) {{
+  rafs.delete(id);
+  cb(16);
+}}
+assert.strictEqual(formatCalls, 2000, "Scrolling must reuse cached formattedTime without calling formatDuration");
+const scrolledBtns = trList.querySelectorAll("button[data-transcript-cue]");
+assert.ok(scrolledBtns.length > 0 && scrolledBtns.length < 40);
+assert.ok(Number(scrolledBtns[0].dataset.transcriptCue) > 150, "Window should advance on scroll");
+
+// Off-screen active cue jump auto-scrolls and renders the active cue
+video.currentTime = 3000.5;
+ctrl.syncActiveCue(3000.5);
+const active1500 = trList.querySelector('button[data-transcript-cue="1500"]');
+assert.ok(active1500, "Off-screen cue 1500 must be brought into view and rendered");
+assert.strictEqual(active1500.getAttribute("aria-current"), "true");
+assert.strictEqual(formatCalls, 2000, "Auto-scroll render must not re-call formatDuration");
+
+// Mobile transcript list is also virtualized with bounded DOM
+mobileOpen = true;
+ctrl.onMobileExpand();
+const mobileList = mobilePanel.querySelector("[data-mobile-transcript-list]");
+assert.ok(mobileList, "Mobile transcript list container must exist");
+const mobileBtns = mobileList.querySelectorAll("button[data-transcript-cue]");
+assert.ok(mobileBtns.length > 0 && mobileBtns.length < 40, "Mobile rendered DOM must stay bounded, got " + mobileBtns.length);
+
+// Pending rAFs are cancelled in destroy()
+trList.scrollTop = 12000;
+trList.dispatchEvent(new Event("scroll"));
+assert.strictEqual(rafs.size, 1);
+ctrl.destroy();
+assert.strictEqual(rafs.size, 0, "destroy() must cancel pending virtual render rAF");
+assert.ok(cancelledRafs.length >= 1);
 """
         assert_node_script(self, script)
 

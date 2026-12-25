@@ -357,6 +357,22 @@ async def _run_background_probe(
         _last_probe_at = time.monotonic() - _PROBE_COOLDOWN_SEC + _PROBE_RETRY_COOLDOWN_SEC
 
 
+def is_dash_probe_eligible(proxy_url: str | None = None) -> bool:
+    """Return True when a background DASH calibration probe could be scheduled."""
+    if _get_dash_cdn_region() != "auto":
+        return False
+
+    norm_proxy = proxy_url or None
+    if _probe_task is not None and not _probe_task.done():
+        return norm_proxy != _last_probe_proxy
+
+    if _last_probe_proxy is not UNSET_PROXY and norm_proxy == _last_probe_proxy:
+        if _last_probe_at > 0 and (time.monotonic() - _last_probe_at) < _PROBE_COOLDOWN_SEC:
+            return False
+
+    return True
+
+
 def maybe_schedule_dash_probe(
     sample_url: str | None,
     proxy_url: str | None = None,
@@ -368,10 +384,6 @@ def maybe_schedule_dash_probe(
 
     if _get_dash_cdn_region() != "auto":
         return None
-    valid_sample = sample_url if _is_valid_probe_sample(sample_url) else None
-    valid_extras = tuple(url for _, url in _pick_extra_probe_urls(extra_urls))
-    if valid_sample is None and not valid_extras:
-        return None
 
     norm_proxy = proxy_url or None
     now = time.monotonic()
@@ -379,12 +391,18 @@ def maybe_schedule_dash_probe(
     if _probe_task is not None and not _probe_task.done():
         if norm_proxy == _last_probe_proxy:
             return _probe_task
-        _probe_task.cancel()
-        _probe_task = None
-
-    if _last_probe_proxy is not UNSET_PROXY and norm_proxy == _last_probe_proxy:
+    elif _last_probe_proxy is not UNSET_PROXY and norm_proxy == _last_probe_proxy:
         if _last_probe_at > 0 and (now - _last_probe_at) < _PROBE_COOLDOWN_SEC:
             return None
+
+    valid_sample = sample_url if _is_valid_probe_sample(sample_url) else None
+    valid_extras = tuple(url for _, url in _pick_extra_probe_urls(extra_urls))
+    if valid_sample is None and not valid_extras:
+        return None
+
+    if _probe_task is not None and not _probe_task.done():
+        _probe_task.cancel()
+        _probe_task = None
 
     try:
         loop = asyncio.get_running_loop()

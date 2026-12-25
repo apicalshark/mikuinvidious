@@ -738,8 +738,11 @@ class TestLiveHlsProxyRoutes(unittest.IsolatedAsyncioTestCase):
                 "application/octet-stream",
             ),
         ]
+        from miku.dash.fetch import _durl_mem
+
         for vod_url, status_code, headers, expected_ct in cases:
             with self.subTest(vod_url=vod_url, status_code=status_code, headers=headers):
+                _durl_mem.clear()
                 conn = FakeCdnConnection(chunks=[b"data"])
                 rh = SimpleNamespace(status_code=status_code, headers=headers)
                 with (

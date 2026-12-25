@@ -243,6 +243,7 @@ class DashProbeTests(unittest.IsolatedAsyncioTestCase):
         )
 
         with (
+            patch.dict(dash_common.appconf, {"dash": {"cdn_region": "auto"}}),
             patch.object(dash_stream, "_load_dash_data", AsyncMock(return_value={"dash": {}})),
             patch.object(dash_stream, "_lookup_track", return_value={"id": 80, "baseUrl": expired, "backupUrl": [url]}),
             patch.object(dash_stream, "_dash_candidate_urls", return_value=[synthesized, expired, url]),
@@ -392,6 +393,7 @@ class DashProbeTests(unittest.IsolatedAsyncioTestCase):
         )
 
         with (
+            patch.dict(dash_common.appconf, {"dash": {"cdn_region": "auto"}}),
             patch.object(dash_stream, "_load_dash_data", AsyncMock(return_value={"dash": {}})),
             patch.object(
                 dash_stream,
@@ -451,6 +453,105 @@ class DashProbeTests(unittest.IsolatedAsyncioTestCase):
             await t1
             self.assertEqual(calls, [(None, (akamai_url,), None)])
             self.assertIsNone(dash_probe.maybe_schedule_dash_probe(None, proxy_url=None, extra_urls=[akamai_url]))
+
+    async def test_cooldown_gates_probe_before_url_parsing_and_skips_duplicate_ordering(self):
+        from miku.app import app
+        from miku.dash import stream as dash_stream
+
+        deadline = int(time.time()) + 3600
+        url1 = f"https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1.m4s?deadline={deadline}"
+        url2 = f"https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1.m4s?deadline={deadline}"
+        url3 = f"https://upos-sz-mirrorhwov.bilivideo.com/upgcxcode/1.m4s?deadline={deadline}"
+
+        # Simulate active cooldown for proxy_url=None
+        dash_probe._last_probe_proxy = None
+        dash_probe._last_probe_at = time.monotonic()
+
+        with (
+            patch.dict(dash_common.appconf, {"dash": {"cdn_region": "auto"}}),
+            patch.object(
+                dash_probe, "_is_valid_probe_sample", side_effect=AssertionError("should not parse during cooldown")
+            ),
+            patch.object(
+                dash_probe, "_pick_extra_probe_urls", side_effect=AssertionError("should not parse during cooldown")
+            ),
+        ):
+            self.assertFalse(dash_probe.is_dash_probe_eligible(proxy_url=None))
+            self.assertIsNone(dash_probe.maybe_schedule_dash_probe(url1, proxy_url=None, extra_urls=[url2]))
+
+        resp_206 = SimpleNamespace(
+            status_code=206,
+            headers={"content-length": "100", "content-range": "bytes 0-99/1000"},
+        )
+
+        with (
+            patch.dict(dash_common.appconf, {"dash": {"cdn_region": "auto"}}),
+            patch.object(dash_stream, "_load_dash_data", AsyncMock(return_value={"dash": {}})),
+            patch.object(
+                dash_stream,
+                "_lookup_track",
+                return_value={"id": 80, "baseUrl": url1, "backupUrl": [url2, url3]},
+            ),
+            patch.object(dash_stream, "_dash_candidate_urls", return_value=[url1, url2, url3]),
+            patch.object(dash_stream, "_get_dash_hedge_delay", return_value=0.0),
+            patch.object(dash_stream, "_order_urls_by_health", wraps=dash_stream._order_urls_by_health) as mock_order,
+            patch.object(dash_stream, "_is_safe_dash_url_async", AsyncMock(return_value=True)) as mock_safe,
+            patch.object(dash_stream, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+            patch.object(
+                dash_stream,
+                "_fetch_dash_attempt",
+                AsyncMock(return_value=(FakeCdnConnection(chunks=[b"A" * 100]), resp_206)),
+            ),
+            patch.object(dash_stream.playback_pool, "take", AsyncMock(return_value=None)),
+            patch.object(dash_stream.playback_pool, "give", AsyncMock()),
+            patch.object(dash_stream.Network, "get_media_proxy", return_value=None),
+            patch.object(dash_stream, "maybe_schedule_dash_probe") as mock_sched,
+        ):
+            async with app.test_request_context(
+                "/proxy/dash/BV1tG4y1R79c/0/video/80/7",
+                headers={"Range": "bytes=0-99"},
+            ):
+                resp = await dash_stream._proxy_dash_impl.__wrapped__("BV1tG4y1R79c", 0, "video", 80, 7)
+                body = await resp.get_data()
+
+        self.assertEqual(resp.status_code, 206)
+        self.assertEqual(body, b"A" * 100)
+        # Probe skipped during cooldown, ordering ran only once, and only the attempted URL was SSRF-checked
+        mock_sched.assert_not_called()
+        self.assertEqual(mock_order.call_count, 1)
+        self.assertEqual(mock_safe.await_count, 1)
+
+    async def test_proxy_dash_returns_403_when_all_candidates_fail_lazy_ssrf(self):
+        from miku.app import app
+        from miku.dash import stream as dash_stream
+
+        url1 = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1.m4s"
+        url2 = "https://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1.m4s"
+
+        with (
+            patch.dict(dash_common.appconf, {"dash": {"cdn_region": "overseas"}}),
+            patch.object(dash_stream, "_load_dash_data", AsyncMock(return_value={"dash": {}})),
+            patch.object(dash_stream, "_lookup_track", return_value={"id": 80, "baseUrl": url1, "backupUrl": [url2]}),
+            patch.object(dash_stream, "_dash_candidate_urls", return_value=[url1, url2]),
+            patch.object(dash_stream, "_is_safe_dash_url_async", AsyncMock(return_value=False)) as mock_safe,
+            patch.object(dash_stream, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+            patch.object(
+                dash_stream,
+                "_fetch_dash_attempt",
+                AsyncMock(side_effect=AssertionError("unsafe URL should never be dialed")),
+            ),
+            patch.object(dash_stream.Network, "get_media_proxy", return_value=None),
+        ):
+            async with app.test_request_context(
+                "/proxy/dash/BV1tG4y1R79c/0/video/80/7",
+                headers={"Range": "bytes=0-99"},
+            ):
+                resp = await dash_stream._proxy_dash_impl.__wrapped__("BV1tG4y1R79c", 0, "video", 80, 7)
+                body = await resp.get_data(as_text=True)
+
+        self.assertEqual(resp.status_code, 403)
+        self.assertEqual(body, "Forbidden: Invalid proxy target")
+        self.assertEqual(mock_safe.await_count, 2)
 
 
 if __name__ == "__main__":

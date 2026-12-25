@@ -3,6 +3,8 @@
 (function () {
   const SEARCH_DEBOUNCE_MS = 130;
   const DANMAKU_ROW_HEIGHT = 32;
+  const TRANSCRIPT_ROW_HEIGHT = 40;
+  const TRANSCRIPT_OVERSCAN = 8;
 
   function readTogglePressed(btn, fallback = true) {
     if (!btn || typeof btn.getAttribute !== "function") return fallback;
@@ -56,10 +58,35 @@
     let mobileSearchEl = null;
     let initialized = false;
 
-    const desktopBtnMap = new Map();
-    const mobileBtnMap = new Map();
-    let desktopActiveBtn = null;
-    let mobileActiveBtn = null;
+    function createViewState(isDesktop) {
+      return {
+        isDesktop,
+        container: null,
+        spacer: null,
+        itemsEl: null,
+        filtered: [],
+        datasetVersion: 0,
+        lastRenderedVersion: -1,
+        lastRenderedStart: -1,
+        lastRenderedEnd: -1,
+        lastSpacerTotal: -1,
+        rafId: null,
+        btnMap: new Map(),
+        activeBtn: null,
+      };
+    }
+
+    const desktopState = createViewState(true);
+    const mobileState = createViewState(false);
+
+    function cancelPendingViewRender(state) {
+      if (state.rafId !== null) {
+        if (typeof cancelAnimationFrame === "function") {
+          cancelAnimationFrame(state.rafId);
+        }
+        state.rafId = null;
+      }
+    }
 
     function getElements() {
       if (cachedEls && cachedEls.card) return cachedEls;
@@ -96,6 +123,10 @@
     function buildCueItems(track) {
       if (!track || !track.cues) return [];
       const cues = Array.from(track.cues);
+      const formatDuration =
+        window.helpers && typeof window.helpers.formatDuration === "function"
+          ? window.helpers.formatDuration
+          : null;
       const items = [];
       for (let i = 0; i < cues.length; i++) {
         const cue = cues[i];
@@ -106,6 +137,7 @@
           index: i,
           startTime: orig.startTime,
           endTime: orig.endTime,
+          formattedTime: formatDuration ? formatDuration(orig.startTime) : "",
           text,
           lower: text.toLowerCase(),
         });
@@ -137,6 +169,18 @@
       );
     }
 
+    function bindListScroll(container, state) {
+      if (!container || container._mikuTranscriptScrollBound) return;
+      container._mikuTranscriptScrollBound = true;
+      container.addEventListener(
+        "scroll",
+        () => {
+          scheduleVirtualRender(state);
+        },
+        { passive: true, signal }
+      );
+    }
+
     function setBtnActive(btn, active) {
       if (!btn) return;
       btn.classList.toggle("bg-primary/12", active);
@@ -144,9 +188,129 @@
       btn.setAttribute("aria-current", active ? "true" : "false");
     }
 
-    function renderListInto(container, btnMap, isDesktop, items, query, matchCountEl) {
+    function ensureVirtualShell(state, container) {
+      if (
+        state.container === container &&
+        state.spacer &&
+        state.itemsEl &&
+        state.spacer.parentNode === container
+      ) {
+        return;
+      }
+      container.innerHTML = "";
+      const spacer = document.createElement("div");
+      spacer.dataset.transcriptSpacer = "1";
+      spacer.className = "relative w-full shrink-0";
+      const itemsEl = document.createElement("div");
+      itemsEl.dataset.transcriptItems = "1";
+      itemsEl.className = "absolute inset-x-0 top-0 flex flex-col gap-1";
+      spacer.appendChild(itemsEl);
+      container.appendChild(spacer);
+      state.container = container;
+      state.spacer = spacer;
+      state.itemsEl = itemsEl;
+      state.lastSpacerTotal = -1;
+      state.lastRenderedVersion = -1;
+      state.lastRenderedStart = -1;
+      state.lastRenderedEnd = -1;
+    }
+
+    function renderVirtualWindow(state) {
+      const container = state.container;
+      if (!container || !state.filtered.length) return;
+      ensureVirtualShell(state, container);
+
+      const total = state.filtered.length;
+      const scrollTop = container.scrollTop || 0;
+      const viewH = container.clientHeight || (state.isDesktop ? 320 : 208);
+      const start = Math.max(
+        0,
+        Math.floor(scrollTop / TRANSCRIPT_ROW_HEIGHT) - TRANSCRIPT_OVERSCAN
+      );
+      const end = Math.min(
+        total,
+        Math.ceil((scrollTop + viewH) / TRANSCRIPT_ROW_HEIGHT) + TRANSCRIPT_OVERSCAN
+      );
+
+      if (total !== state.lastSpacerTotal) {
+        state.spacer.style.height = total * TRANSCRIPT_ROW_HEIGHT + "px";
+        state.lastSpacerTotal = total;
+      }
+
+      if (
+        state.datasetVersion === state.lastRenderedVersion &&
+        start === state.lastRenderedStart &&
+        end === state.lastRenderedEnd
+      ) {
+        return;
+      }
+
+      state.lastRenderedVersion = state.datasetVersion;
+      state.lastRenderedStart = start;
+      state.lastRenderedEnd = end;
+
+      state.itemsEl.style.transform = `translateY(${start * TRANSCRIPT_ROW_HEIGHT}px)`;
+      state.itemsEl.innerHTML = "";
+      state.btnMap.clear();
+      state.activeBtn = null;
+
+      const frag = document.createDocumentFragment();
+      for (let i = start; i < end; i++) {
+        const item = state.filtered[i];
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.dataset.transcriptCue = String(item.index);
+        btn.dataset.cueStart = String(item.startTime);
+        btn.className =
+          "w-full flex items-start gap-2.5 rounded-xl px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-surface-container-high cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary/50";
+        const ts = document.createElement("span");
+        ts.className =
+          "shrink-0 font-mono text-[11px] font-medium text-primary tabular-nums pt-0.5";
+        ts.textContent = item.formattedTime;
+        const txt = document.createElement("span");
+        txt.className = "min-w-0 flex-1 text-on-surface leading-relaxed break-words";
+        txt.textContent = item.text;
+        btn.appendChild(ts);
+        btn.appendChild(txt);
+        if (item.index === transcriptActiveCueIndex) {
+          setBtnActive(btn, true);
+          state.activeBtn = btn;
+        }
+        state.btnMap.set(item.index, btn);
+        frag.appendChild(btn);
+      }
+      state.itemsEl.appendChild(frag);
+    }
+
+    function scheduleVirtualRender(state) {
+      if (state.rafId !== null) return;
+      if (typeof requestAnimationFrame === "function") {
+        state.rafId = requestAnimationFrame(() => {
+          state.rafId = null;
+          renderVirtualWindow(state);
+        });
+      } else {
+        renderVirtualWindow(state);
+      }
+    }
+
+    function findFilteredPosByCueIndex(filtered, cueIndex) {
+      let lo = 0;
+      let hi = filtered.length - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        const idx = filtered[mid].index;
+        if (idx === cueIndex) return mid;
+        if (idx < cueIndex) lo = mid + 1;
+        else hi = mid - 1;
+      }
+      return -1;
+    }
+
+    function renderListInto(container, state, items, query, matchCountEl) {
       if (!container) return;
       bindListDelegation(container);
+      bindListScroll(container, state);
       const q = String(query || "")
         .trim()
         .toLowerCase();
@@ -160,44 +324,33 @@
           matchCountEl.classList.add("hidden");
         }
       }
-      container.innerHTML = "";
-      btnMap.clear();
-      if (isDesktop) {
-        desktopActiveBtn = null;
+      cancelPendingViewRender(state);
+      state.container = container;
+      state.filtered = filtered;
+      state.datasetVersion += 1;
+      if (state.isDesktop) {
         desktopDirty = false;
       } else {
-        mobileActiveBtn = null;
         mobileDirty = false;
       }
       if (filtered.length === 0) {
+        state.spacer = null;
+        state.itemsEl = null;
+        state.lastSpacerTotal = -1;
+        state.lastRenderedVersion = -1;
+        state.lastRenderedStart = -1;
+        state.lastRenderedEnd = -1;
+        state.btnMap.clear();
+        state.activeBtn = null;
+        container.innerHTML = "";
         const empty = document.createElement("div");
         empty.className = "px-3 py-4 text-center text-xs text-on-surface-variant";
         empty.textContent = q ? I18n.t("No matching lines") : I18n.t("Loading transcript...");
         container.appendChild(empty);
         return;
       }
-      const frag = document.createDocumentFragment();
-      for (let i = 0; i < filtered.length; i++) {
-        const item = filtered[i];
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.dataset.transcriptCue = String(item.index);
-        btn.dataset.cueStart = String(item.startTime);
-        btn.className =
-          "w-full flex items-start gap-2.5 rounded-xl px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-surface-container-high cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary/50";
-        const ts = document.createElement("span");
-        ts.className =
-          "shrink-0 font-mono text-[11px] font-medium text-primary tabular-nums pt-0.5";
-        ts.textContent = window.helpers.formatDuration(item.startTime);
-        const txt = document.createElement("span");
-        txt.className = "min-w-0 flex-1 text-on-surface leading-relaxed break-words";
-        txt.textContent = item.text;
-        btn.appendChild(ts);
-        btn.appendChild(txt);
-        btnMap.set(item.index, btn);
-        frag.appendChild(btn);
-      }
-      container.appendChild(frag);
+      container.scrollTop = 0;
+      renderVirtualWindow(state);
       transcriptActiveCueIndex = -1;
       lastCueArrayIdx = -1;
       syncActiveCue(video.currentTime);
@@ -259,9 +412,29 @@
       transcriptActiveCueIndex = activeIdx;
 
       if (desktopVis) {
-        const nextBtn = activeIdx >= 0 ? desktopBtnMap.get(activeIdx) || null : null;
-        if (desktopActiveBtn && desktopActiveBtn !== nextBtn) {
-          setBtnActive(desktopActiveBtn, false);
+        let nextBtn = activeIdx >= 0 ? desktopState.btnMap.get(activeIdx) || null : null;
+        if (desktopState.activeBtn && desktopState.activeBtn !== nextBtn) {
+          setBtnActive(desktopState.activeBtn, false);
+        }
+        if (
+          !nextBtn &&
+          activeIdx >= 0 &&
+          transcriptAutoscrollActive &&
+          desktopState.container &&
+          desktopState.filtered.length > 0
+        ) {
+          const filteredPos = findFilteredPosByCueIndex(desktopState.filtered, activeIdx);
+          if (filteredPos >= 0) {
+            const viewH = desktopState.container.clientHeight || 320;
+            const targetTop = Math.max(
+              0,
+              filteredPos * TRANSCRIPT_ROW_HEIGHT - Math.floor(viewH / 3)
+            );
+            desktopState.container.scrollTop = targetTop;
+            cancelPendingViewRender(desktopState);
+            renderVirtualWindow(desktopState);
+            nextBtn = desktopState.btnMap.get(activeIdx) || null;
+          }
         }
         if (nextBtn) {
           setBtnActive(nextBtn, true);
@@ -271,18 +444,18 @@
             } catch {}
           }
         }
-        desktopActiveBtn = nextBtn;
+        desktopState.activeBtn = nextBtn;
       }
 
       if (mobileVis) {
-        const nextBtn = activeIdx >= 0 ? mobileBtnMap.get(activeIdx) || null : null;
-        if (mobileActiveBtn && mobileActiveBtn !== nextBtn) {
-          setBtnActive(mobileActiveBtn, false);
+        const nextBtn = activeIdx >= 0 ? mobileState.btnMap.get(activeIdx) || null : null;
+        if (mobileState.activeBtn && mobileState.activeBtn !== nextBtn) {
+          setBtnActive(mobileState.activeBtn, false);
         }
         if (nextBtn) {
           setBtnActive(nextBtn, true);
         }
-        mobileActiveBtn = nextBtn;
+        mobileState.activeBtn = nextBtn;
       }
     }
 
@@ -291,8 +464,7 @@
       if (!els?.list || !isDesktopVisible()) return;
       renderListInto(
         els.list,
-        desktopBtnMap,
-        true,
+        desktopState,
         transcriptCuesCache,
         els.search?.value || "",
         els.matchCount
@@ -303,8 +475,7 @@
       if (!mobileListEl || !isMobileVisible()) return;
       renderListInto(
         mobileListEl,
-        mobileBtnMap,
-        false,
+        mobileState,
         transcriptCuesCache,
         mobileSearchEl?.value || "",
         null
@@ -322,6 +493,7 @@
         mobileSearchEl = existingSearch;
         mobileListEl = existingList;
         bindListDelegation(mobileListEl);
+        bindListScroll(mobileListEl, mobileState);
         return;
       }
       const searchInput = document.createElement("input");
@@ -340,14 +512,7 @@
           mobileSearchTimer = setTimeout(() => {
             mobileSearchTimer = null;
             if (isMobileVisible()) {
-              renderListInto(
-                listWrap,
-                mobileBtnMap,
-                false,
-                transcriptCuesCache,
-                searchInput.value,
-                null
-              );
+              renderListInto(listWrap, mobileState, transcriptCuesCache, searchInput.value, null);
             } else {
               mobileDirty = true;
             }
@@ -356,6 +521,7 @@
         { signal }
       );
       bindListDelegation(listWrap);
+      bindListScroll(listWrap, mobileState);
       mobileTranscriptPanel.appendChild(searchInput);
       mobileTranscriptPanel.appendChild(listWrap);
       mobileSearchEl = searchInput;
@@ -455,8 +621,7 @@
                 if (isDesktopVisible()) {
                   renderListInto(
                     els.list,
-                    desktopBtnMap,
-                    true,
+                    desktopState,
                     transcriptCuesCache,
                     els.search.value,
                     els.matchCount
@@ -470,6 +635,7 @@
           );
         }
         bindListDelegation(els.list);
+        bindListScroll(els.list, desktopState);
       }
     }
 
@@ -551,10 +717,18 @@
         clearTimeout(mobileSearchTimer);
         mobileSearchTimer = null;
       }
-      desktopBtnMap.clear();
-      mobileBtnMap.clear();
-      desktopActiveBtn = null;
-      mobileActiveBtn = null;
+      cancelPendingViewRender(desktopState);
+      cancelPendingViewRender(mobileState);
+      desktopState.btnMap.clear();
+      mobileState.btnMap.clear();
+      desktopState.activeBtn = null;
+      mobileState.activeBtn = null;
+      desktopState.container = null;
+      desktopState.spacer = null;
+      desktopState.itemsEl = null;
+      mobileState.container = null;
+      mobileState.spacer = null;
+      mobileState.itemsEl = null;
       cachedEls = null;
       mobileListEl = null;
       mobileSearchEl = null;

@@ -34,8 +34,8 @@ from miku.core.ip_slots import PerIpSlotLimiter
 from miku.core.rate_limit import RATE_LIMITS, get_client_ip, ip_family_key, rate_limit, rate_limits
 from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
 from miku.core.url_signing import sign_live_hls_url, verify_live_hls_url, verify_signed_pic_subpath
-from miku.dash.fetch import _durl_mem_delete, _durl_mem_get
-from miku.media.cdn import synthesize_bilivideo_mirrors
+from miku.dash.fetch import _durl_mem_delete, _durl_mem_get, _durl_mem_put
+from miku.media.cdn import is_mcdn_url, is_rewritable_bilivideo_host, synthesize_bilivideo_mirrors
 from miku.media.image_cache import image_cache
 from miku.media.live_manager import (
     expand_live_url_candidates,
@@ -573,6 +573,27 @@ def _is_acceptable_progressive_status(status_code: int, req_headers: dict | None
 def _synthesize_progressive_mirrors(url: str) -> list[str]:
     """Generate .bilivideo.{com,cn} mirrors for progressive VOD, never akamaized/mcdn."""
     return synthesize_bilivideo_mirrors(url, _PROGRESSIVE_MIRROR_HOSTS)
+
+
+def _has_progressive_mirrors(url: str) -> bool:
+    if not url or not isinstance(url, str):
+        return False
+    try:
+        parsed = urlparse(url)
+        _ = parsed.port
+    except ValueError:
+        return False
+    if parsed.scheme not in ("http", "https") or parsed.username or parsed.password:
+        return False
+    if is_mcdn_url(url):
+        return False
+    host = (parsed.hostname or "").lower()
+    if not is_rewritable_bilivideo_host(host):
+        return False
+    return any(
+        (cdn := (raw_cdn or "").strip().lower()) and cdn != host and is_rewritable_bilivideo_host(cdn)
+        for raw_cdn in _PROGRESSIVE_MIRROR_HOSTS
+    )
 
 
 async def _try_backup_url(vid, vidx, vqn, headers: dict, proxy_url: str | None, *, primary_url: str | None = None):
@@ -2036,11 +2057,13 @@ async def proxy_main(subpath):
                             break
         else:
             durl_key = f"mikuinv_{vid}_{vidx}_{vqn}"
-            url = await _safe_redis_get(durl_key, default=_REDIS_GET_ERROR)
-            if url is _REDIS_GET_ERROR:
-                mem_url = _durl_mem_get(durl_key)
-                if mem_url:
-                    url = mem_url
+            url = _durl_mem_get(durl_key)
+            if not url:
+                url = await _safe_redis_get(durl_key, default=_REDIS_GET_ERROR)
+                if isinstance(url, bytes):
+                    url = url.decode()
+                if isinstance(url, str) and url:
+                    _durl_mem_put(durl_key, url)
 
         if url is _REDIS_GET_ERROR:
             return Response("Service Unavailable", status=503)
@@ -2175,13 +2198,13 @@ async def proxy_main(subpath):
                 used_url = url
             else:
                 primary_host = _proxy_url_host(url)
-                synthesized_mirrors = _synthesize_progressive_mirrors(url)
-                has_healthy_mirror = any(
-                    not _is_proxy_host_cooled_down(_proxy_url_host(m_url)) for m_url in synthesized_mirrors
-                )
                 primary_cooled = _is_proxy_host_cooled_down(primary_host)
                 skip_primary = False
                 if primary_cooled:
+                    synthesized_mirrors = _synthesize_progressive_mirrors(url)
+                    has_healthy_mirror = any(
+                        not _is_proxy_host_cooled_down(_proxy_url_host(m_url)) for m_url in synthesized_mirrors
+                    )
                     if has_healthy_mirror:
                         skip_primary = True
                     else:
@@ -2230,7 +2253,7 @@ async def proxy_main(subpath):
                             use_pool=True,
                             establish=True,
                             timeout=_FAILOVER_HANDSHAKE_TIMEOUT,
-                            has_failover=bool(synthesized_mirrors),
+                            has_failover=_has_progressive_mirrors(url),
                         )
                     if conn is None:
                         _note_proxy_host_bad(primary_host)

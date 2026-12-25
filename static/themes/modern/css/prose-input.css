@@ -1,4 +1,5 @@
-@reference "./tailwind-input.css";
+@reference "tailwindcss/theme";
+@reference "./tailwind-theme.css";
 @import "tailwindcss/utilities" source(none);
 @plugin "@tailwindcss/typography";
 

@@ -11,6 +11,7 @@ LiveDanmaku (SSE chat via WebSocket), and live_area.get_list_by_area.
 import asyncio
 import json
 import logging
+import re
 import struct
 from enum import Enum
 from urllib.parse import urlsplit, urlunsplit
@@ -492,11 +493,18 @@ class LiveDanmaku:
                 break
             await asyncio.sleep(30)
 
+    _RAW_CMD_RE = re.compile(rb'"cmd"\s*:\s*"([^"\\]+)"')
+
     async def _handle_data(self, data: bytes) -> None:
+        active_events = frozenset(name for name, handlers in self._handlers.items() if handlers)
+        if not active_events:
+            return
+        has_all_handlers = "ALL" in active_events
+        allowed_events = None if has_all_handlers else active_events
         if len(data) >= 16 and struct.unpack(">H", data[6:8])[0] == self.PROTOCOL_VERSION_BROTLI_JSON:
-            infos = await asyncio.to_thread(self._unpack, data)
+            infos = await asyncio.to_thread(self._unpack, data, allowed_events=allowed_events)
         else:
-            infos = self._unpack(data)
+            infos = self._unpack(data, allowed_events=allowed_events)
         for info in infos:
             payload = info.get("data")
             if info.get("datapack_type") == self.DATAPACK_TYPE_NOTICE and isinstance(payload, dict):
@@ -508,16 +516,18 @@ class LiveDanmaku:
                     payload["cmd"] = "DANMU_MSG"
                 else:
                     event_name = cmd
-                self.dispatch(
-                    event_name,
-                    {
-                        "room_display_id": self.room_display_id,
-                        "room_real_id": self._real_id,
-                        "type": event_name,
-                        "data": payload,
-                    },
-                )
-                self.dispatch("ALL", info)
+                if event_name.upper() in active_events:
+                    self.dispatch(
+                        event_name,
+                        {
+                            "room_display_id": self.room_display_id,
+                            "room_real_id": self._real_id,
+                            "type": event_name,
+                            "data": payload,
+                        },
+                    )
+                if has_all_handlers:
+                    self.dispatch("ALL", info)
 
     @staticmethod
     def _pack(data: bytes, protocol_version: int, datapack_type: int) -> bytes:
@@ -541,11 +551,18 @@ class LiveDanmaku:
             yield inner, content[offset + 16 : offset + length]
             offset += length
 
-    def _unpack(self, data: bytes) -> list:
+    def _unpack(self, data: bytes, *, allowed_events: frozenset[str] | None = None) -> list:
         ret = []
         if len(data) < 16:
             return ret
         header = struct.unpack(">IHHII", data[:16])
+        if header[2] == self.PROTOCOL_VERSION_HEARTBEAT and header[3] == self.DATAPACK_TYPE_HEARTBEAT_RESPONSE:
+            if allowed_events is not None:
+                return ret
+            view = struct.unpack(">I", data[16:20])[0] if len(data) >= 20 else 0
+            ret.append({"protocol_version": header[2], "datapack_type": header[3], "data": {"view": view}})
+            return ret
+
         content = data
         if header[2] == self.PROTOCOL_VERSION_BROTLI_JSON:
             try:
@@ -553,13 +570,19 @@ class LiveDanmaku:
             except Exception:
                 content = data[16:]
 
-        if header[2] == self.PROTOCOL_VERSION_HEARTBEAT and header[3] == self.DATAPACK_TYPE_HEARTBEAT_RESPONSE:
-            view = struct.unpack(">I", data[16:20])[0] if len(data) >= 20 else 0
-            ret.append({"protocol_version": header[2], "datapack_type": header[3], "data": {"view": view}})
-            return ret
-
         for inner, chunk in self._iter_packets(content):
             datapack_type = inner[3]
+            if allowed_events is not None:
+                if datapack_type != self.DATAPACK_TYPE_NOTICE:
+                    continue
+                cmd_match = self._RAW_CMD_RE.search(chunk)
+                if cmd_match is not None:
+                    raw_cmd = cmd_match.group(1)
+                    if raw_cmd.isascii():
+                        cmd_str = raw_cmd.decode("ascii")
+                        norm_cmd = "DANMU_MSG" if "DANMU_MSG" in cmd_str else cmd_str.upper()
+                        if norm_cmd not in allowed_events:
+                            continue
             recv = {"protocol_version": inner[2], "datapack_type": datapack_type, "data": None}
             if datapack_type == self.DATAPACK_TYPE_HEARTBEAT_RESPONSE:
                 if len(chunk) < 4:

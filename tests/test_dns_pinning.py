@@ -148,6 +148,95 @@ class TestResolveSafePublicIpsAndAllowlists(unittest.IsolatedAsyncioTestCase):
             )
         patched_checker.assert_awaited_once_with("https://evil.example.com/a.jpg")
 
+    async def test_warm_dns_cache_hits_skip_is_public_ip_and_revalidate_on_entry_change(self):
+        infos = [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0)),
+            (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2606:4700:4700::1111", 0, 0, 0)),
+        ]
+        with (
+            patch.object(dns_cache.socket, "getaddrinfo", return_value=infos) as mock_gai,
+            patch.object(dns_cache, "is_public_ip", wraps=dns_cache.is_public_ip) as mock_public,
+        ):
+            first = await dns_cache.resolve_safe_public_ips(
+                "https://upos-sz-mirrorali.bilivideo.com/seg.m4s",
+                (".bilivideo.com",),
+                use_dns_cache=True,
+            )
+            self.assertEqual(first, ("upos-sz-mirrorali.bilivideo.com", ("93.184.216.34", "2606:4700:4700::1111")))
+            self.assertEqual(mock_gai.call_count, 1)
+            self.assertEqual(mock_public.call_count, 2)
+
+            # Warm hit should skip both getaddrinfo and is_public_ip
+            second = await dns_cache.resolve_safe_public_ips(
+                "https://upos-sz-mirrorali.bilivideo.com/seg2.m4s",
+                (".bilivideo.com",),
+                use_dns_cache=True,
+            )
+            self.assertEqual(second, first)
+            self.assertEqual(mock_gai.call_count, 1)
+            self.assertEqual(mock_public.call_count, 2)
+
+            # Mutating _cache to a new addr_infos object invalidates _validated_ips
+            ts, _old = dns_cache._cache["upos-sz-mirrorali.bilivideo.com"]
+            new_infos = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))]
+            dns_cache._cache["upos-sz-mirrorali.bilivideo.com"] = (ts, new_infos)
+            third = await dns_cache.resolve_safe_public_ips(
+                "https://upos-sz-mirrorali.bilivideo.com/seg3.m4s",
+                (".bilivideo.com",),
+                use_dns_cache=True,
+            )
+            self.assertIsNone(third)
+            self.assertEqual(mock_public.call_count, 3)
+
+    async def test_dns_cache_enforces_capacity_lru_and_expiry_bounds(self):
+        infos = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))]
+        now = 1000.0
+        with (
+            patch.object(dns_cache, "DNS_CACHE_MAX_ENTRIES", 3),
+            patch.object(dns_cache.time, "monotonic", side_effect=lambda: now),
+            patch.object(dns_cache.socket, "getaddrinfo", return_value=infos),
+        ):
+            for idx in range(3):
+                await dns_cache.resolve_safe_public_ips(
+                    f"https://h{idx}.bilivideo.com/seg.m4s",
+                    (".bilivideo.com",),
+                    use_dns_cache=True,
+                )
+            self.assertEqual(
+                list(dns_cache._cache.keys()), ["h0.bilivideo.com", "h1.bilivideo.com", "h2.bilivideo.com"]
+            )
+
+            # Warm hit on h0 promotes it to MRU so h1 becomes the LRU victim
+            await dns_cache.resolve_safe_public_ips(
+                "https://h0.bilivideo.com/seg.m4s",
+                (".bilivideo.com",),
+                use_dns_cache=True,
+            )
+            await dns_cache.resolve_safe_public_ips(
+                "https://h3.bilivideo.com/seg.m4s",
+                (".bilivideo.com",),
+                use_dns_cache=True,
+            )
+            self.assertEqual(len(dns_cache._cache), 3)
+            self.assertNotIn("h1.bilivideo.com", dns_cache._cache)
+            self.assertNotIn("h1.bilivideo.com", dns_cache._validated_ips)
+            self.assertIn("h0.bilivideo.com", dns_cache._cache)
+            self.assertIn("h3.bilivideo.com", dns_cache._cache)
+
+            # Advance past DNS_CACHE_TTL + DNS_STALE_GRACE to purge expired entries on next write
+            now += dns_cache.DNS_CACHE_TTL + dns_cache.DNS_STALE_GRACE + 1.0
+            await dns_cache.resolve_safe_public_ips(
+                "https://h4.bilivideo.com/seg.m4s",
+                (".bilivideo.com",),
+                use_dns_cache=True,
+            )
+            self.assertEqual(list(dns_cache._cache.keys()), ["h4.bilivideo.com"])
+            self.assertEqual(list(dns_cache._validated_ips.keys()), ["h4.bilivideo.com"])
+
+            dns_cache.clear_cache()
+            self.assertEqual(len(dns_cache._cache), 0)
+            self.assertEqual(len(dns_cache._validated_ips), 0)
+
 
 class TestCdnConnectionPinning(unittest.IsolatedAsyncioTestCase):
     async def test_direct_tls_dials_pinned_ip_and_preserves_sni_and_host(self):

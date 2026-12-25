@@ -896,7 +896,7 @@ class LiveStreamManager {
   }
 
   init() {
-    if (!mpegts.isSupported() || this.destroyed) return;
+    if (typeof mpegts === "undefined" || !mpegts.isSupported() || this.destroyed) return;
 
     console.log("[LiveManager] Initializing stream:", this.url);
     this.streamEnded = false;
@@ -4208,13 +4208,39 @@ function setupLivePlayer(video) {
           mountLiveHlsPlayer(video, hlsUrl);
         });
     }
-  } else if (typeof mpegts !== "undefined" && mpegts.isSupported()) {
+  } else {
     const flvUrl = `${liveUrl}${liveUrl.includes("?") ? "&" : "?"}format=flv`;
-    window.liveManager = new LiveStreamManager(video, flvUrl);
-    window.liveManager.init();
-    updateLiveQualityMenu(video, null, false);
+    if (typeof mpegts !== "undefined") {
+      mountLiveFlvPlayer(video, flvUrl);
+    } else if (hasMediaSourceSupport()) {
+      loadStreamingScript("mpegts")
+        .then(() => {
+          const activeVideo =
+            typeof document !== "undefined" ? document.getElementById("player") : null;
+          if (
+            window._mikuBfcacheHidden ||
+            setupGen !== window._mikuLiveSetupGen ||
+            !window.is_live ||
+            video.isConnected === false ||
+            (activeVideo && activeVideo !== video)
+          ) {
+            return;
+          }
+          mountLiveFlvPlayer(video, flvUrl);
+        })
+        .catch((err) => {
+          console.error("[Player] Failed to load mpegts.js:", err);
+        });
+    }
   }
   window.isSettingUp = false;
+}
+
+function mountLiveFlvPlayer(video, flvUrl) {
+  if (typeof mpegts === "undefined" || !mpegts.isSupported()) return;
+  window.liveManager = new LiveStreamManager(video, flvUrl);
+  window.liveManager.init();
+  updateLiveQualityMenu(video, null, false);
 }
 
 function formatHlsLiveLevelLabel(level) {

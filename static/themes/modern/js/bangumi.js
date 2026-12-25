@@ -216,19 +216,64 @@
     if (!tabs.length || !panels.length) return;
 
     var RANGE_SIZE = 50;
+    var SEARCH_DEBOUNCE_MS = 100;
     var activeSectionId = tabs[0].dataset.sectionTab;
     var activeSort = "asc";
     var activeQuery = "";
     var activeRange = 0;
+    var lastPaintedSectionId = null;
+    var searchTimer = null;
+    var lastPillTotalCount = -1;
+    var pillButtons = [];
+    var pillsVisible = false;
 
-    function getActivePanel() {
-      for (var i = 0; i < panels.length; i++) {
-        if (panels[i].dataset.sectionPanel === activeSectionId) return panels[i];
+    var selectedPillClass =
+      "px-3 py-1 rounded-full text-xs font-medium tabular-nums transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary bg-secondary-container text-on-secondary-container font-semibold";
+    var unselectedPillClass =
+      "px-3 py-1 rounded-full text-xs font-medium tabular-nums transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest";
+
+    var panelStates = Object.create(null);
+    panels.forEach(function (panel) {
+      var sectionId = panel.dataset.sectionPanel;
+      var grid = panel.querySelector("[data-section-grid]");
+      var rawCards = grid
+        ? Array.prototype.slice.call(grid.querySelectorAll("[data-ep-card]"))
+        : [];
+      var isAsc = true;
+      var prevIdx = -Infinity;
+      var entries = rawCards.map(function (card) {
+        var epIndex = Number(card.dataset.epIndex || 0);
+        if (epIndex < prevIdx) isAsc = false;
+        prevIdx = epIndex;
+        return {
+          card: card,
+          epIndex: epIndex,
+          searchText: card.dataset.epSearchText || "",
+        };
+      });
+      panelStates[sectionId] = {
+        panel: panel,
+        grid: grid,
+        entries: entries,
+        appliedSort: isAsc ? "asc" : null,
+      };
+    });
+
+    function flushPendingSearch() {
+      if (searchTimer !== null) {
+        clearTimeout(searchTimer);
+        searchTimer = null;
+        if (searchInput) {
+          activeQuery = String(searchInput.value || "")
+            .trim()
+            .toLowerCase();
+        }
       }
-      return panels[0];
     }
 
     function paintTabs() {
+      if (lastPaintedSectionId === activeSectionId) return;
+      lastPaintedSectionId = activeSectionId;
       tabs.forEach(function (tab) {
         var isActive = tab.dataset.sectionTab === activeSectionId;
         tab.setAttribute("aria-selected", isActive ? "true" : "false");
@@ -250,17 +295,51 @@
       });
     }
 
+    function syncRangePillSelection() {
+      for (var i = 0; i < pillButtons.length; i++) {
+        var btn = pillButtons[i];
+        var selected = i === activeRange;
+        btn.setAttribute("aria-pressed", selected ? "true" : "false");
+        btn.className = selected ? selectedPillClass : unselectedPillClass;
+      }
+    }
+
     function renderRangePills(totalCount) {
       if (!rangeContainer) return;
       if (activeQuery || totalCount <= RANGE_SIZE) {
-        rangeContainer.classList.add("hidden");
-        rangeContainer.classList.remove("flex");
-        rangeContainer.replaceChildren();
+        if (
+          pillsVisible ||
+          pillButtons.length > 0 ||
+          !rangeContainer.classList.contains("hidden")
+        ) {
+          rangeContainer.classList.add("hidden");
+          rangeContainer.classList.remove("flex");
+          if (
+            pillButtons.length > 0 ||
+            (rangeContainer.children && rangeContainer.children.length > 0)
+          ) {
+            rangeContainer.replaceChildren();
+          }
+          pillButtons = [];
+          lastPillTotalCount = -1;
+          pillsVisible = false;
+        }
         return;
       }
       var rangeCount = Math.ceil(totalCount / RANGE_SIZE);
       if (activeRange >= rangeCount) activeRange = 0;
-      rangeContainer.replaceChildren();
+      if (totalCount === lastPillTotalCount && pillButtons.length === rangeCount) {
+        syncRangePillSelection();
+        if (!pillsVisible) {
+          rangeContainer.classList.remove("hidden");
+          rangeContainer.classList.add("flex");
+          pillsVisible = true;
+        }
+        return;
+      }
+      lastPillTotalCount = totalCount;
+      pillButtons = [];
+      var frag = document.createDocumentFragment();
       for (var r = 0; r < rangeCount; r++) {
         (function (rangeIdx) {
           var start = rangeIdx * RANGE_SIZE + 1;
@@ -268,49 +347,49 @@
           var btn = document.createElement("button");
           btn.type = "button";
           btn.dataset.epRange = String(rangeIdx);
-          var selected = rangeIdx === activeRange;
-          btn.setAttribute("aria-pressed", selected ? "true" : "false");
-          btn.className =
-            "px-3 py-1 rounded-full text-xs font-medium tabular-nums transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary " +
-            (selected
-              ? "bg-secondary-container text-on-secondary-container font-semibold"
-              : "bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest");
           btn.textContent = start + "\u2013" + end;
           btn.addEventListener("click", function () {
+            flushPendingSearch();
             activeRange = rangeIdx;
             applyView();
           });
-          rangeContainer.appendChild(btn);
+          pillButtons.push(btn);
+          frag.appendChild(btn);
         })(r);
       }
+      syncRangePillSelection();
+      rangeContainer.replaceChildren();
+      rangeContainer.appendChild(frag);
       rangeContainer.classList.remove("hidden");
       rangeContainer.classList.add("flex");
+      pillsVisible = true;
     }
 
     function applyView() {
       paintTabs();
-      var panel = getActivePanel();
-      if (!panel) return;
-      var grid = panel.querySelector("[data-section-grid]");
-      if (!grid) return;
+      var state = panelStates[activeSectionId] || panelStates[panels[0].dataset.sectionPanel];
+      if (!state || !state.grid) return;
 
-      var cards = Array.prototype.slice.call(grid.querySelectorAll("[data-ep-card]"));
-      cards.sort(function (a, b) {
-        var ia = Number(a.dataset.epIndex || 0);
-        var ib = Number(b.dataset.epIndex || 0);
-        return activeSort === "desc" ? ib - ia : ia - ib;
-      });
-      cards.forEach(function (card) {
-        grid.appendChild(card);
-      });
+      var entries = state.entries;
+      if (state.appliedSort !== activeSort) {
+        entries.sort(function (a, b) {
+          return activeSort === "desc" ? b.epIndex - a.epIndex : a.epIndex - b.epIndex;
+        });
+        var frag = document.createDocumentFragment();
+        for (var i = 0; i < entries.length; i++) {
+          frag.appendChild(entries[i].card);
+        }
+        state.grid.appendChild(frag);
+        state.appliedSort = activeSort;
+      }
 
       var matched = [];
-      cards.forEach(function (card) {
-        var haystack = card.dataset.epSearchText || "";
-        var ok = !activeQuery || haystack.indexOf(activeQuery) !== -1;
-        if (ok) matched.push(card);
-        else card.classList.add("hidden");
-      });
+      for (var j = 0; j < entries.length; j++) {
+        var entry = entries[j];
+        var ok = !activeQuery || entry.searchText.indexOf(activeQuery) !== -1;
+        if (ok) matched.push(entry.card);
+        else entry.card.classList.add("hidden");
+      }
 
       renderRangePills(matched.length);
       var useRange = !activeQuery && matched.length > RANGE_SIZE;
@@ -318,11 +397,11 @@
       var rangeEnd = rangeStart + RANGE_SIZE;
       var visibleCount = 0;
 
-      matched.forEach(function (card, idx) {
-        var inRange = !useRange || (idx >= rangeStart && idx < rangeEnd);
-        card.classList.toggle("hidden", !inRange);
+      for (var k = 0; k < matched.length; k++) {
+        var inRange = !useRange || (k >= rangeStart && k < rangeEnd);
+        matched[k].classList.toggle("hidden", !inRange);
         if (inRange) visibleCount += 1;
-      });
+      }
 
       if (emptyState) {
         emptyState.classList.toggle("hidden", visibleCount > 0);
@@ -332,6 +411,7 @@
     tabs.forEach(function (tab, index) {
       tab.addEventListener("click", function () {
         if (tab.dataset.sectionTab === activeSectionId) return;
+        flushPendingSearch();
         activeSectionId = tab.dataset.sectionTab;
         activeRange = 0;
         applyView();
@@ -352,6 +432,7 @@
           ev.preventDefault();
           var nextTab = tabs[nextIndex];
           if (nextTab.dataset.sectionTab !== activeSectionId) {
+            flushPendingSearch();
             activeSectionId = nextTab.dataset.sectionTab;
             activeRange = 0;
             applyView();
@@ -363,11 +444,25 @@
 
     if (searchInput) {
       searchInput.addEventListener("input", function () {
-        activeQuery = String(searchInput.value || "")
+        var nextQuery = String(searchInput.value || "")
           .trim()
           .toLowerCase();
-        activeRange = 0;
-        applyView();
+        if (searchTimer !== null) {
+          clearTimeout(searchTimer);
+          searchTimer = null;
+        }
+        if (!nextQuery) {
+          activeQuery = "";
+          activeRange = 0;
+          applyView();
+          return;
+        }
+        searchTimer = setTimeout(function () {
+          searchTimer = null;
+          activeQuery = nextQuery;
+          activeRange = 0;
+          applyView();
+        }, SEARCH_DEBOUNCE_MS);
       });
     }
 
@@ -375,6 +470,7 @@
       window.helpers.initM3Dropdown({
         dropdown: sortDropdown,
         onChange: function (val) {
+          flushPendingSearch();
           activeSort = val === "desc" ? "desc" : "asc";
           activeRange = 0;
           applyView();
@@ -418,14 +514,12 @@
         : msg;
     };
 
-    var hasMainCards = cards.some(function (c) {
-      return c.dataset.epIsMain === "1";
-    });
-    var summaryPool = hasMainCards
-      ? cards.filter(function (c) {
-          return c.dataset.epIsMain === "1";
-        })
-      : cards;
+    var mainCount = 0;
+    for (var m = 0; m < cards.length; m++) {
+      if (cards[m].dataset.epIsMain === "1") mainCount += 1;
+    }
+    var hasMainCards = mainCount > 0;
+    var summaryTotal = hasMainCards ? mainCount : cards.length;
 
     var watchedCount = 0;
     var hydrated = 0;
@@ -459,7 +553,7 @@
         latestMainCard = card;
       }
 
-      if (isCompleted && summaryPool.indexOf(card) !== -1) {
+      if (isCompleted && (!hasMainCards || card.dataset.epIsMain === "1")) {
         watchedCount += 1;
       }
 
@@ -509,10 +603,10 @@
     });
 
     var summaryEl = document.querySelector("[data-bangumi-progress-summary]");
-    if (summaryEl && watchedCount > 0 && summaryPool.length > 0) {
+    if (summaryEl && watchedCount > 0 && summaryTotal > 0) {
       summaryEl.textContent = t("%(watched)s / %(total)s watched", {
         watched: watchedCount,
-        total: summaryPool.length,
+        total: summaryTotal,
       });
       summaryEl.classList.remove("hidden");
     }

@@ -14,6 +14,7 @@ PLAYER_JS = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
 PLAYER_UI_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
 PLAYER_UI_MENUS_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui_menus.js"
 THEMES_JS = ROOT / "static" / "themes" / "modern" / "js" / "themes.js"
+PREFERENCES_JS = ROOT / "static" / "themes" / "modern" / "js" / "preferences.js"
 DANMAKU_MIN_JS = ROOT / "static" / "danmakujs" / "danmaku.min.js"
 
 
@@ -328,6 +329,7 @@ globalThis.I18n = {{
 }};
 
 eval(fs.readFileSync({str(THEMES_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(PREFERENCES_JS)!r}, "utf8"));
 
 const submit = () => {{
   const e = new Event("submit", {{ cancelable: true }});

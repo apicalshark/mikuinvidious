@@ -17,7 +17,12 @@ from miku.core.bili_locale import get_request_bili_locale
 from miku.core.coercion import clamp_int
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
 from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
-from miku.core.url_signing import build_signed_pic_url, resign_pic_url, sign_dash_manifest_url
+from miku.core.url_signing import (
+    build_signed_pic_url,
+    get_signing_key_fingerprint,
+    resign_pic_url,
+    sign_dash_manifest_url,
+)
 from miku.dash.common import _is_valid_vid
 from miku.services.comments import (
     empty_comments_payload,
@@ -552,11 +557,15 @@ async def api_component_timeline(vid, idx):
         if audio_only and not _is_fresh_timeline_cache(cached, empty_ttl):
             cached = await cache_get(audio_cache_key, ttl)
     if _is_fresh_timeline_cache(cached, empty_ttl):
-        response_payload = (
-            {"storyboard": None, "chapters": cached.get("chapters") or []}
-            if audio_only
-            else _resign_timeline_payload(cached)
-        )
+        if audio_only:
+            response_payload = {"storyboard": None, "chapters": cached.get("chapters") or []}
+        elif cached.get("sig_key_fp") == get_signing_key_fingerprint():
+            response_payload = {
+                "storyboard": cached.get("storyboard"),
+                "chapters": cached.get("chapters") or [],
+            }
+        else:
+            response_payload = _resign_timeline_payload(cached)
         body = pydantic_core.to_json(response_payload)
         return Response(
             body,
@@ -603,14 +612,15 @@ async def api_component_timeline(vid, idx):
             "chapters": _normalize_chapters(raw_points),
         }
         has_data = payload["storyboard"] is not None or bool(payload["chapters"])
+        cache_payload = {**payload, "sig_key_fp": get_signing_key_fingerprint()}
         if has_data:
             try:
-                await cache_set(cache_key, payload, ttl)
+                await cache_set(cache_key, cache_payload, ttl)
             except Exception:
                 pass
         elif (raw_points is not None) if audio_only else (raw_shot is not None and raw_points is not None):
             try:
-                await cache_set(cache_key, payload, empty_ttl)
+                await cache_set(cache_key, cache_payload, empty_ttl)
             except Exception:
                 pass
         return payload, True

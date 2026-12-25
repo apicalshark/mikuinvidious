@@ -308,7 +308,7 @@ class TestM3Video(unittest.TestCase):
 
         live_flv_ctx = dict(base_ctx, is_audio=False, is_live=True, live_format="flv")
         rendered_live_flv = template.render(**live_flv_ctx)
-        self.assertIn("mpegts.js", rendered_live_flv)
+        self.assertNotIn("mpegts.js", rendered_live_flv)
         self.assertNotIn("hls.min.js", rendered_live_flv)
         self.assertNotIn("download.min.js", rendered_live_flv)
         self.assertNotIn("comments.min.js", rendered_live_flv)

@@ -177,3 +177,48 @@ class AudioListMalformedPayloadTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(resp.status_code, 404)
                 body = await resp.get_data(as_text=True)
                 self.assertIn("Playlist empty", body)
+
+    async def test_audio_stream_url_helpers_keep_durl_mem_coherent(self):
+        from miku.dash import fetch as dash_fetch
+
+        single_key = "mikuinv_au99111_0_0"
+        playlist_key = "mikuinv_am99222_0_0"
+        self.addCleanup(dash_fetch._durl_mem_delete, single_key)
+        self.addCleanup(dash_fetch._durl_mem_delete, playlist_key)
+
+        fake_track = MagicMock()
+        fake_track.get_download_url = AsyncMock(
+            return_value={"cdns": ["https://upos-sz-mirrorcos.bilivideo.com/a1.m4a"]}
+        )
+        with (
+            patch.object(audio.appredis, "exists", AsyncMock(return_value=0)),
+            patch.object(audio.appredis, "setex", AsyncMock(return_value=True)),
+        ):
+            await audio._ensure_single_audio_stream_url("au99111", 99111, audio_obj=fake_track)
+        self.assertEqual(dash_fetch._durl_mem_get(single_key), "https://upos-sz-mirrorcos.bilivideo.com/a1.m4a")
+
+        # Playlist write populates _durl_mem
+        pl_track_ok = MagicMock()
+        pl_track_ok.get_download_url = AsyncMock(
+            return_value={"cdns": ["https://upos-sz-mirrorcos.bilivideo.com/p1.m4a"]}
+        )
+        with (
+            patch.object(audio.appredis, "mget", AsyncMock(return_value=[None, None])),
+            patch.object(audio.appredis, "eval", AsyncMock(return_value=1)),
+        ):
+            await audio._ensure_playlist_audio_stream_url("am99222", 0, 1001, audio_obj=pl_track_ok)
+        self.assertEqual(dash_fetch._durl_mem_get(playlist_key), "https://upos-sz-mirrorcos.bilivideo.com/p1.m4a")
+
+        # Playlist stale delete evicts _durl_mem
+        pl_track_fail = MagicMock()
+        pl_track_fail.get_download_url = AsyncMock(side_effect=RuntimeError("unavailable"))
+        with (
+            patch.object(
+                audio.appredis,
+                "mget",
+                AsyncMock(return_value=[b"https://upos-sz-mirrorcos.bilivideo.com/p1.m4a", b"1001"]),
+            ),
+            patch.object(audio.appredis, "eval", AsyncMock(return_value=2)),
+        ):
+            await audio._ensure_playlist_audio_stream_url("am99222", 0, 1002, audio_obj=pl_track_fail)
+        self.assertIsNone(dash_fetch._durl_mem_get(playlist_key))

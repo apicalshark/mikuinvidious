@@ -913,10 +913,6 @@
         </div>
     </div>
 
-    {% if is_live and live_format != "hls" %}
-        <script defer src="/static/vjs/mpegts.js?v={{ asset_version }}"></script>
-    {% endif %}
-
     {% if not is_live %}
         <script defer
                 src="/static/themes/modern/dist/js/watch_history.min.js?v={{ asset_version }}"></script>

@@ -1910,6 +1910,62 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(versioned_key("space:data:42:o=click:t=7"), fake_redis.store)
         user._risk_cooldowns.reset()
 
+    async def test_article_cache_persists_and_parses_sig_key_fp(self):
+        from miku.core.url_signing import get_signing_key_fingerprint
+
+        fp = get_signing_key_fingerprint()
+        parsed_with_fp = views_space._parse_cached_article(
+            {"arinfo": {"title": "T"}, "content": "<p>ok</p>", "sig_key_fp": fp},
+            None,
+        )
+        self.assertEqual(parsed_with_fp["sig_key_fp"], fp)
+
+        parsed_legacy = views_space._parse_cached_article(
+            {"arinfo": {"title": "T"}, "content": "<p>ok</p>"},
+            None,
+        )
+        self.assertIsNone(parsed_legacy["sig_key_fp"])
+
+        stored = {}
+
+        async def fake_cache_set(key, val, _ttl):
+            stored[key] = val
+
+        fake_resp = MagicMock()
+        fake_resp.status_code = 200
+        fake_resp.text = "<html><body>article</body></html>"
+        fake_resp.url = "https://www.bilibili.com/read/cv999"
+        fake_resp.aclose = AsyncMock()
+
+        fake_client = MagicMock()
+        fake_client.build_request = MagicMock(return_value=object())
+        fake_client.send = AsyncMock(return_value=fake_resp)
+
+        with (
+            patch.object(views_space.Network, "get_async_client", AsyncMock(return_value=fake_client)),
+            patch.object(views_space, "_resolve_cv_opus_id", AsyncMock(return_value=None)),
+            patch.object(views_space, "article_to_html", return_value="<p>parsed</p>"),
+            patch.object(views_space, "get_article_info", return_value={"title": "Saved", "author": {}}),
+            patch.object(views_space.article.Article, "get_info", AsyncMock(return_value={})),
+            patch.object(views_space, "cache_set", side_effect=fake_cache_set),
+        ):
+            outcome = await views_space._scrape_article_outcome(
+                "cv999",
+                "999",
+                "https://www.bilibili.com/read/cv999",
+                False,
+                None,
+                True,
+                600,
+                "article:cv:999",
+                "cv:opus:999",
+                {"Cookie": "buvid3=test"},
+                prechecked_cache=True,
+            )
+
+        self.assertFalse(outcome["cache_hit"])
+        self.assertEqual(stored["article:cv:999"]["sig_key_fp"], fp)
+
 
 if __name__ == "__main__":
     unittest.main()

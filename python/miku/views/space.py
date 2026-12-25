@@ -24,7 +24,7 @@ from miku.core.coercion import clamp_int
 from miku.core.fingerprints import CHROME_UA, get_article_scrape_headers
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
 from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
-from miku.core.url_signing import resign_pic_url, resign_pic_urls_in_html
+from miku.core.url_signing import get_signing_key_fingerprint, resign_pic_url, resign_pic_urls_in_html
 from miku.media.extra import (
     article_to_any,
     article_to_html,
@@ -1037,11 +1037,13 @@ def _parse_cached_article(data, resolved_opus_id: str | None) -> dict | None:
         and data.get("content")
         and "Failed to parse article content" not in data.get("content")
     ):
+        sig_key_fp = data.get("sig_key_fp")
         return {
             "arinfo": data["arinfo"],
             "content": data["content"],
             "resolved_opus_id": resolved_opus_id,
             "cache_hit": True,
+            "sig_key_fp": sig_key_fp if isinstance(sig_key_fp, str) and sig_key_fp else None,
         }
     return None
 
@@ -1225,7 +1227,11 @@ async def _scrape_article_outcome(
             and content
             and "Failed to parse article content" not in content
         ):
-            await cache_set(cache_key, {"arinfo": arinfo, "content": content}, cache_ttl)
+            await cache_set(
+                cache_key,
+                {"arinfo": arinfo, "content": content, "sig_key_fp": get_signing_key_fingerprint()},
+                cache_ttl,
+            )
         return {
             "arinfo": arinfo,
             "content": content,
@@ -1388,7 +1394,7 @@ async def read_view(cid):
     arinfo_out = dict(outcome["arinfo"])
     article_html = outcome["content"]
     cache_hit = outcome.get("cache_hit", False)
-    if cache_hit:
+    if cache_hit and outcome.get("sig_key_fp") != get_signing_key_fingerprint():
         if isinstance(arinfo_out.get("covers"), list):
             arinfo_out["covers"] = [resign_pic_url(c) if isinstance(c, str) else c for c in arinfo_out["covers"]]
         article_html = resign_pic_urls_in_html(article_html)

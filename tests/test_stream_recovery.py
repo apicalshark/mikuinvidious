@@ -1944,6 +1944,151 @@ const exported = vm.runInContext(
 """
         assert_node_script(self, script)
 
+    def test_setup_live_player_async_loads_mpegts_and_guards_stale_setup(self):
+        player_js = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+function createEnv(hasMediaSource = true) {{
+  const headScripts = [];
+  const video = new MockEl("video");
+  video.id = "player";
+  video.isConnected = true;
+  video.readyState = 0;
+  video.paused = false;
+  video.currentTime = 0;
+  video.play = () => Promise.resolve();
+  video.pause = () => {{}};
+  video.load = () => {{}};
+  video.buffered = {{ length: 0 }};
+
+  const doc = Object.assign(new EventTarget(), {{
+    readyState: "complete",
+    visibilityState: "visible",
+    head: {{
+      appendChild(el) {{
+        headScripts.push(el);
+        return el;
+      }},
+    }},
+    createElement: (tag) => new MockEl(tag),
+    getElementById: (id) => (id === "player" ? video : null),
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  }});
+
+  const win = Object.assign(new EventTarget(), {{
+    location: {{ protocol: "https:", origin: "https://example.test", href: "https://example.test/live/123" }},
+    is_live: true,
+    vid: "123",
+    live_format: "flv",
+    supported_src: [{{ quality: 10000, new_description: "Original" }}],
+    I18n: {{ t: (s) => s }},
+    MikuPlayerUI: {{ setupLiveMenu() {{}} }},
+    _mikuBfcacheHidden: false,
+    _mikuLiveSetupGen: 0,
+    liveManager: null,
+  }});
+  if (hasMediaSource) {{
+    win.MediaSource = function MediaSource() {{}};
+  }}
+  win.window = win;
+  win.document = doc;
+
+  const ctx = {{
+    console: {{ log() {{}}, warn() {{}}, error() {{}} }},
+    crypto: globalThis.crypto,
+    Uint8Array,
+    Promise, Map, Set, URL, URLSearchParams, Date, Math, Number, String, Array, Object, JSON, Error,
+    encodeURIComponent,
+    Event: globalThis.Event,
+    CustomEvent: globalThis.CustomEvent,
+    setTimeout, clearTimeout,
+    setInterval: () => 1,
+    clearInterval: () => {{}},
+    document: doc,
+    window: win,
+    location: win.location,
+    localStorage: {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }},
+  }};
+  ctx.globalThis = ctx;
+  const vmCtx = vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), vmCtx);
+  const exported = vm.runInContext(
+    fs.readFileSync({str(player_js)!r}, "utf8") + "\\n;({{ LiveStreamManager, setupLivePlayer }});",
+    vmCtx
+  );
+  return {{ headScripts, video, win, vmCtx, exported }};
+}}
+
+(async () => {{
+  // 1. LiveStreamManager.init() must not throw when mpegts is undefined
+  const env1 = createEnv(true);
+  const unguarded = new env1.exported.LiveStreamManager(env1.video, "/proxy/video/live_123_0?format=flv");
+  unguarded.init();
+  assert.strictEqual(unguarded.player, null);
+
+  // 2. setupLivePlayer loads mpegts.js asynchronously when MSE is supported
+  env1.exported.setupLivePlayer(env1.video, "/proxy/video/live_123_0", false);
+  assert.strictEqual(env1.headScripts.length, 1);
+  assert.ok(env1.headScripts[0].src.includes("/static/vjs/mpegts.js"));
+
+  const created = [];
+  env1.vmCtx.mpegts = {{
+    Events: {{ ERROR: "error", MEDIA_INFO: "media_info", METADATA_RECEIVED: "metadata_received", STATISTICS_INFO: "statistics_info" }},
+    isSupported: () => true,
+    createPlayer: (cfg) => {{
+      const p = {{
+        cfg,
+        attachMediaElement() {{}},
+        load() {{}},
+        play() {{ return Promise.resolve(); }},
+        on() {{}},
+        pause() {{}},
+        unload() {{}},
+        detachMediaElement() {{}},
+        destroy() {{}},
+      }};
+      created.push(p);
+      return p;
+    }},
+  }};
+  env1.headScripts[0].onload();
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  assert.strictEqual(created.length, 1);
+  assert.ok(created[0].cfg.url.includes("/proxy/live/"));
+  assert.ok(created[0].cfg.url.includes("format=flv"));
+
+  // 3. Stale setupGen aborts mounting after async mpegts load resolves
+  const env2 = createEnv(true);
+  env2.exported.setupLivePlayer(env2.video, "/proxy/video/live_123_1", false);
+  assert.strictEqual(env2.headScripts.length, 1);
+  env2.win._mikuLiveSetupGen += 1;
+  env2.vmCtx.mpegts = {{
+    Events: {{ ERROR: "error", MEDIA_INFO: "media_info", METADATA_RECEIVED: "metadata_received", STATISTICS_INFO: "statistics_info" }},
+    isSupported: () => true,
+    createPlayer: () => {{
+      throw new Error("stale setup must not mount LiveStreamManager");
+    }},
+  }};
+  env2.headScripts[0].onload();
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  assert.strictEqual(env2.win.liveManager, null);
+
+  // 4. Without MediaSource support, setupLivePlayer does not inject mpegts.js
+  const env3 = createEnv(false);
+  env3.exported.setupLivePlayer(env3.video, "/proxy/video/live_123_2", false);
+  assert.strictEqual(env3.headScripts.length, 0);
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()

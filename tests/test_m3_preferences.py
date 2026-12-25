@@ -10,6 +10,9 @@ ROOT = Path(__file__).resolve().parent.parent
 PREF_HTML = ROOT / "templates" / "themes" / "modern" / "pref.html"
 HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
 THEMES_JS = ROOT / "static" / "themes" / "modern" / "js" / "themes.js"
+PREFERENCES_JS = ROOT / "static" / "themes" / "modern" / "js" / "preferences.js"
+THEMES_MIN_JS = ROOT / "static" / "themes" / "modern" / "dist" / "js" / "themes.min.js"
+BASE_HTML = ROOT / "templates" / "themes" / "modern" / "base.html"
 
 
 class TestM3Preferences(unittest.TestCase):
@@ -217,6 +220,7 @@ context.OpenCC = {{
 vm.createContext(context);
 vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), context);
 vm.runInContext(fs.readFileSync({str(THEMES_JS)!r}, "utf8"), context);
+vm.runInContext(fs.readFileSync({str(PREFERENCES_JS)!r}, "utf8"), context);
 
 (async () => {{
   const bestAudio = elements.get("toggle_best_audio");
@@ -388,5 +392,83 @@ vm.runInNewContext(fs.readFileSync({str(THEMES_JS)!r}, "utf8"), ctx);
 assert.ok(themeBtn.listenerCount("click") > 0, "toggle_theme click listener must be bound");
 assert.ok(searchForm.listenerCount("submit") > 0, "searchForm submit listener must be bound inside initPreferences");
 assert.strictEqual(cookieWrites.length, 0, "initPreferences must not write fallback cookies on QuotaExceededError");
+"""
+        assert_node_script(self, script)
+
+    def test_preferences_script_is_route_scoped_and_themes_has_zero_dead_lookups(self):
+        pref_html = PREF_HTML.read_text(encoding="utf-8")
+        base_html = BASE_HTML.read_text(encoding="utf-8")
+        self.assertIn("/static/themes/modern/dist/js/preferences.min.js?v={{ asset_version }}", pref_html)
+        self.assertNotIn("preferences.min.js", base_html)
+
+        self.assertLess(
+            THEMES_MIN_JS.stat().st_size,
+            13_000,
+            f"Expected themes.min.js under 13 KB after extracting preferences.js, got {THEMES_MIN_JS.stat().st_size} B",
+        )
+
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+
+const lookedUpIds = [];
+const doc = {{
+  readyState: "complete",
+  documentElement: {{
+    lang: "en",
+    classList: {{ add() {{}}, remove() {{}}, contains() {{ return false; }}, toggle() {{}} }},
+  }},
+  body: {{ childNodes: [] }},
+  cookie: "",
+  getElementById(id) {{
+    lookedUpIds.push(id);
+    return null;
+  }},
+  querySelector() {{ return null; }},
+  querySelectorAll() {{ return []; }},
+  addEventListener() {{}},
+}};
+
+const win = {{
+  location: {{ protocol: "https:", hostname: "miku.example", pathname: "/" }},
+  matchMedia: () => ({{ matches: false, addEventListener() {{}} }}),
+  addEventListener() {{}},
+}};
+
+const ctx = vm.createContext({{
+  console,
+  document: doc,
+  window: win,
+  location: win.location,
+  addEventListener: win.addEventListener,
+  localStorage: {{ getItem: () => null, setItem() {{}}, removeItem() {{}} }},
+  I18n: {{ t: (s) => s }},
+  Node: {{ TEXT_NODE: 3, ELEMENT_NODE: 1 }},
+}});
+ctx.globalThis = ctx;
+vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+ctx.helpers = win.helpers;
+vm.runInContext(fs.readFileSync({str(THEMES_JS)!r}, "utf8"), ctx);
+
+const prefOnlyIds = [
+  "toggle_opencc",
+  "toggle_search_opencc",
+  "toggle_best_audio",
+  "toggle_lock_video",
+  "toggle_watch_history",
+  "toggle_auto_resume",
+  "preferred_codec_dropdown",
+  "live_backend_dropdown",
+  "bili_locale_dropdown",
+  "history_retention_dropdown",
+  "m3-theme-mode-group",
+  "m3-seed-picker",
+  "danmaku-keyword-form",
+];
+for (const id of prefOnlyIds) {{
+  assert.ok(!lookedUpIds.includes(id), "themes.js must not look up preferences-only ID: " + id);
+}}
+assert.ok(win.MikuThemes && typeof win.MikuThemes.setThemeModeSync === "function");
 """
         assert_node_script(self, script)
