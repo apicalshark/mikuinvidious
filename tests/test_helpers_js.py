@@ -351,6 +351,7 @@ function assertEq(actual, expected, label) {{
 
 function loadHelpers(localStorageMock, cookieJar) {{
   const writtenCookies = [];
+  const infoLogs = [];
   const doc = {{
     get cookie() {{
       return Object.entries(cookieJar).map(([k, v]) => k + "=" + v).join("; ");
@@ -372,23 +373,40 @@ function loadHelpers(localStorageMock, cookieJar) {{
     document: doc,
     location: {{ protocol: "https:" }},
     localStorage: localStorageMock,
-    console: {{ info: () => {{}}, warn: () => {{}}, error: () => {{}} }},
+    console: {{ info: (...a) => infoLogs.push(a), warn: () => {{}}, error: () => {{}} }},
     setTimeout,
     clearTimeout,
   }};
   ctx.globalThis = ctx;
   vm.runInNewContext(code, ctx);
-  return {{ H: ctx.window.helpers, writtenCookies }};
+  return {{ H: ctx.window.helpers, writtenCookies, infoLogs }};
 }}
 
-// 1. Probe failure falls back to root-scoped cookieStorage without throwing
+// 0. Passive load performs zero localStorage/cookie writes and zero console.info logs
+const passiveJar = {{}};
+const passiveCalls = {{ get: 0, set: 0, remove: 0 }};
+const passiveStorage = {{
+  getItem() {{ passiveCalls.get += 1; return null; }},
+  setItem() {{ passiveCalls.set += 1; }},
+  removeItem() {{ passiveCalls.remove += 1; }},
+}};
+const {{ writtenCookies: passiveCookies, infoLogs: passiveLogs }} = loadHelpers(passiveStorage, passiveJar);
+assertEq(passiveCalls.get, 0, "passive load does not call localStorage.getItem");
+assertEq(passiveCalls.set, 0, "passive load does not call localStorage.setItem");
+assertEq(passiveCalls.remove, 0, "passive load does not call localStorage.removeItem");
+assertEq(passiveCookies.length, 0, "passive load writes zero cookies");
+assertEq(passiveLogs.length, 0, "passive load emits zero console.info logs");
+
+// 1. SecurityError / QuotaExceededError falls back on demand to root-scoped cookieStorage without throwing
 const jar1 = {{}};
 const throwingStorage = {{
   setItem() {{ throw new Error("QuotaExceededError"); }},
   getItem() {{ throw new Error("SecurityError"); }},
   removeItem() {{ throw new Error("SecurityError"); }},
 }};
-const {{ H: H1, writtenCookies: cookies1 }} = loadHelpers(throwingStorage, jar1);
+const {{ H: H1, writtenCookies: cookies1, infoLogs: logs1 }} = loadHelpers(throwingStorage, jar1);
+assertEq(cookies1.length, 0, "load with throwing localStorage writes zero cookies");
+assertEq(logs1.length, 0, "load with throwing localStorage logs zero console.info messages");
 H1.storage.set("pref", {{ quality: 1080 }});
 assertEq(cookies1.length, 1, "cookie set recorded");
 assertEq(cookies1[0].includes("path=/"), true, "cookie set scoped to path=/");
@@ -420,6 +438,14 @@ assertEq(cookies2[0].includes("path=/"), true, "quota fallback cookie scoped to 
 assertEq(H2.storage.get("theme"), "dark", "get reads cookie fallback when localStorage lacks key");
 H2.storage.remove("theme");
 assertEq(H2.storage.get("theme"), undefined, "remove clears both localStorage and cookie");
+
+// 3. Malformed JSON in localStorage or cookieStorage is cleared safely
+store2.set("corrupt_ls", "%7Bbad-json");
+assertEq(H2.storage.get("corrupt_ls"), undefined, "malformed localStorage JSON returns undefined");
+assertEq(store2.has("corrupt_ls"), false, "malformed localStorage entry removed");
+jar1.corrupt_cookie = "%7Bbad-json";
+assertEq(H1.storage.get("corrupt_cookie"), undefined, "malformed cookie JSON returns undefined");
+assertEq("corrupt_cookie" in jar1, false, "malformed cookie entry removed");
 """
         proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True, check=False)
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)

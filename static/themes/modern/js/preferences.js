@@ -75,6 +75,7 @@
       allowedValues,
       defaultValue,
       localOnly = false,
+      clearCookieOnDefault = false,
     }) {
       if (!window.helpers || typeof window.helpers.initM3Dropdown !== "function") return;
 
@@ -106,20 +107,18 @@
           secureFlag;
       }
 
+      function clearPreferenceCookie() {
+        const secureFlag = location.protocol === "https:" ? "; Secure" : "";
+        document.cookie = storageKey + "=; path=/; max-age=0; SameSite=Lax" + secureFlag;
+      }
+
       let currentValue;
       if (localOnly) {
         const rawLocalVal = readRawLocal(storageKey).toLowerCase();
         currentValue = allowedValues.includes(rawLocalVal) ? rawLocalVal : defaultValue;
       } else {
         const cookieVal = (themes.getCookie(storageKey) || "").toLowerCase();
-        const storageVal = (helpers.storage.get(storageKey) || "").toLowerCase();
-        const hasValidCookie = allowedValues.includes(cookieVal);
-        const hasValidStorage = allowedValues.includes(storageVal);
-        currentValue = hasValidCookie ? cookieVal : hasValidStorage ? storageVal : defaultValue;
-
-        if (!hasValidCookie && hasValidStorage) {
-          writePreferenceCookie(currentValue);
-        }
+        currentValue = allowedValues.includes(cookieVal) ? cookieVal : defaultValue;
       }
 
       window.helpers.initM3Dropdown({
@@ -136,6 +135,9 @@
         onChange: function (val) {
           if (localOnly) {
             writeRawLocal(storageKey, val);
+          } else if (clearCookieOnDefault && val === defaultValue) {
+            helpers.storage.remove(storageKey);
+            clearPreferenceCookie();
           } else {
             helpers.storage.set(storageKey, val);
             writePreferenceCookie(val);
@@ -154,6 +156,7 @@
       storageKey: "preferred_codec",
       allowedValues: ["auto", "av1", "hevc", "avc"],
       defaultValue: "auto",
+      clearCookieOnDefault: true,
     });
 
     initPrefDropdown({
@@ -166,6 +169,7 @@
       storageKey: "live_backend",
       allowedValues: ["auto", "mpegts", "hls"],
       defaultValue: "auto",
+      clearCookieOnDefault: true,
     });
 
     const biliLocaleDropdown = document.getElementById("bili_locale_dropdown");
@@ -202,6 +206,7 @@
       storageKey: "bili_locale",
       allowedValues: biliLocaleAllowed,
       defaultValue: defaultBiliLocale,
+      clearCookieOnDefault: defaultBiliLocale === "off",
     });
 
     function initLocalToggle(elementId, storageKey, defaultEnabled) {

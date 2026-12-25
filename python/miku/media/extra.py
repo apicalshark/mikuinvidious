@@ -48,7 +48,7 @@ def _get_pandoc_semaphore() -> asyncio.Semaphore:
     return entry[1]
 
 
-def _rewrite_bilibili_link(raw_url: str) -> str:
+def _rewrite_bilibili_link(raw_url: str) -> str | None:
     """Rewrite bilibili.com links to tracking-free local paths while preserving fragments."""
     if not raw_url:
         return raw_url
@@ -62,7 +62,7 @@ def _rewrite_bilibili_link(raw_url: str) -> str:
         return raw_url
     is_shortlink, shortlink_path = rewrite_parsed_shortlink(parsed)
     if is_shortlink:
-        return shortlink_path if shortlink_path is not None else raw_url
+        return shortlink_path
     if not is_bilibili_domain(parsed.hostname or ""):
         return raw_url
 
@@ -406,7 +406,8 @@ def opus_modules_to_html(modules):
 
                         if url:
                             rewritten_url = _rewrite_bilibili_link(str(url))
-                            text_html = f'<a href="{html_lib.escape(rewritten_url, quote=True)}">{text_html}</a>'
+                            if rewritten_url:
+                                text_html = f'<a href="{html_lib.escape(rewritten_url, quote=True)}">{text_html}</a>'
 
                         p_content += text_html
 
@@ -512,7 +513,11 @@ def article_to_html(article_text):
         # Handle links
         if child.name == "a":
             if child.has_attr("href"):
-                child["href"] = _rewrite_bilibili_link(child["href"])
+                rewritten_href = _rewrite_bilibili_link(child["href"])
+                if rewritten_href is None:
+                    child.unwrap()
+                    continue
+                child["href"] = rewritten_href
             # Keep only href
             href = child.get("href", "#")
             child.attrs = {"href": href}

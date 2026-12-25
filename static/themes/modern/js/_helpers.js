@@ -67,50 +67,37 @@ window.helpers = window.helpers || {
       },
     };
 
-    let localStorageIsUsable = false;
-    try {
-      const probeKey = "__miku_storage_probe__";
-      localStorage.setItem(probeKey, "1");
-      localStorage.removeItem(probeKey);
-      localStorageIsUsable = true;
-    } catch {}
-
-    if (localStorageIsUsable) {
-      return {
-        get: function (key) {
-          let raw;
-          try {
-            raw = localStorage.getItem(key);
-          } catch {
-            return cookieStorage.get(key);
-          }
-          if (!raw) return cookieStorage.get(key);
-          try {
-            return JSON.parse(decodeURIComponent(raw));
-          } catch {
-            try {
-              localStorage.removeItem(key);
-            } catch {}
-          }
-        },
-        set: function (key, value) {
-          try {
-            localStorage.setItem(key, encodeURIComponent(JSON.stringify(value)));
-          } catch {
-            cookieStorage.set(key, value);
-          }
-        },
-        remove: function (key) {
+    return {
+      get: function (key) {
+        let raw;
+        try {
+          raw = localStorage.getItem(key);
+        } catch {
+          return cookieStorage.get(key);
+        }
+        if (!raw) return cookieStorage.get(key);
+        try {
+          return JSON.parse(decodeURIComponent(raw));
+        } catch {
           try {
             localStorage.removeItem(key);
           } catch {}
-          cookieStorage.remove(key);
-        },
-      };
-    }
-
-    console.info("Storage: localStorage is disabled or unaccessible. Cookies used as fallback");
-    return cookieStorage;
+        }
+      },
+      set: function (key, value) {
+        try {
+          localStorage.setItem(key, encodeURIComponent(JSON.stringify(value)));
+        } catch {
+          cookieStorage.set(key, value);
+        }
+      },
+      remove: function (key) {
+        try {
+          localStorage.removeItem(key);
+        } catch {}
+        cookieStorage.remove(key);
+      },
+    };
   })(),
 
   readClientBoolPref: function (key, defaultEnabled) {
