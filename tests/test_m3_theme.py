@@ -547,3 +547,207 @@ for (const hex of ["#39c5bb", "#fb7299", "#2563eb", "#ff7a00"]) {{
 """
         result = run_node_script(script)
         self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+
+    def test_prepaint_head_script_applies_all_cached_tokens_synchronously(self):
+        html = BASE_HTML.read_text(encoding="utf-8")
+        head_section = html[: html.index("</head>")]
+        script_match = re.search(
+            r'<script\s+nonce="\{\{\s*csp_nonce\s*\}\}">(.*?)</script>',
+            head_section,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(script_match, "Pre-paint inline <script> not found in <head>")
+        inline_js = script_match.group(1).replace("{{ (default_accent or '#a85383') | tojson }}", '"#a85383"')
+
+        test_script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+
+const m3Code = fs.readFileSync({str(M3_THEME_JS)!r}, "utf8");
+const inlineCode = {inline_js!r};
+
+const ls = new Map();
+let lsWrites = 0;
+
+function makeStorage() {{
+  return {{
+    getItem: (k) => (ls.has(k) ? ls.get(k) : null),
+    setItem: (k, v) => {{
+      lsWrites += 1;
+      ls.set(k, String(v));
+    }},
+    removeItem: (k) => {{
+      ls.delete(k);
+    }},
+  }};
+}}
+
+function runM3Theme(isDark) {{
+  const styleProps = new Map();
+  const classSet = new Set(isDark ? ["dark"] : []);
+  const root = {{
+    classList: {{
+      contains: (c) => classSet.has(c),
+      add: (c) => classSet.add(c),
+      remove: (c) => classSet.delete(c),
+    }},
+    dataset: {{}},
+    style: {{
+      setProperty: (k, v) => styleProps.set(k, v),
+      getPropertyValue: (k) => styleProps.get(k) || "",
+      removeProperty: (k) => styleProps.delete(k),
+    }},
+  }};
+  const ctx = {{
+    console, Math, Number, Object, Array, String, Boolean, Set, RegExp, JSON,
+    encodeURIComponent, decodeURIComponent, parseInt,
+    location: {{ protocol: "http:", href: "http://localhost/" }},
+    localStorage: makeStorage(),
+    document: {{
+      readyState: "interactive",
+      cookie: "",
+      documentElement: root,
+      querySelector: () => null,
+    }},
+  }};
+  ctx.window = ctx;
+  ctx.globalThis = ctx;
+  vm.runInNewContext(m3Code, ctx);
+  return {{ ctx, styleProps, root }};
+}}
+
+function runPrepaint(prefersDark) {{
+  const styleProps = new Map();
+  const classSet = new Set();
+  const metaTheme = {{ content: "#ffffff", setAttribute: (k, v) => {{ if (k === "content") metaTheme.content = v; }} }};
+  const root = {{
+    classList: {{
+      contains: (c) => classSet.has(c),
+      add: (c) => classSet.add(c),
+      remove: (c) => classSet.delete(c),
+    }},
+    dataset: {{}},
+    style: {{
+      setProperty: (k, v) => styleProps.set(k, v),
+      getPropertyValue: (k) => styleProps.get(k) || "",
+      removeProperty: (k) => styleProps.delete(k),
+    }},
+  }};
+  const ctx = {{
+    Object, String, Boolean, JSON, RegExp, decodeURIComponent,
+    matchMedia: () => ({{ matches: Boolean(prefersDark) }}),
+    localStorage: makeStorage(),
+    document: {{
+      cookie: "",
+      documentElement: root,
+      querySelector: (sel) => (sel === 'meta[name="theme-color"]' ? metaTheme : null),
+    }},
+  }};
+  vm.runInNewContext(inlineCode, ctx);
+  return {{ styleProps, classSet, root, metaTheme }};
+}}
+
+const m3 = runM3Theme(false);
+assert.strictEqual(lsWrites, 0, "Default Sakura init must not write to localStorage");
+
+m3.ctx.M3Theme.setSeedColor("#39c5bb");
+const cachedRaw = ls.get("m3_tokens_v1");
+assert.ok(cachedRaw, "Expected m3_tokens_v1 cache after selecting non-default theme");
+const cached = JSON.parse(cachedRaw);
+assert.strictEqual(cached.v, 1);
+assert.strictEqual(cached.s, "#39c5bb");
+
+const writesAfterSelect = lsWrites;
+m3.ctx.M3Theme.applyTokens("#2563eb", false);
+assert.strictEqual(lsWrites, writesAfterSelect, "Preview applyTokens() must not write to localStorage");
+
+const expectedLight = m3.ctx.M3Theme.computeTokens("#39c5bb", false);
+const expectedDark = m3.ctx.M3Theme.computeTokens("#39c5bb", true);
+
+ls.set("dark_mode", "light");
+const lightPre = runPrepaint(false);
+assert.strictEqual(lightPre.styleProps.size, 27);
+for (const [k, v] of Object.entries(expectedLight)) {{
+  assert.strictEqual(lightPre.styleProps.get(k), v, "Light pre-paint mismatch for " + k);
+}}
+
+ls.set("dark_mode", "dark");
+const darkPre = runPrepaint(false);
+assert.strictEqual(darkPre.styleProps.size, 27);
+assert.ok(darkPre.classSet.has("dark"));
+for (const [k, v] of Object.entries(expectedDark)) {{
+  assert.strictEqual(darkPre.styleProps.get(k), v, "Dark pre-paint mismatch for " + k);
+}}
+
+ls.set("m3_tokens_v1", JSON.stringify({{
+  v: 1,
+  s: "#39c5bb",
+  l: {{ "--md-sys-color-primary": "oklch(0.510 0.117 188)", "background": "red" }},
+  d: {{ "--md-sys-color-primary": "oklch(0.80 0.117 188)", "color": "blue" }},
+}}));
+const sanitizedPre = runPrepaint(false);
+assert.strictEqual(sanitizedPre.styleProps.has("color"), false);
+assert.strictEqual(sanitizedPre.styleProps.get("--md-sys-color-primary"), "oklch(0.80 0.117 188)");
+
+ls.set("m3_tokens_v1", JSON.stringify({{ v: 1, s: "#ff7a00", l: expectedLight, d: expectedDark }}));
+const mismatchPre = runPrepaint(false);
+assert.strictEqual(mismatchPre.styleProps.size, 3);
+assert.strictEqual(mismatchPre.styleProps.get("--md-sys-color-primary"), "#39c5bb");
+
+m3.ctx.M3Theme.setSeedColor("#a85383");
+assert.strictEqual(ls.has("m3_seed"), false);
+assert.strictEqual(ls.has("m3_tokens_v1"), false);
+"""
+        result = run_node_script(test_script)
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+
+    def test_m3_theme_init_backfills_token_cache_for_existing_non_sakura_seed(self):
+        test_script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+
+const m3Code = fs.readFileSync({str(M3_THEME_JS)!r}, "utf8");
+const ls = new Map([["m3_seed", "miku"]]);
+let setCalls = 0;
+
+const ctx = {{
+  console, Math, Number, Object, Array, String, Boolean, Set, RegExp, JSON,
+  encodeURIComponent, decodeURIComponent, parseInt,
+  location: {{ protocol: "http:", href: "http://localhost/" }},
+  localStorage: {{
+    getItem: (k) => (ls.has(k) ? ls.get(k) : null),
+    setItem: (k, v) => {{
+      setCalls += 1;
+      ls.set(k, String(v));
+    }},
+    removeItem: (k) => ls.delete(k),
+  }},
+  document: {{
+    readyState: "interactive",
+    cookie: "",
+    documentElement: {{
+      classList: {{ contains: () => false }},
+      dataset: {{}},
+      style: {{ setProperty: () => {{}}, getPropertyValue: () => "", removeProperty: () => {{}} }},
+    }},
+    querySelector: () => null,
+  }},
+}};
+ctx.window = ctx;
+ctx.globalThis = ctx;
+vm.runInNewContext(m3Code, ctx);
+
+assert.strictEqual(setCalls, 1);
+const cached = JSON.parse(ls.get("m3_tokens_v1"));
+assert.strictEqual(cached.v, 1);
+assert.strictEqual(cached.s, "#39c5bb");
+assert.strictEqual(Object.keys(cached.l).length, 27);
+assert.strictEqual(Object.keys(cached.d).length, 27);
+
+vm.runInNewContext(m3Code, ctx);
+assert.strictEqual(setCalls, 1, "Second init with fresh cache should not rewrite localStorage");
+"""
+        result = run_node_script(test_script)
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)

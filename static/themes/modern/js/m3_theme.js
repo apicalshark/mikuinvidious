@@ -16,6 +16,8 @@
   };
 
   const STORAGE_KEY_SEED = "m3_seed";
+  const STORAGE_KEY_TOKENS_CACHE = "m3_tokens_v1";
+  const TOKEN_CACHE_VERSION = 1;
   const DEFAULT_SEED =
     (typeof document !== "undefined" &&
       document.querySelector('meta[name="default-accent"]')?.getAttribute("content")) ||
@@ -360,7 +362,44 @@
     if (typeof raw !== "string") return "";
     const trimmed = raw.trim();
     if (!trimmed) return "";
-    return Object.hasOwn(PRESETS, trimmed) ? PRESETS[trimmed] : trimmed;
+    const lower = trimmed.toLowerCase();
+    return Object.hasOwn(PRESETS, lower) ? PRESETS[lower] : trimmed;
+  }
+
+  function syncTokenCache(seed, forceWrite) {
+    const normalized = resolveSeedValue(seed).toLowerCase();
+    if (!normalized || isSakura(normalized)) {
+      try {
+        if (localStorage.getItem(STORAGE_KEY_TOKENS_CACHE) !== null) {
+          localStorage.removeItem(STORAGE_KEY_TOKENS_CACHE);
+        }
+      } catch {}
+      return;
+    }
+    try {
+      if (!forceWrite) {
+        const raw = localStorage.getItem(STORAGE_KEY_TOKENS_CACHE);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (
+            parsed &&
+            parsed.v === TOKEN_CACHE_VERSION &&
+            parsed.s === normalized &&
+            parsed.l &&
+            parsed.d
+          ) {
+            return;
+          }
+        }
+      }
+      const payload = {
+        v: TOKEN_CACHE_VERSION,
+        s: normalized,
+        l: computeTokens(normalized, false),
+        d: computeTokens(normalized, true),
+      };
+      localStorage.setItem(STORAGE_KEY_TOKENS_CACHE, JSON.stringify(payload));
+    } catch {}
   }
 
   function getStoredSeed() {
@@ -449,11 +488,14 @@
     } catch {}
     expireLegacySeedCookie();
     applyTokens(hex);
+    syncTokenCache(isDefault(hex) ? DEFAULT_SEED : hex, true);
   }
 
   function init() {
     const isDark = document.documentElement.classList.contains("dark");
-    applyTokens(getStoredSeed(), isDark);
+    const seed = getStoredSeed();
+    applyTokens(seed, isDark);
+    syncTokenCache(seed, false);
   }
 
   if (typeof document !== "undefined") {
