@@ -12,6 +12,8 @@ from template_test_helpers import create_template_env
 ROOT = Path(__file__).resolve().parent.parent
 BASE_HTML = ROOT / "templates" / "themes" / "modern" / "base.html"
 TAILWIND_INPUT_CSS = ROOT / "static" / "themes" / "modern" / "css" / "tailwind-input.css"
+MAIN_CSS = ROOT / "static" / "themes" / "modern" / "css" / "main.css"
+PLAYER_CSS = ROOT / "static" / "themes" / "modern" / "css" / "player.css"
 THEMES_JS = ROOT / "static" / "themes" / "modern" / "js" / "themes.js"
 
 
@@ -168,3 +170,70 @@ class TestM3Nav(unittest.TestCase):
             rendered = tmpl.render(request=SimpleNamespace(path=path, args={}))
             soup = BeautifulSoup(rendered, "html.parser")
             self.assertEqual(soup.select('a[href="/live"]'), [])
+
+    def test_video_page_navbar_buttons_not_hidden_by_player_css(self):
+        env = create_template_env(include_base_globals=True)
+        tmpl = env.get_template("themes/modern/video.html")
+        rendered = tmpl.render(
+            vinfo={
+                "bvid": "BV1test",
+                "title": "Test Video",
+                "pic": "",
+                "desc": "Test Description",
+                "pubdate": 1600000000,
+                "tid": 1,
+                "tname": "Animation",
+                "duration": 180,
+                "stat": {"view": 1, "like": 1, "coin": 1, "favorite": 1, "share": 1, "danmaku": 1},
+                "owner": {"mid": 1, "name": "Creator", "face": ""},
+            },
+            vset=[{"page": 1, "part": "P1", "cid": 1}],
+            idx=0,
+            vid="BV1test",
+            is_live=False,
+            is_audio=False,
+            is_progressive_audio=False,
+            supported_src=False,
+            vcomments={"page": {"count": 0}, "replies": []},
+            vrelated=[],
+            keywords="",
+        )
+        soup = BeautifulSoup(rendered, "html.parser")
+
+        desktop_nav = soup.select_one('header nav[aria-label="Primary navigation"]')
+        self.assertIsNotNone(desktop_nav)
+        desktop_classes = desktop_nav.get("class") or []
+        self.assertIn("hidden", desktop_classes)
+        self.assertIn("md:flex", desktop_classes)
+        self.assertIsNotNone(desktop_nav.select_one('a[href="/bangumi"]'))
+        self.assertIsNotNone(desktop_nav.select_one('a[href="/history"]'))
+        self.assertIsNotNone(desktop_nav.select_one("#toggle_theme"))
+        self.assertIsNotNone(desktop_nav.select_one("#lang_btn"))
+        self.assertIsNotNone(desktop_nav.select_one('a[href="/preferences"]'))
+        self.assertIsNotNone(desktop_nav.select_one("#desktop-queue-btn"))
+
+        search_container = soup.select_one("#search_container")
+        self.assertIsNotNone(search_container)
+        self.assertIn("md:flex", search_container.get("class") or [])
+
+        mobile_nav = soup.select_one('header nav[aria-label="Mobile navigation"]')
+        self.assertIsNotNone(mobile_nav)
+        self.assertIsNotNone(mobile_nav.select_one("#mobile_search_btn"))
+        self.assertIsNotNone(mobile_nav.select_one("#mobile_nav_more_btn"))
+
+        player_css = PLAYER_CSS.read_text(encoding="utf-8")
+        for forbidden_utility in (".hidden{", ".flex{", ".block{", ".grid{"):
+            self.assertNotIn(
+                forbidden_utility,
+                player_css,
+                f"player.css must not emit generic Tailwind utility {forbidden_utility!r} that overrides main.css responsive utilities",
+            )
+
+        main_css = MAIN_CSS.read_text(encoding="utf-8")
+        utilities_idx = main_css.find("@layer utilities{")
+        self.assertNotEqual(utilities_idx, -1)
+        self.assertIn(".md\\:flex{display:flex}", main_css[utilities_idx:])
+
+        tailwind_input = TAILWIND_INPUT_CSS.read_text(encoding="utf-8")
+        self.assertIn('@source "../../../../templates/macros.html";', tailwind_input)
+        self.assertNotIn("video.html", tailwind_input)
