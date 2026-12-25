@@ -5901,6 +5901,7 @@
           if (!e.shiftKey && contextMenuEl) {
             e.preventDefault();
             e.stopPropagation();
+            suppressGesturePointerUp = true;
             openContextMenu(e.clientX, e.clientY, null);
           }
         },
@@ -6008,11 +6009,14 @@
         (e) => {
           const isTouch = e.pointerType === "touch";
           if (!isTouch && e.button !== 0) return;
-          if (suppressGesturePointerUp || hasOpenOverlay()) {
-            const wasSuppressed = suppressGesturePointerUp;
+          if (suppressGesturePointerUp) {
             suppressGesturePointerUp = false;
             if (isTouch) resetTouchGesture(false);
-            if (wasSuppressed || isContextMenuOpen()) closeContextMenu(false);
+            return;
+          }
+          if (hasOpenOverlay()) {
+            if (isTouch) resetTouchGesture(false);
+            if (isContextMenuOpen()) closeContextMenu(false);
             else if (shortcutsOpen) closeShortcuts(true);
             else if (settingsOpen || mobileSheetOpen) closeSettings();
             else if (captionsOpen) closeCaptions();

@@ -1150,171 +1150,263 @@ win.MikuPlayerUI.mount(root, video, {{ isLive: false }});
 """
         assert_node_script(self, test_script)
 
-    def test_storage_sync_publishes_danmaku_list_and_heatmap_on_mounted_vod(self):
-        player_js = Path("static/themes/modern/js/player.js").read_text(encoding="utf-8")
-        helpers_js = Path("static/themes/modern/js/_helpers.js").resolve()
-        dm_settings_js = Path("static/themes/modern/js/danmaku_settings.js").resolve()
-        fn_start = player_js.index("function initDanmaku(")
-        fn_end = player_js.index("\nfunction mountLiveHlsPlayer(")
-        init_danmaku_src = player_js[fn_start:fn_end]
-
+    def test_danmaku_storage_sync_publishes_filtered_data_and_histogram(self):
         test_script = f"""
-const assert = require("assert");
 const fs = require("fs");
 const vm = require("vm");
-const {{ MockEl }} = require({str(Path("tests/js/dom_mock.js").resolve())!r});
+const assert = require("assert");
+const {{ EventTarget }} = globalThis;
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
 
-let settingsListener = null;
-const publishedCalls = [];
+function runScenario({{ initialEnabled, isLive }}) {{
+  const store = new Map([["miku_player_danmaku", initialEnabled ? "1" : "0"]]);
+  const localStorageMock = {{
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => {{ store.set(k, String(v)); }},
+    removeItem: (k) => {{ store.delete(k); }},
+  }};
 
-class MockDanmaku {{
-  constructor(opts) {{
-    this.comments = opts.comments || [];
-    this.speed = opts.speed || 144;
-    this.resized = 0;
-  }}
-  resize() {{ this.resized += 1; }}
-  show() {{}}
-  hide() {{}}
-  destroy() {{}}
-}}
-
-function runScenario({{ isLive, mounted }}) {{
-  settingsListener = null;
-  publishedCalls.length = 0;
-  const doc = Object.assign(new EventTarget(), {{
-    body: new MockEl("body"),
-    head: new MockEl("head"),
-    createElement: (tag) => new MockEl(tag),
-    getElementById: () => null,
-    querySelector: () => null,
-    querySelectorAll: () => [],
-  }});
-  const win = Object.assign(new EventTarget(), {{
-    document: doc,
-    Element: MockEl,
-    Event,
-    CustomEvent,
-    is_live: isLive,
-    is_audio: false,
-    dm_status: mounted,
-    dm: null,
-    MikuPlayerUI: {{
-      getDanmakuSettings: () => ({{
-        enabled: mounted,
-        opacity: 1,
-        size: "1",
-        speed: "1",
-        area: 1,
-        hideTop: false,
-        hideBottom: false,
-        hideScroll: false,
-        blockedKeywords: [],
-      }}),
-      getDanmakuSpeedPx: () => 144,
-      setDanmakuActive() {{}},
-      setDanmakuData(comments, histogram) {{
-        publishedCalls.push({{ comments, histogram }});
-      }},
-      shouldShowDanmakuComment(c, cfg) {{
-        if (cfg.hideTop && c.mode === "top") return false;
-        const kws = cfg.blockedKeywords || [];
-        const txt = String(c.text || "").toLowerCase();
-        return !kws.some((k) => txt.includes(String(k).toLowerCase()));
-      }},
-      onDanmakuSettingsChange(fn) {{
-        settingsListener = fn;
-        return () => {{ settingsListener = null; }};
-      }},
-      applyDanmakuScale() {{}},
+  const listCard = new MockEl("div");
+  const listCount = new MockEl("span");
+  const appendedScripts = [];
+  const doc = new EventTarget();
+  doc.head = {{
+    appendChild(el) {{
+      appendedScripts.push(el);
     }},
-  }});
-  win.window = win;
-  win.globalThis = win;
+  }};
+  doc.cookie = "";
+  doc.createElement = (tag) => {{
+    const el = new MockEl(tag);
+    el.remove = () => {{}};
+    return el;
+  }};
+  doc.getElementById = (id) => {{
+    if (id === "danmaku-list-card") return listCard;
+    if (id === "danmaku-list-count") return listCount;
+    return null;
+  }};
+  doc.querySelector = () => null;
+  doc.querySelectorAll = () => [];
+
+  const win = new EventTarget();
+  win.document = doc;
+  win.localStorage = localStorageMock;
+  win.I18n = {{ t: (k) => k }};
+  win.is_live = isLive;
+  win.is_audio = false;
+  win.current_vid = "BV1sync123";
+  win.idx = 0;
 
   const sampleComments = [
-    {{ time: 5, text: "hello world", mode: "rtl", style: {{ color: "#fff" }} }},
-    {{ time: 15, text: "spoiler alert", mode: "top", style: {{ color: "#fff" }} }},
-    {{ time: 25, text: "nice video", mode: "rtl", style: {{ color: "#fff" }} }},
+    {{ text: "hello world", mode: "rtl", time: 5 }},
+    {{ text: "spoiler alert", mode: "rtl", time: 15 }},
+    {{ text: "pinned top", mode: "top", time: 25 }},
+    {{ text: "colored note", mode: "bottom", time: 35, style: {{ color: "#ff0000" }} }},
   ];
 
-  const ctx = vm.createContext(Object.assign(win, {{
-    Danmaku: MockDanmaku,
+  const fetchMock = async () => ({{
+    ok: true,
+    json: async () => sampleComments,
+  }});
+
+  class MockDanmaku {{
+    constructor(opts) {{
+      this.opts = opts;
+      this.comments = Array.isArray(opts.comments) ? opts.comments.slice() : [];
+      this.media = opts.media;
+      this.speed = opts.speed;
+      this.shown = false;
+    }}
+    show() {{ this.shown = true; }}
+    hide() {{ this.shown = false; }}
+    resize() {{}}
+    destroy() {{}}
+  }}
+
+  const ctx = {{
     console,
-    fetch: () => Promise.resolve({{
-      ok: true,
-      json: () => Promise.resolve(sampleComments),
-    }}),
+    window: win,
+    document: doc,
+    localStorage: localStorageMock,
+    Element: MockEl,
+    Event: globalThis.Event,
+    EventTarget,
     AbortController,
-    danmakuGeneration: 0,
-    danmakuFetchController: null,
-    danmakuSettingsUnsub: null,
-    danmakuRetryTimer: null,
-    danmakuTeardown: null,
-    ensureDanmakuMountedFn: null,
-    cancelPendingDanmakuRetry() {{}},
-    destroyDanmaku() {{}},
-    claimWatchPrefetch: () => null,
-    playerStorageGet: () => (mounted ? "1" : "0"),
-    danmakuStorageGet: () => (mounted ? "1" : "0"),
-    localStorage: {{
-      getItem: (k) => (k === "miku_player_danmaku" ? (mounted ? "1" : "0") : null),
-      setItem() {{}},
-      removeItem() {{}},
-    }},
-    DANMAKU_STORAGE_KEY: "miku_player_danmaku",
-    loadScript: () => Promise.resolve(),
-  }}));
-  vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), ctx);
-  vm.runInContext(fs.readFileSync({str(dm_settings_js)!r}, "utf8"), ctx);
-  vm.runInContext({init_danmaku_src!r}, ctx);
+    ResizeObserver: class {{ observe() {{}} disconnect() {{}} }},
+    requestAnimationFrame: (fn) => fn(),
+    cancelAnimationFrame: () => {{}},
+    setTimeout,
+    clearTimeout,
+    fetch: fetchMock,
+    I18n: win.I18n,
+    performance: {{ now: () => 0 }},
+  }};
+  ctx.globalThis = ctx;
+
+  vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+  vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
+  win.helpers.getAssetVersion = () => "v1";
+  vm.runInNewContext(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"), ctx);
+  vm.runInNewContext(fs.readFileSync({str(PLAYER_JS)!r}, "utf8"), ctx);
+
+  const root = new MockEl("div");
+  root.querySelector = () => null;
+  root.querySelectorAll = () => [];
 
   const video = new MockEl("video");
-  video.dataset = {{ danmakuUrl: "/res/danmaku/s/test/BV1sync:0" }};
-  video.duration = 60;
+  video.dataset = {{ danmakuUrl: "/res/danmaku/s/test/BV1sync123:0" }};
   video.paused = false;
+  video.volume = 1;
+  video.muted = false;
+  video.duration = 60;
+  video.currentTime = 0;
+  video.buffered = {{ length: 0 }};
+
   const container = new MockEl("div");
   const controller = new MockEl("div", {{ rect: {{ width: 640, height: 360, left: 0, top: 0 }} }});
 
-  ctx.initDanmaku(video, container, controller);
-  return new Promise((resolve) => setTimeout(resolve, 25)).then(() => ({{ win, ctx, publishedCalls: [...publishedCalls] }}));
+  win.MikuPlayerUI.mount(root, video, {{ isLive }});
+
+  const published = [];
+  const origSetDanmakuData = win.MikuPlayerUI.setDanmakuData;
+  win.MikuPlayerUI.setDanmakuData = (comments, hist) => {{
+    published.push({{
+      texts: Array.from(comments, (c) => c.text),
+      histSum: Array.from(hist).reduce((acc, n) => acc + n, 0),
+      commentsRef: comments,
+    }});
+    return origSetDanmakuData(comments, hist);
+  }};
+
+  const dispatchStorage = (storageName, payload) => {{
+    if (payload === null) {{
+      store.delete(storageName);
+    }} else {{
+      store.set(storageName, JSON.stringify(payload));
+    }}
+    const evt = new globalThis.Event("storage");
+    evt.key = storageName;
+    win.dispatchEvent(evt);
+  }};
+
+  return {{
+    ctx,
+    win,
+    video,
+    container,
+    controller,
+    appendedScripts,
+    MockDanmaku,
+    published,
+    listCard,
+    listCount,
+    dispatchStorage,
+  }};
 }}
 
 (async () => {{
-  // 1. Mounted VOD: storage event with keyword, type filter, and reset updates published list & heatmap
-  const vod = await runScenario({{ isLive: false, mounted: true }});
-  assert.ok(vod.win.dm, "VOD danmaku must be mounted");
-  assert.strictEqual(publishedCalls.length, 1, "initial mount publishes danmaku data once");
-  assert.strictEqual(publishedCalls[0].comments.length, 3);
+  const vod = runScenario({{ initialEnabled: true, isLive: false }});
+  vod.ctx.initDanmaku(vod.video, vod.container, vod.controller);
+  vod.published.length = 0;
+  vod.ctx.Danmaku = vod.MockDanmaku;
+  vod.appendedScripts[0].onload();
+  await new Promise((r) => setTimeout(r, 15));
 
-  // Storage event: keyword block
-  settingsListener({{ enabled: true, opacity: 0.9, speed: "1", area: 1, hideTop: false, blockedKeywords: ["spoiler"] }}, "storage");
-  assert.strictEqual(publishedCalls.length, 2, "storage sync with keyword filter must publish danmaku data");
-  assert.strictEqual(publishedCalls[1].comments.length, 2);
-  assert.ok(Array.isArray(publishedCalls[1].histogram) && publishedCalls[1].histogram.length > 0);
+  assert.strictEqual(vod.published.length, 1);
+  assert.deepStrictEqual(vod.published[0].texts, [
+    "hello world",
+    "spoiler alert",
+    "pinned top",
+    "colored note",
+  ]);
+  assert.strictEqual(vod.published[0].histSum, 4);
+  assert.strictEqual(vod.listCount.textContent, "4");
 
-  // Storage event: type filter (hideTop)
-  settingsListener({{ enabled: true, opacity: 0.9, speed: "1", area: 1, hideTop: true, blockedKeywords: [] }}, "storage");
-  assert.strictEqual(publishedCalls.length, 3, "storage sync with hideTop must publish danmaku data");
-  assert.strictEqual(publishedCalls[2].comments.length, 2);
+  vod.dispatchStorage("miku_danmaku_settings", {{
+    enabled: true,
+    opacity: 80,
+    area: 100,
+    speed: "normal",
+    size: "0.8",
+    types: {{ scrolling: true, top: true, bottom: true, colored: true }},
+    keywords: ["spoiler"],
+  }});
+  assert.strictEqual(vod.published.length, 2);
+  assert.deepStrictEqual(vod.published[1].texts, ["hello world", "pinned top", "colored note"]);
+  assert.strictEqual(vod.published[1].histSum, 3);
+  assert.notStrictEqual(vod.published[1].commentsRef, vod.published[0].commentsRef);
+  assert.strictEqual(vod.listCount.textContent, "3");
 
-  // Storage event: reset (all filters cleared)
-  settingsListener({{ enabled: true, opacity: 1, speed: "1", area: 1, hideTop: false, blockedKeywords: [] }}, "storage");
-  assert.strictEqual(publishedCalls.length, 4, "storage sync reset must restore all 3 comments");
-  assert.strictEqual(publishedCalls[3].comments.length, 3);
+  vod.dispatchStorage("miku_danmaku_settings", {{
+    enabled: true,
+    opacity: 80,
+    area: 100,
+    speed: "normal",
+    size: "0.8",
+    types: {{ scrolling: true, top: false, bottom: true, colored: false }},
+    keywords: ["spoiler"],
+  }});
+  assert.strictEqual(vod.published.length, 3);
+  assert.deepStrictEqual(vod.published[2].texts, ["hello world"]);
+  assert.strictEqual(vod.published[2].histSum, 1);
+  assert.strictEqual(vod.listCount.textContent, "1");
 
-  // 2. Unmounted danmaku: storage event with enabled=false must not publish
-  const unmounted = await runScenario({{ isLive: false, mounted: false }});
-  assert.strictEqual(unmounted.win.dm, null);
-  assert.strictEqual(publishedCalls.length, 0);
-  settingsListener({{ enabled: false, opacity: 0.8, speed: "1", area: 1, hideTop: true, blockedKeywords: ["spoiler"] }}, "storage");
-  assert.strictEqual(publishedCalls.length, 0, "unmounted danmaku must not publish on storage sync");
+  vod.dispatchStorage("miku_danmaku_settings", {{
+    enabled: true,
+    opacity: 100,
+    area: 100,
+    speed: "normal",
+    size: "0.8",
+    types: {{ scrolling: true, top: true, bottom: true, colored: true }},
+    keywords: [],
+  }});
+  assert.strictEqual(vod.published.length, 4);
+  assert.deepStrictEqual(vod.published[3].texts, [
+    "hello world",
+    "spoiler alert",
+    "pinned top",
+    "colored note",
+  ]);
+  assert.strictEqual(vod.published[3].histSum, 4);
+  assert.strictEqual(vod.listCount.textContent, "4");
+  vod.win.MikuPlayerUI.destroy();
 
-  // 3. Live stream: storage event must not publish VOD list/heatmap
-  const live = await runScenario({{ isLive: true, mounted: true }});
-  const liveBefore = publishedCalls.length;
-  settingsListener({{ enabled: true, opacity: 0.8, speed: "1", area: 1, hideTop: true, blockedKeywords: ["spoiler"] }}, "storage");
-  assert.strictEqual(publishedCalls.length, liveBefore, "live stream must not publish VOD danmaku list/heatmap");
+  const unmounted = runScenario({{ initialEnabled: false, isLive: false }});
+  unmounted.ctx.initDanmaku(unmounted.video, unmounted.container, unmounted.controller);
+  unmounted.published.length = 0;
+  assert.strictEqual(unmounted.win.dm ?? null, null);
+  unmounted.dispatchStorage("miku_danmaku_settings", {{
+    enabled: false,
+    opacity: 90,
+    area: 75,
+    speed: "normal",
+    size: "0.8",
+    types: {{ scrolling: true, top: false, bottom: true, colored: true }},
+    keywords: ["spoiler"],
+  }});
+  assert.strictEqual(unmounted.published.length, 0);
+  unmounted.win.MikuPlayerUI.destroy();
+
+  const live = runScenario({{ initialEnabled: true, isLive: true }});
+  live.ctx.initDanmaku(live.video, live.container, live.controller);
+  live.published.length = 0;
+  live.ctx.Danmaku = live.MockDanmaku;
+  live.appendedScripts[0].onload();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.ok(live.win.dm);
+  assert.strictEqual(live.published.length, 0);
+  live.dispatchStorage("miku_danmaku_settings", {{
+    enabled: true,
+    opacity: 75,
+    area: 50,
+    speed: "fast",
+    size: "1",
+    types: {{ scrolling: true, top: false, bottom: true, colored: true }},
+    keywords: ["spoiler"],
+  }});
+  assert.strictEqual(live.published.length, 0);
+  live.win.MikuPlayerUI.destroy();
 }})().catch((err) => {{
   console.error(err);
   process.exit(1);
