@@ -65,6 +65,7 @@ const ctx = {{
   encodeURIComponent,
 }};
 vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
 win.helpers.announce = (msg, level) => announcements.push({{ msg, level }});
 vm.runInNewContext(fs.readFileSync({str(WATCH_QUEUE_JS)!r}, "utf8"), ctx);
 
@@ -335,6 +336,7 @@ const ctx = {{
 ctx.globalThis = ctx;
 
 vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
 win.helpers.announce = (m) => announcements.push(m);
 win.helpers.formatDuration = (s) => String(Math.floor(s || 0));
 vm.runInNewContext(fs.readFileSync({str(WATCH_QUEUE_JS)!r}, "utf8"), ctx);
@@ -432,12 +434,14 @@ win.MikuPlayerUI.destroy();
 
         card_tpl = env.from_string("""
             {% from 'themes/modern/components/m3_components.html' import m3_card %}
-            {{ m3_card('Vod Title', '/video/BV1xx411c7mD', 'cover.jpg', duration='04:32', author='Author', author_id='1', views=100, bvid='BV1xx411c7mD') }}
-            {{ m3_card('Live Title', '/live/123', 'live.jpg', duration='LIVE', author='Streamer', author_id='2', views=50, is_live=True, room_id='123', bvid='123') }}
+            {{ m3_card('Vod Title', '/video/BV1xx411c7mD', 'https://i0.hdslb.com/cover.jpg', duration='04:32', author='Author', author_id='1', views=100, bvid='BV1xx411c7mD') }}
+            {{ m3_card('Live Title', '/live/123', 'https://i0.hdslb.com/live.jpg', duration='LIVE', author='Streamer', author_id='2', views=50, is_live=True, room_id='123', bvid='123') }}
         """)
         card_html = card_tpl.render()
         self.assertEqual(card_html.count("data-queue-add"), 1)
-        self.assertIn('data-pic="/proxy/pic/cover.jpg@320w"', card_html)
+        self.assertIn('data-pic="/proxy/pic/https://i0.hdslb.com/cover.jpg@320w.webp"', card_html)
+        self.assertIn('src="/proxy/pic/https://i0.hdslb.com/cover.jpg@320w.webp"', card_html)
+        self.assertIn('src="/proxy/pic/https://i0.hdslb.com/live.jpg@320w_180h.webp"', card_html)
 
         player_tpl = env.from_string("""
             {% from 'macros.html' import video_player %}
@@ -623,6 +627,7 @@ const ctx = {{
   Event,
 }};
 vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
 win.helpers.announce = (msg) => announcements.push(msg);
 vm.runInNewContext(fs.readFileSync({str(WATCH_QUEUE_JS)!r}, "utf8"), ctx);
 const Q = win.MikuWatchQueue;
@@ -758,6 +763,7 @@ ctx.window.I18N = {{ locale: "en", msgs: {{}} }};
 ctx.globalThis = ctx;
 
 vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
 vm.runInNewContext(fs.readFileSync({str(WATCH_QUEUE_JS)!r}, "utf8"), ctx);
 
 const Q = ctx.window.MikuWatchQueue;
@@ -921,6 +927,7 @@ const ctx = {{
   Event: globalThis.Event,
 }};
 vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
 vm.runInNewContext(fs.readFileSync({str(WATCH_QUEUE_JS)!r}, "utf8"), ctx);
 const Q = win.MikuWatchQueue;
 

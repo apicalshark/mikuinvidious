@@ -5,11 +5,13 @@
 from __future__ import annotations
 
 import base64
+import functools
 import hashlib
 import hmac
 import html as html_lib
 import re
 import time
+from types import ModuleType
 from urllib.parse import quote
 
 _SIGNING_CONTEXT = b"miku-url-signing-v1"
@@ -17,6 +19,7 @@ _SIGNING_KEY_FP_CONTEXT = b"miku-url-signing-fp-v1"
 _SIG_BYTES = 16
 _SIG_LEN = 22
 _DOWNLOAD_TICKET_TTL = 60
+_SIGN_PIC_CACHE_MAXSIZE = 4096
 _SIG_RE = re.compile(rf"^[A-Za-z0-9_-]{{{_SIG_LEN}}}$")
 _SCHEME_PREFIX_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
 _PIC_SIGNED_PREFIX = "/proxy/pic/s/"
@@ -26,6 +29,7 @@ _SAFE_QUERY_CHARS = "/?:@!$&()*+,;=-._~%"
 
 _HTML_PIC_RE = re.compile(r'(["\'])/proxy/pic/(?:s/[A-Za-z0-9_-]{22}/)?([^"\'\s<>]+)\1')
 
+_state_module: ModuleType | None = None
 _cached_secret: str | bytes | None = None
 _cached_subkey: bytes | None = None
 _cached_fp_subkey: bytes | None = None
@@ -34,10 +38,13 @@ _cached_fp: str | None = None
 
 def _get_signing_key() -> bytes:
     """Derive and cache the domain-separated HMAC subkey from ``app.secret_key``."""
-    global _cached_secret, _cached_subkey
-    from miku.state import app
+    global _state_module, _cached_secret, _cached_subkey
+    if _state_module is None:
+        import miku.state as _state
 
-    raw_secret = app.secret_key or ""
+        _state_module = _state
+
+    raw_secret = _state_module.app.secret_key or ""
     if raw_secret == _cached_secret and _cached_subkey is not None:
         return _cached_subkey
 
@@ -91,14 +98,21 @@ def _canonicalize_pic_target(
     return encoded_path, final_qs, hmac_input
 
 
+@functools.lru_cache(maxsize=_SIGN_PIC_CACHE_MAXSIZE)
+def _sign_pic_target_cached(subkey: bytes, cleaned: str) -> str:
+    encoded_path, qs, hmac_input = _canonicalize_pic_target(cleaned, encode_query=True)
+    digest = hmac.new(subkey, f"pic:{hmac_input}".encode(), hashlib.sha256).digest()
+    sig = base64.urlsafe_b64encode(digest[:_SIG_BYTES]).rstrip(b"=").decode("ascii")
+    signed = f"{_PIC_SIGNED_PREFIX}{sig}/{encoded_path}"
+    return f"{signed}?{qs}" if qs else signed
+
+
 def sign_pic_target(target: str) -> str:
     """Sign a scheme-less ``<host><path>[?query]`` target as ``/proxy/pic/s/<sig>/<target>``."""
     cleaned = target.lstrip("/")
     if not cleaned:
         return ""
-    encoded_path, qs, hmac_input = _canonicalize_pic_target(cleaned, encode_query=True)
-    signed = f"{_PIC_SIGNED_PREFIX}{_compute_sig('pic', hmac_input)}/{encoded_path}"
-    return f"{signed}?{qs}" if qs else signed
+    return _sign_pic_target_cached(_get_signing_key(), cleaned)
 
 
 def build_signed_pic_url(raw_url: str) -> str:

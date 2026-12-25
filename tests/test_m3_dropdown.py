@@ -234,6 +234,8 @@ globalThis.window = {{ innerWidth: 375, innerHeight: 667 }};
 globalThis.location = {{ protocol: "http:" }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("m3_dropdown.js"))!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r}, "utf8"));
 
 function buildDropdown(id, items, initialVal) {{
   const root = new MockEl("div", {{ id }});
@@ -402,6 +404,8 @@ globalThis.window = {{
 globalThis.location = globalThis.window.location;
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("m3_dropdown.js"))!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r}, "utf8"));
 
 const root = new MockEl("div", {{ id: "space-sort-dropdown" }});
 root.setAttribute("data-m3-dropdown", "1");
@@ -647,6 +651,8 @@ globalThis.location = {{ protocol: "http:" }};
 globalThis.I18n = {{ t: (s) => s }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("m3_dropdown.js"))!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r}, "utf8"));
 globalThis.helpers = window.helpers;
 eval(fs.readFileSync({str(DOWNLOAD_JS)!r}, "utf8"));
 
@@ -829,6 +835,8 @@ win.globalThis = win;
 
 const ctx = vm.createContext(win);
 vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("m3_dropdown.js"))!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("modal_overlay.js"))!r}, "utf8"), ctx);
 
 const changes = [];
 const api = win.helpers.initM3Dropdown({{

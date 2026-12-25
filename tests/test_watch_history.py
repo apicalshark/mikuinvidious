@@ -168,6 +168,8 @@ globalThis.localStorage = globalThis.window.localStorage;
 globalThis.indexedDB = createMockIndexedDB();
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("scroll_paginator.js"))!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(WATCH_HISTORY_JS)!r}, "utf8"));
@@ -465,6 +467,8 @@ video.muted = false;
 video.buffered = {{ length: 0 }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("scroll_paginator.js"))!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
@@ -569,6 +573,8 @@ globalThis.window = {{
 }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("scroll_paginator.js"))!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(HISTORY_PAGE_JS)!r}, "utf8"));
@@ -807,6 +813,8 @@ globalThis.window = {{
 }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("scroll_paginator.js"))!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(WATCH_HISTORY_JS)!r}, "utf8"));
@@ -1078,6 +1086,8 @@ globalThis.window = Object.assign(new EventTarget(), {{
 globalThis.localStorage = localStorage;
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("scroll_paginator.js"))!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(WATCH_HISTORY_JS)!r}, "utf8"));
@@ -1216,6 +1226,8 @@ globalThis.indexedDB = {{
 }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("scroll_paginator.js"))!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(WATCH_HISTORY_JS)!r}, "utf8"));

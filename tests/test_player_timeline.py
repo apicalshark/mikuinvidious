@@ -815,6 +815,7 @@ function runHarness(opts) {{
 
   const sharedCtx = vm.createContext(ctx);
   vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), sharedCtx);
+  vm.runInContext(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"), sharedCtx);
   vm.runInContext(playerSrc, sharedCtx);
   vm.runInContext(commentsSrc, sharedCtx);
 
@@ -1249,6 +1250,7 @@ globalThis.localStorage = globalThis.window.localStorage;
 globalThis.I18n = {{ t: (k) => k }};
 
 eval(fs.readFileSync({str(helpers_js)!r}, "utf8"));
+eval(fs.readFileSync({str(helpers_js.with_name("danmaku_settings.js"))!r}, "utf8"));
 eval(fs.readFileSync({str(player_ui_js)!r}, "utf8"));
 
 const root = new MockEl("div");

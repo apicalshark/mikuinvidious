@@ -609,9 +609,6 @@
   }
 
   function init() {
-    const items = load();
-    syncButtons(items);
-    renderSidebar(items);
     const popover = document.getElementById("global-queue-popover");
     if (popover && typeof popover.addEventListener === "function") {
       popover.addEventListener("toggle", function (e) {
@@ -631,6 +628,15 @@
         }
       });
     }
+    const items = load();
+    if (
+      items.length === 0 &&
+      (typeof document.querySelector !== "function" || !document.querySelector("[data-queue-add]"))
+    ) {
+      return;
+    }
+    syncButtons(items);
+    renderSidebar(items);
   }
 
   window.MikuWatchQueue = {

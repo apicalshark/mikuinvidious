@@ -163,6 +163,8 @@ globalThis.window = {{
 globalThis.performance = {{ now: () => 0 }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
@@ -473,6 +475,8 @@ const ctx = {{
   URL,
 }};
 vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r}, "utf8"), ctx);
 vm.runInNewContext(fnSrc + "\\nthis.setupAutoNext = setupAutoNext;", ctx);
 ctx.setupAutoNext(video);
 
@@ -604,6 +608,8 @@ globalThis.window = {{
 globalThis.performance = {{ now: () => 0 }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
@@ -945,6 +951,8 @@ globalThis.window = {{
 globalThis.performance = performance;
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
@@ -1172,6 +1180,8 @@ globalThis.localStorage = win.localStorage;
 globalThis.Element = MockEl;
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r}, "utf8"));
 const origFormatDuration = win.helpers.formatDuration;
 win.helpers.formatDuration = function (...args) {{
   formatCalls += 1;
@@ -1305,6 +1315,8 @@ const ctx = {{
 ctx.globalThis = ctx;
 
 vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r}, "utf8"), ctx);
 vm.runInNewContext(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"), ctx);
 
 let sliderRectReads = 0;
@@ -1490,6 +1502,8 @@ globalThis.window = {{
   matchMedia: () => ({{ matches: false }}),
 }};
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r}, "utf8"));
 globalThis.window.helpers.loadScript = () =>
   new Promise((resolve) => {{
     resolvePanels = () => {{
@@ -1636,6 +1650,8 @@ const ctx = {{
 ctx.globalThis = ctx;
 const vmCtx = vm.createContext(ctx);
 vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), vmCtx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("danmaku_settings.js"))!r}, "utf8"), vmCtx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("modal_overlay.js"))!r}, "utf8"), vmCtx);
 vm.runInContext(fs.readFileSync({str(player_ui_menus_js)!r}, "utf8"), vmCtx);
 vm.runInContext(fs.readFileSync({str(player_ui_js)!r}, "utf8"), vmCtx);
 
@@ -1689,7 +1705,7 @@ win.MikuPlayerUI.destroy();
         assert_node_script(self, script)
 
     def test_player_submenu_css_scopes_buttons_and_firefox_speed_slider(self):
-        player_css = (ROOT / "static" / "themes" / "modern" / "css" / "player.css").read_text(encoding="utf-8")
+        player_css = (ROOT / "static" / "themes" / "modern" / "css" / "player-input.css").read_text(encoding="utf-8")
         self.assertIn('#quality-list [data-menu-view="speed"] > button,', player_css)
         self.assertIn('#quality-list [data-menu-view="speed"] > button:hover,', player_css)
         self.assertNotIn('#quality-list [data-menu-view="speed"] button,', player_css)

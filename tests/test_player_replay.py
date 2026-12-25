@@ -178,6 +178,8 @@ video.play = () => Promise.resolve();
 video.pause = () => {{ video.paused = true; }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
@@ -467,6 +469,8 @@ video.playbackRate = 1;
 video.buffered = {{ length: 0 }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
@@ -692,6 +696,8 @@ video.muted = false;
 video.buffered = {{ length: 0 }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
@@ -846,6 +852,8 @@ const ctx = {{
   window: {{ HTMLDetailsElement: function () {{}} }},
 }};
 vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r}, "utf8"), ctx);
 vm.runInNewContext(classSrc + "\\nthis.DashPlayerManager = DashPlayerManager;", ctx);
 let selected = null;
 const mgr = new ctx.DashPlayerManager({{}}, "/manifest.mpd");
@@ -1010,6 +1018,8 @@ const ctx = {{
 }};
 
 vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r}, "utf8"), ctx);
 vm.runInNewContext(
   slice + "\\nthis.initMikuPlayer = initMikuPlayer; this.initDanmaku = initDanmaku; this.destroyDanmaku = destroyDanmaku;",
   ctx
@@ -1215,6 +1225,8 @@ const ctx = {{
   }},
 }};
 vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r}, "utf8"), ctx);
 vm.runInNewContext(classSrc + "\\nthis.DashPlayerManager = DashPlayerManager;", ctx);
 
 const assert = (cond, msg) => {{
@@ -1638,6 +1650,8 @@ const keydown = (target, key, opts = {{}}) => {{
 }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
@@ -1968,6 +1982,8 @@ video.play = () => {{ video.paused = false; return Promise.resolve(); }};
 video.pause = () => {{ video.paused = true; }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
@@ -2231,6 +2247,8 @@ if (!globalThis.window.HTMLDetailsElement) {{
   globalThis.window.HTMLDetailsElement = function () {{}};
 }}
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
@@ -2475,6 +2493,8 @@ const ctx = {{
 }};
 
 vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r}, "utf8"), ctx);
 vm.runInNewContext(fnSrc + "\\nthis.setupMediaSession = setupMediaSession; this.setupAutoNext = setupAutoNext;", ctx);
 
 const video = new MockVideo();
@@ -2619,6 +2639,8 @@ video.playbackRate = 1;
 video.buffered = {{ length: 0 }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
@@ -3153,6 +3175,8 @@ const ctx = vm.createContext({{
 }});
 
 vm.runInContext(fs.readFileSync({str(ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js")!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(ROOT / "static" / "themes" / "modern" / "js" / "danmaku_settings.js")!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(ROOT / "static" / "themes" / "modern" / "js" / "modal_overlay.js")!r}, "utf8"), ctx);
 vm.runInContext(src, ctx);
 docListeners.get("DOMContentLoaded")();
 
@@ -3307,6 +3331,8 @@ function runCase(fn) {{
     HTMLMediaElement: {{ prototype: {{}} }},
   }});
   vm.runInContext(fs.readFileSync({str(ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js")!r}, "utf8"), ctx);
+  vm.runInContext(fs.readFileSync({str(ROOT / "static" / "themes" / "modern" / "js" / "danmaku_settings.js")!r}, "utf8"), ctx);
+  vm.runInContext(fs.readFileSync({str(ROOT / "static" / "themes" / "modern" / "js" / "modal_overlay.js")!r}, "utf8"), ctx);
   vm.runInContext(src + "\\nthis.DashPlayerManager = DashPlayerManager;", ctx);
   const origFallback = ctx.DashPlayerManager.prototype.fallbackToNative;
   ctx.DashPlayerManager.prototype.fallbackToNative = function () {{
@@ -3490,6 +3516,8 @@ function runCase(fn) {{
     HTMLMediaElement: {{ prototype: {{}} }},
   }});
   vm.runInContext(fs.readFileSync({str(ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js")!r}, "utf8"), ctx);
+  vm.runInContext(fs.readFileSync({str(ROOT / "static" / "themes" / "modern" / "js" / "danmaku_settings.js")!r}, "utf8"), ctx);
+  vm.runInContext(fs.readFileSync({str(ROOT / "static" / "themes" / "modern" / "js" / "modal_overlay.js")!r}, "utf8"), ctx);
   vm.runInContext(src, ctx);
   return fn({{ ctx, fakeWindow, video, scripts, hlsCreated, FakeHls, windowListeners }});
 }}
@@ -3640,6 +3668,8 @@ const ctx = {{
 }};
 
 vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r}, "utf8"), ctx);
 vm.runInNewContext(classSrc + "\\nthis.DashPlayerManager = DashPlayerManager;", ctx);
 const mgr = new ctx.DashPlayerManager(video, "/video/dash/s/sig/BV1test/0/manifest.mpd");
 let reconnectCalls = 0;
@@ -3709,7 +3739,7 @@ const vm = require("vm");
 const assert = require("assert");
 
 const commentsSrc = fs.readFileSync({str(comments_js)!r}, "utf8");
-const helpersSrc = fs.readFileSync({str(helpers_js)!r}, "utf8");
+const helpersSrc = fs.readFileSync({str(helpers_js)!r}, "utf8") + "\\n" + fs.readFileSync({str(helpers_js.with_name("danmaku_settings.js"))!r}, "utf8") + "\\n" + fs.readFileSync({str(helpers_js.with_name("modal_overlay.js"))!r}, "utf8");
 const playerSrc = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
 
 function runPrefetchCase({{ hasMse, isLive, isProgressiveAudio, danmakuEnabled }}) {{

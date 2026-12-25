@@ -426,6 +426,26 @@ class TestSearchNyaa(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual(max_active, nyaa._NYAA_PARSE_CONCURRENCY)
         self.assertEqual(nyaa._NYAA_PARSE_CONCURRENCY, 2)
 
+    async def test_raise_on_error_distinguishes_valid_empty_from_failures(self):
+        valid_empty_html = "<html><body><div class='container'><h3>No results found</h3></div></body></html>"
+        client_empty = _FakeClient({1: _FakeResponse(valid_empty_html)})
+        with patch.object(nyaa.Network, "get_async_client", new=AsyncMock(return_value=client_empty)):
+            results = await nyaa.search_nyaa("NothingHere", raise_on_error=True)
+        self.assertEqual(results, [])
+
+        for status_code, body in (
+            (500, "Internal Server Error"),
+            (404, ""),
+            (200, "   \n "),
+            (200, '<?xml version="1.0" encoding="utf-8"?><html></html>'),
+        ):
+            client_err = _FakeClient({1: _FakeResponse(body, status_code=status_code)})
+            with (
+                patch.object(nyaa.Network, "get_async_client", new=AsyncMock(return_value=client_err)),
+                self.assertRaises(nyaa.NyaaFetchError),
+            ):
+                await nyaa.search_nyaa("Broken", raise_on_error=True)
+
 
 if __name__ == "__main__":
     unittest.main()

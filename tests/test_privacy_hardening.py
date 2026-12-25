@@ -561,6 +561,7 @@ globalThis.indexedDB = {{
 }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("scroll_paginator.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(WATCH_HISTORY_JS)!r}, "utf8"));
@@ -680,6 +681,7 @@ function runHistoryEnv({{ search = "", hasDatabasesApi = true, existingDbs = [],
   globalThis.indexedDB = idb;
 
   eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+  eval(fs.readFileSync({str(HELPERS_JS.with_name("scroll_paginator.js"))!r}, "utf8"));
   globalThis.helpers = globalThis.window.helpers;
   globalThis.I18n = globalThis.window.I18n;
   eval(fs.readFileSync({str(WATCH_HISTORY_JS)!r}, "utf8"));

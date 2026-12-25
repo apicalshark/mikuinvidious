@@ -95,6 +95,19 @@ class TestResolveSafePublicIpsAndAllowlists(unittest.IsolatedAsyncioTestCase):
 
         self.assertIsNone(transformers._parse_reply_media_target("https://unrelated-tenant.akamaized.net/a.png"))
         self.assertIsNotNone(transformers._parse_reply_media_target("https://upos-hz-mirrorakam.akamaized.net/a.png"))
+        self.assertIsNone(
+            dns_cache.is_allowed_url_host("https://i0.hdslb.com/a\nb.jpg", dns_cache.ALLOWED_PROXY_DOMAINS)
+        )
+        self.assertIsNone(
+            dns_cache.is_allowed_url_host("https://i0.hdslb.com/a\x7fb.jpg", dns_cache.ALLOWED_PROXY_DOMAINS)
+        )
+        self.assertIsNone(
+            dns_cache.is_allowed_url_host("https://i0.hdslb.com/a b.jpg", dns_cache.ALLOWED_PROXY_DOMAINS)
+        )
+        self.assertEqual(
+            dns_cache.is_allowed_url_host("https://hdslb.com/a.jpg", [".hdslb.com"]),
+            "hdslb.com",
+        )
 
     async def test_resolve_safe_url_ips_default_and_patched_checker_paths(self):
         async def default_checker(_url: str) -> bool:

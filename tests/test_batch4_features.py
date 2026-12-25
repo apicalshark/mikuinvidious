@@ -566,6 +566,8 @@ globalThis.window = {{ matchMedia: () => ({{ matches: false }}) }};
 globalThis.I18n = {{ t: (s) => s }};
 
 vm.runInThisContext(fs.readFileSync({str(JS_DIR / "_helpers.js")!r}, "utf8"));
+vm.runInThisContext(fs.readFileSync({str(JS_DIR / "playlist_toolbar.js")!r}, "utf8"));
+vm.runInThisContext(fs.readFileSync({str(JS_DIR / "scroll_paginator.js")!r}, "utf8"));
 window.helpers.initPlaylistToolbars(body);
 
 // Filter by "beta"
@@ -662,6 +664,8 @@ globalThis.window = {{
 }};
 
 vm.runInThisContext(fs.readFileSync({str(JS_DIR / "_helpers.js")!r}, "utf8"));
+vm.runInThisContext(fs.readFileSync({str(JS_DIR / "playlist_toolbar.js")!r}, "utf8"));
+vm.runInThisContext(fs.readFileSync({str(JS_DIR / "scroll_paginator.js")!r}, "utf8"));
 window.helpers.showSnackbar = (msg, opts) => {{
   snackbarCalls.push({{ msg, opts }});
   return {{ dismiss() {{}} }};
@@ -821,6 +825,8 @@ globalThis.fetch = async (url) => {{
 }};
 
 vm.runInThisContext(fs.readFileSync({str(JS_DIR / "_helpers.js")!r}, "utf8"));
+vm.runInThisContext(fs.readFileSync({str(JS_DIR / "playlist_toolbar.js")!r}, "utf8"));
+vm.runInThisContext(fs.readFileSync({str(JS_DIR / "scroll_paginator.js")!r}, "utf8"));
 vm.runInThisContext(fs.readFileSync({str(JS_DIR / "subscriptions.js")!r}, "utf8"));
 
 (async () => {{
@@ -912,6 +918,8 @@ globalThis.window = win;
 globalThis.I18n = {{ t: (s) => s }};
 
 vm.runInThisContext(fs.readFileSync({str(JS_DIR / "_helpers.js")!r}, "utf8"));
+vm.runInThisContext(fs.readFileSync({str(JS_DIR / "playlist_toolbar.js")!r}, "utf8"));
+vm.runInThisContext(fs.readFileSync({str(JS_DIR / "scroll_paginator.js")!r}, "utf8"));
 vm.runInThisContext(fs.readFileSync({str(JS_DIR / "lightbox.js")!r}, "utf8"));
 
 window.MikuLightbox.open([{{ src: "/proxy/pic/test.jpg", alt: "Large Image" }}], 0);

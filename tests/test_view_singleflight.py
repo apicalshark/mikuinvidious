@@ -745,7 +745,7 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
             async with app.test_request_context("/opus/404405?format=txt"):
                 exp_404 = await views_space.read_view("404405")
         self.assertEqual(exp_404[1], 404)
-        self.assertIsNone(views_space._article_neg_cache.get("opus:404405"))
+        self.assertEqual(views_space._article_neg_cache.get("opus:404405"), 404)
 
         views_space._article_neg_cache.set("cv:777", 404)
         with (
@@ -1422,7 +1422,7 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
                 patch.object(views_video, "cache_minutes", return_value=10),
                 patch.object(views_video, "cache_get", cache_get_mock),
                 patch.object(views_video, "_fetch_owner_meta", fetch_owner_mock),
-                patch.object(views_video.user, "User", user_cls_mock),
+                patch("miku.services.user_profile.user.User", user_cls_mock),
                 patch.object(views_video, "render_template_with_theme", render_mock),
             ):
                 async with app.test_request_context(route):
@@ -1524,11 +1524,15 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(written_empty_payload["owner_info"], {})
 
     async def test_owner_meta_neg_cache_short_circuits_before_redis_and_video_cache_propagates_empty_owner(self):
-        views_video._owner_meta_neg_cache.clear()
-        self.addCleanup(views_video._owner_meta_neg_cache.clear)
-        views_video._owner_meta_neg_cache.set("99123", {})
-        cache_get_mock = AsyncMock(side_effect=AssertionError("cache_get must not run on neg-cache hit"))
-        with patch.object(views_video, "cache_get", cache_get_mock):
+        import miku.services.user_profile as svc_user_profile
+
+        svc_user_profile.clear_user_profile_cache()
+        self.addCleanup(svc_user_profile.clear_user_profile_cache)
+        svc_user_profile._user_profile_neg_cache.set(
+            "99123", {"stale_profile": None, "degraded": False, "risk_controlled": False}
+        )
+        cache_get_mock = AsyncMock(side_effect=AssertionError("cache_get_stale must not run on neg-cache hit"))
+        with patch.object(svc_user_profile, "cache_get_stale", cache_get_mock):
             res = await views_video._fetch_owner_meta({"owner": {"mid": 99123}})
         self.assertEqual(res, {})
         cache_get_mock.assert_not_awaited()
@@ -1711,7 +1715,9 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(set(item["stat"].keys()), {"view"})
 
     async def test_fetch_owner_meta_coalesces_concurrent_misses(self):
-        views_video._owner_meta_neg_cache.clear()
+        import miku.services.user_profile as svc_user_profile
+
+        svc_user_profile.clear_user_profile_cache()
         gate = _SlowGate()
 
         async def fake_get_user_info():
@@ -1719,6 +1725,7 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
             gate.started.set()
             await gate.release.wait()
             return {
+                "name": "Up",
                 "pendant": {"pid": 3},
                 "level": 6,
                 "level_info": {"current_level": 6},
@@ -1733,19 +1740,19 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
 
         try:
             with (
-                patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
-                patch.object(views_video, "cache_set", cache_set_mock),
+                patch.object(svc_user_profile, "cache_get_stale", AsyncMock(return_value=(None, False))),
+                patch.object(svc_user_profile, "cache_set", cache_set_mock),
                 patch.object(views_video, "cache_minutes", return_value=30),
-                patch.object(views_video.user, "User", return_value=fake_user),
+                patch.object(svc_user_profile.user, "User", return_value=fake_user),
             ):
                 results = await self._run_coalesced(
                     [views_video._fetch_owner_meta({"owner": {"mid": 77701}}) for _ in range(5)],
                     gate,
-                    sf=views_video._owner_meta_sf,
+                    sf=svc_user_profile._user_profile_sf,
                     sf_key="77701",
                 )
         finally:
-            views_video._owner_meta_neg_cache.clear()
+            svc_user_profile.clear_user_profile_cache()
 
         self.assertEqual(gate.calls, 1)
         self.assertEqual(len(results), 5)
@@ -1762,8 +1769,11 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
         cache_set_mock.assert_awaited_once()
 
     async def test_fetch_owner_meta_serves_stale_and_caches_fallback_on_error(self):
-        views_video._owner_meta_neg_cache.clear()
-        stale_meta = {
+        import miku.services.user_profile as svc_user_profile
+
+        svc_user_profile.clear_user_profile_cache()
+        stale_profile = {
+            "name": "StaleUp",
             "pendant": {"pid": 9},
             "level": 5,
             "level_info": {"current_level": 5},
@@ -1771,30 +1781,32 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
             "vip": {"status": 0},
             "ip_location": "Sapporo",
         }
+        expected_meta = {k: v for k, v in stale_profile.items() if k != "name"}
         fake_user = MagicMock()
         fake_user.get_user_info = AsyncMock(side_effect=TimeoutError("upstream timeout"))
-        cache_get_stale_mock = AsyncMock(return_value=(stale_meta, True))
+        cache_get_stale_mock = AsyncMock(return_value=(stale_profile, True))
 
         try:
             with (
-                patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
-                patch.object(views_video, "cache_get_stale", cache_get_stale_mock),
-                patch.object(views_video, "cache_set", AsyncMock()),
+                patch.object(svc_user_profile, "cache_get_stale", cache_get_stale_mock),
+                patch.object(svc_user_profile, "cache_set", AsyncMock()),
                 patch.object(views_video, "cache_minutes", return_value=30),
-                patch.object(views_video.user, "User", return_value=fake_user),
+                patch.object(svc_user_profile.user, "User", return_value=fake_user),
             ):
                 first = await views_video._fetch_owner_meta({"owner": {"mid": 77702}})
                 second = await views_video._fetch_owner_meta({"owner": {"mid": 77702}})
         finally:
-            views_video._owner_meta_neg_cache.clear()
+            svc_user_profile.clear_user_profile_cache()
 
-        self.assertEqual(first, stale_meta)
-        self.assertEqual(second, stale_meta)
+        self.assertEqual(first, expected_meta)
+        self.assertEqual(second, expected_meta)
         fake_user.get_user_info.assert_awaited_once()
         cache_get_stale_mock.assert_awaited_once()
 
     async def test_fetch_owner_meta_negative_caches_failure_and_empty_without_stale(self):
-        views_video._owner_meta_neg_cache.clear()
+        import miku.services.user_profile as svc_user_profile
+
+        svc_user_profile.clear_user_profile_cache()
         failing_user = MagicMock()
         failing_user.get_user_info = AsyncMock(side_effect=RuntimeError("risk blocked"))
         empty_user = MagicMock()
@@ -1802,11 +1814,10 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
 
         try:
             with (
-                patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
-                patch.object(views_video, "cache_get_stale", AsyncMock(return_value=(None, False))),
-                patch.object(views_video, "cache_set", AsyncMock()),
+                patch.object(svc_user_profile, "cache_get_stale", AsyncMock(return_value=(None, False))),
+                patch.object(svc_user_profile, "cache_set", AsyncMock()),
                 patch.object(views_video, "cache_minutes", return_value=30),
-                patch.object(views_video.user, "User", return_value=failing_user),
+                patch.object(svc_user_profile.user, "User", return_value=failing_user),
             ):
                 r1 = await views_video._fetch_owner_meta({"owner": {"mid": 77703}})
                 r2 = await views_video._fetch_owner_meta({"owner": {"mid": 77703}})
@@ -1816,11 +1827,10 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
             failing_user.get_user_info.assert_awaited_once()
 
             with (
-                patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
-                patch.object(views_video, "cache_get_stale", AsyncMock(return_value=(None, False))),
-                patch.object(views_video, "cache_set", AsyncMock()),
+                patch.object(svc_user_profile, "cache_get_stale", AsyncMock(return_value=(None, False))),
+                patch.object(svc_user_profile, "cache_set", AsyncMock()),
                 patch.object(views_video, "cache_minutes", return_value=30),
-                patch.object(views_video.user, "User", return_value=empty_user),
+                patch.object(svc_user_profile.user, "User", return_value=empty_user),
             ):
                 e1 = await views_video._fetch_owner_meta({"owner": {"mid": 77704}})
                 e2 = await views_video._fetch_owner_meta({"owner": {"mid": 77704}})
@@ -1829,7 +1839,7 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(e2, {})
             empty_user.get_user_info.assert_awaited_once()
         finally:
-            views_video._owner_meta_neg_cache.clear()
+            svc_user_profile.clear_user_profile_cache()
 
     async def test_bangumi_home_coalesces_concurrent_cold_misses(self):
         gate = _SlowGate()

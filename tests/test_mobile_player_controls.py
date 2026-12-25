@@ -11,7 +11,7 @@ HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
 PLAYER_UI_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
 PLAYER_UI_PANELS_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui_panels.js"
 PLAYER_UI_MENUS_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui_menus.js"
-PLAYER_CSS = ROOT / "static" / "themes" / "modern" / "css" / "player.css"
+PLAYER_CSS = ROOT / "static" / "themes" / "modern" / "css" / "player-input.css"
 BANGUMI_JS = ROOT / "static" / "themes" / "modern" / "js" / "bangumi.js"
 VIDEO_HTML = ROOT / "templates" / "themes" / "modern" / "video.html"
 BANGUMI_HTML = ROOT / "templates" / "themes" / "modern" / "bangumi_view.html"
@@ -307,6 +307,7 @@ video.play = () => {{ video.paused = false; return Promise.resolve(); }};
 video.pause = () => {{ video.paused = true; }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
@@ -522,6 +523,7 @@ globalThis.window = {{ I18n: {{ t: (k) => k }} }};
 globalThis.I18n = globalThis.window.I18n;
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
@@ -632,6 +634,7 @@ video.playbackRate = 1;
 video.buffered = {{ length: 0 }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
@@ -876,6 +879,7 @@ globalThis.document = Object.assign(docTarget, {{
 }});
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
@@ -1084,6 +1088,7 @@ globalThis.localStorage = {{ getItem: () => null, setItem() {{}} }};
 globalThis.navigator = {{ userAgent: "Mozilla/5.0" }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
@@ -1145,7 +1150,7 @@ window.MikuPlayerUI.destroy();
         assert_node_script(self, script)
 
     def test_listen_mode_settings_gear_does_not_squeeze_and_uses_gradient_styles(self):
-        css_src = (ROOT / "static/themes/modern/css/player.css").read_text(encoding="utf-8")
+        css_src = (ROOT / "static/themes/modern/css/player-input.css").read_text(encoding="utf-8")
         macros_src = (ROOT / "templates/macros.html").read_text(encoding="utf-8")
         js_src = (ROOT / "static/themes/modern/js/player_ui.js").read_text(encoding="utf-8")
 
@@ -1244,7 +1249,7 @@ globalThis.Element = BaseMockEl;
 globalThis.HTMLElement = BaseMockEl;
 globalThis.localStorage = {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }};
 
-const helpersSrc = fs.readFileSync({str(HELPERS_JS)!r}, "utf8");
+const helpersSrc = fs.readFileSync({str(HELPERS_JS)!r}, "utf8") + "\\n" + fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8");
 new Function("window", "document", helpersSrc)(win, doc);
 globalThis.helpers = win.helpers;
 globalThis.I18n = win.I18n;
@@ -1464,6 +1469,7 @@ globalThis.window = win;
 globalThis.I18n = win.I18n;
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
@@ -1810,6 +1816,7 @@ globalThis.window = Object.assign(new EventTarget(), {{
 }});
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
@@ -1982,6 +1989,7 @@ const win = Object.assign(new EventTarget(), {{
 globalThis.window = win;
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
@@ -2164,6 +2172,7 @@ const ctx = {{
 ctx.globalThis = ctx;
 
 vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
 vm.runInNewContext(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"), ctx);
 
 let gestureRectReads = 0;
@@ -2325,6 +2334,7 @@ globalThis.window = {{
   getComputedStyle: () => ({{ paddingTop: "6px", paddingBottom: "6px" }}),
 }};
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.window.helpers.loadScript = () => {{
   loadAttempts += 1;
   if (failFirstLoad) {{
@@ -2466,6 +2476,7 @@ video.play = () => {{ video.paused = false; playCalls += 1; return Promise.resol
 video.pause = () => {{ video.paused = true; pauseCalls += 1; }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
 
@@ -2636,6 +2647,7 @@ globalThis.window = win;
 globalThis.I18n = win.I18n;
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 
 const video = new MockEl("video");
@@ -2728,7 +2740,7 @@ function mkPtr(type, y, target, id = 7) {{
         self.assertIn("var(--safe-bottom)", macros_html)
         self.assertIn("boost_val == '1'", macros_html)
 
-        player_css = (ROOT / "static" / "themes" / "modern" / "css" / "player.css").read_text(encoding="utf-8")
+        player_css = (ROOT / "static" / "themes" / "modern" / "css" / "player-input.css").read_text(encoding="utf-8")
         self.assertIn("[data-player-drawer] [data-transcript-content]:not(.hidden)", player_css)
         self.assertIn("[data-player-drawer] [data-danmaku-list-content]:not(.hidden)", player_css)
         self.assertIn("[data-player-drawer] #transcript-list", player_css)
@@ -2836,6 +2848,8 @@ win.globalThis = win;
 
 const ctx = vm.createContext(win);
 vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("modal_overlay.js"))!r}, "utf8"), ctx);
 vm.runInContext(fs.readFileSync({str(player_ui_js)!r}, "utf8"), ctx);
 
 // 1. Reference-counted overlay lifecycle & scroll lock

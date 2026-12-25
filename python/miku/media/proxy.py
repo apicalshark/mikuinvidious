@@ -39,6 +39,7 @@ from miku.media.cdn import is_mcdn_url, is_rewritable_bilivideo_host, synthesize
 from miku.media.image_cache import image_cache
 from miku.media.live_manager import (
     expand_live_url_candidates,
+    has_gotcha_backups,
     live_manager,
     normalize_live_cdn_route,
     synthesize_gotcha_urls,
@@ -1813,15 +1814,30 @@ async def _connect_hls_with_failover(
     proxy_url: str | None,
     *,
     use_pool: bool = False,
+    backup_urls_factory=None,
+    has_failover: bool | None = None,
 ):
     """Connect to an HLS live URL, rotating backup URLs on failure or 400/403/404/412/514/5xx."""
     final_url = primary_url
     primary_host = _proxy_url_host(primary_url)
-    has_healthy_backup = any(
-        u and u != primary_url and not _is_proxy_host_cooled_down(_proxy_url_host(u)) for u in backup_urls
-    )
-    skip_primary = _is_proxy_host_cooled_down(primary_host) and has_healthy_backup
+    resolved_backups: list[str] | None = None
+
+    def _get_backups() -> list[str]:
+        nonlocal resolved_backups
+        if resolved_backups is None:
+            resolved_backups = list(backup_urls)
+            if backup_urls_factory is not None:
+                resolved_backups.extend(backup_urls_factory())
+        return resolved_backups
+
+    skip_primary = False
+    if _is_proxy_host_cooled_down(primary_host):
+        has_healthy_backup = any(
+            u and u != primary_url and not _is_proxy_host_cooled_down(_proxy_url_host(u)) for u in _get_backups()
+        )
+        skip_primary = has_healthy_backup
     tried: set[str] = set() if skip_primary else {primary_url}
+    effective_has_failover = bool(backup_urls) if has_failover is None else bool(has_failover or backup_urls)
 
     if not skip_primary:
         conn, resp_headers = await _call_pooled_handshake_with_timeout(
@@ -1834,7 +1850,7 @@ async def _connect_hls_with_failover(
             use_pool=use_pool,
             establish=True,
             timeout=_FAILOVER_HANDSHAKE_TIMEOUT,
-            has_failover=bool(backup_urls),
+            has_failover=effective_has_failover,
         )
 
         if conn is not None:
@@ -1874,7 +1890,7 @@ async def _connect_hls_with_failover(
         else:
             _note_proxy_host_bad(primary_host)
 
-    candidates = list(backup_urls)
+    candidates = list(_get_backups())
     if skip_primary and primary_url not in candidates:
         candidates.append(primary_url)
     if final_url != primary_url:
@@ -1962,10 +1978,18 @@ async def proxy_live_hls():
         proxy_url = Network.get_media_proxy()
         live_conf = appconf.get("live") if isinstance(appconf, dict) else None
         cdn_route = normalize_live_cdn_route(live_conf.get("cdn_route")) if isinstance(live_conf, dict) else "auto"
-        gotcha_backups = [u for u in synthesize_gotcha_urls(target_url, preferred_route=cdn_route) if u != target_url]
+        initial_target = target_url
         with pinned_dns_context(pinned_host, pinned_ips):
             conn, resp_headers, target_url, err_resp = await _connect_hls_with_failover(
-                target_url, gotcha_backups, headers, proxy_url, use_pool=True
+                initial_target,
+                [],
+                headers,
+                proxy_url,
+                use_pool=True,
+                backup_urls_factory=lambda: [
+                    u for u in synthesize_gotcha_urls(initial_target, preferred_route=cdn_route) if u != initial_target
+                ],
+                has_failover=has_gotcha_backups(initial_target),
             )
         if err_resp is not None:
             return err_resp

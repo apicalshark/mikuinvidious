@@ -292,6 +292,8 @@ def get_default_config() -> dict[str, Any]:
         "render": {
             "use_pandoc": os.environ.get("USE_PANDOC", "false").lower() == "true",
             "article_allowed_formats": os.environ.get("ARTICLE_ALLOWED_FORMATS", "markdown,plain,html").split(","),
+            "pandoc_max_concurrent": max(1, _int_env("PANDOC_MAX_CONCURRENT", 2)),
+            "pandoc_export_cache_max_bytes": max(0, _int_env("PANDOC_EXPORT_CACHE_MAX_BYTES", 512 * 1024)),
         },
         "bili": {
             "user_agent": os.environ.get("BILI_USER_AGENT", DEFAULT_APP_UA),

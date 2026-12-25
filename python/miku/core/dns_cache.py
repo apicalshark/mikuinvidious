@@ -23,13 +23,17 @@ proxied ``httpx`` traffic delegates target resolution to the configured proxy.
 import asyncio
 import contextlib
 import contextvars
+import functools
 import ipaddress
+import re
 import socket
 import time
 from collections.abc import Awaitable, Callable
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 
 from miku.core.singleflight import Singleflight
+
+_UNSAFE_URL_CHAR_RE = re.compile(r"[\s\x00-\x1f\x7f]")
 
 DNS_CACHE_TTL = 120.0
 # How far past the TTL a stale answer may be served while it revalidates.
@@ -113,6 +117,23 @@ def is_public_ip(ip: str | ipaddress.IPv4Address | ipaddress.IPv6Address) -> boo
     return bool(ip_obj.is_global and not ip_obj.is_multicast)
 
 
+@functools.lru_cache(maxsize=64)
+def _compile_domain_rules(
+    allowed_domains: tuple[str, ...] | frozenset[str],
+) -> tuple[frozenset[str], tuple[str, ...]]:
+    exact: set[str] = set()
+    suffixes: list[str] = []
+    for domain in allowed_domains:
+        is_suffix = domain.startswith(".")
+        norm_domain = domain.lstrip(".").rstrip(".").lower()
+        if not norm_domain:
+            continue
+        exact.add(norm_domain)
+        if is_suffix:
+            suffixes.append(f".{norm_domain}")
+    return frozenset(exact), tuple(suffixes)
+
+
 def is_allowed_url_host(
     url: str,
     allowed_domains: tuple[str, ...] | list[str] | frozenset[str],
@@ -128,10 +149,10 @@ def is_allowed_url_host(
     """
     if not url or not isinstance(url, str):
         return None
-    if any(c.isspace() or ord(c) < 0x20 or ord(c) == 0x7F for c in url):
+    if _UNSAFE_URL_CHAR_RE.search(url) is not None:
         return None
     try:
-        parsed = urlparse(url)
+        parsed = urlsplit(url)
     except ValueError:
         return None
     if parsed.scheme.lower() not in allowed_schemes:
@@ -141,13 +162,10 @@ def is_allowed_url_host(
     host = (parsed.hostname or "").rstrip(".").lower()
     if not host:
         return None
-    for domain in allowed_domains:
-        is_suffix = domain.startswith(".")
-        norm_domain = domain.lstrip(".").rstrip(".").lower()
-        if not norm_domain:
-            continue
-        if host == norm_domain or (is_suffix and host.endswith(f".{norm_domain}")):
-            return host
+    rule_key = allowed_domains if isinstance(allowed_domains, (tuple, frozenset)) else tuple(allowed_domains)
+    exact_hosts, suffix_tuple = _compile_domain_rules(rule_key)
+    if host in exact_hosts or (suffix_tuple and host.endswith(suffix_tuple)):
+        return host
     return None
 
 

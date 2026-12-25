@@ -44,8 +44,11 @@
 /* Explicit content sources (v4 also auto-detects files not in .gitignore).
    Paths are relative to this CSS file. */
 @source "../../../../templates/themes/modern/**/*.html";
-@source "../../../../templates/macros.html";
+@source not "../../../../templates/themes/modern/video.html";
+@source not "../../../../templates/themes/modern/components/player_part.html";
 @source "../js/**/*.js";
+@source not "../js/player*.js";
+@source not "../js/live_chat.js";
 
 @layer components {
   :root {

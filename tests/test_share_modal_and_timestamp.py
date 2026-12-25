@@ -306,7 +306,7 @@ const ctx = {{
 ctx.location = ctx.window.location;
 ctx.globalThis = ctx;
 
-const helpersSrc = fs.readFileSync({str(HELPERS_JS)!r}, "utf8");
+const helpersSrc = fs.readFileSync({str(HELPERS_JS)!r}, "utf8") + "\\n" + fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r}, "utf8");
 const src = fs.readFileSync({str(SHARE_JS)!r}, "utf8");
 vm.runInNewContext(helpersSrc + "\\n" + src, ctx);
 

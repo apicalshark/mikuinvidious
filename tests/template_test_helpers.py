@@ -50,6 +50,7 @@ def create_template_env(
         _PIC_POSTER_SUFFIX,
         _PIC_THUMB_SM_SUFFIX,
         _append_bili_resize_suffix,
+        _build_pic_resize_suffix,
         _unwrap_proxy_pic_url,
     )
 
@@ -70,6 +71,9 @@ def create_template_env(
             ),
             "pic_backdrop": lambda s: env.filters["pic"](
                 _append_bili_resize_suffix(_unwrap_proxy_pic_url(s), _PIC_BACKDROP_SUFFIX)
+            ),
+            "pic_resized": lambda s, w, h=None, crop=False: env.filters["pic"](
+                _append_bili_resize_suffix(_unwrap_proxy_pic_url(s), _build_pic_resize_suffix(w, h, bool(crop)))
             ),
             "date": lambda s: s,
             "intsep": lambda s: str(s),

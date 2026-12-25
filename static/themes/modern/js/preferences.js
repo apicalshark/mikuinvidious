@@ -323,42 +323,75 @@
       );
       const resetSeedBtn = document.getElementById("m3-reset-seed");
       const customColorInput = document.getElementById("m3-custom-color");
+      let previewRafId = 0;
+      let pendingPreviewSeed = null;
+      let lastFocusableIndex = -1;
+      const swatchActiveStates = new Array(radioSwatches.length);
 
-      function updateActiveSwatch(seed) {
-        const isDef = !seed || (window.M3Theme && window.M3Theme.isDefault(seed));
-        let activeIndex = -1;
-        radioSwatches.forEach((sw, index) => {
+      function cancelPendingPreview() {
+        if (previewRafId) {
+          if (typeof window.cancelAnimationFrame === "function") {
+            window.cancelAnimationFrame(previewRafId);
+          }
+          previewRafId = 0;
+        }
+        pendingPreviewSeed = null;
+      }
+
+      if (window.M3Theme.getContrastingInk && window.M3Theme.hexToRgb) {
+        radioSwatches.forEach((sw) => {
           const swSeed = sw.dataset.seed;
           const checkmark = sw.querySelector(".ion-md-checkmark");
-          if (checkmark && swSeed && window.M3Theme.getContrastingInk && window.M3Theme.hexToRgb) {
+          if (checkmark && swSeed) {
             checkmark.style.color = window.M3Theme.getContrastingInk(
               window.M3Theme.hexToRgb(swSeed),
               3
             );
           }
+        });
+      }
+
+      function updateActiveSwatch(seed, syncCustomInput = true) {
+        const isDef = !seed || (window.M3Theme && window.M3Theme.isDefault(seed));
+        const normalizedSeed = typeof seed === "string" ? seed.toLowerCase() : "";
+        let activeIndex = -1;
+        radioSwatches.forEach((sw, index) => {
+          const swSeed = sw.dataset.seed || "";
           const match = isDef
-            ? window.M3Theme && window.M3Theme.isDefault(swSeed)
-            : swSeed.toLowerCase() === seed.toLowerCase();
-          if (match) {
-            activeIndex = index;
-            sw.classList.add("active", "ring-2", "ring-offset-2", "ring-primary");
-            sw.setAttribute("aria-checked", "true");
-          } else {
-            sw.classList.remove("active", "ring-2", "ring-offset-2", "ring-primary");
-            sw.setAttribute("aria-checked", "false");
+            ? Boolean(window.M3Theme && window.M3Theme.isDefault(swSeed))
+            : swSeed.toLowerCase() === normalizedSeed;
+          if (match) activeIndex = index;
+          if (swatchActiveStates[index] !== match) {
+            swatchActiveStates[index] = match;
+            if (match) {
+              sw.classList.add("active", "ring-2", "ring-offset-2", "ring-primary");
+              sw.setAttribute("aria-checked", "true");
+            } else {
+              sw.classList.remove("active", "ring-2", "ring-offset-2", "ring-primary");
+              sw.setAttribute("aria-checked", "false");
+            }
           }
         });
         const focusableIndex = activeIndex >= 0 ? activeIndex : 0;
-        radioSwatches.forEach((sw, index) => {
-          sw.tabIndex = index === focusableIndex ? 0 : -1;
-        });
-        if (customColorInput && !isDef) {
-          customColorInput.value = seed;
+        if (focusableIndex !== lastFocusableIndex) {
+          lastFocusableIndex = focusableIndex;
+          radioSwatches.forEach((sw, index) => {
+            const nextTabIndex = index === focusableIndex ? 0 : -1;
+            if (sw.tabIndex !== nextTabIndex) {
+              sw.tabIndex = nextTabIndex;
+            }
+          });
+        }
+        if (syncCustomInput && customColorInput && !isDef) {
+          if ((customColorInput.value || "").toLowerCase() !== normalizedSeed) {
+            customColorInput.value = seed;
+          }
         }
       }
 
       function selectSwatch(sw, moveFocus) {
         if (!sw) return;
+        cancelPendingPreview();
         const seed = sw.dataset.seed;
         window.M3Theme.setSeedColor(seed);
         updateActiveSwatch(seed);
@@ -392,6 +425,7 @@
 
       if (resetSeedBtn) {
         resetSeedBtn.addEventListener("click", () => {
+          cancelPendingPreview();
           const seed = resetSeedBtn.dataset.seed;
           window.M3Theme.setSeedColor(seed);
           updateActiveSwatch(seed);
@@ -399,7 +433,31 @@
       }
 
       if (customColorInput) {
+        const applyPreview = (seed) => {
+          if (typeof window.M3Theme.applyTokens === "function") {
+            window.M3Theme.applyTokens(seed);
+          }
+          updateActiveSwatch(seed, false);
+        };
         customColorInput.addEventListener("input", (e) => {
+          pendingPreviewSeed = e.target.value;
+          if (typeof window.requestAnimationFrame === "function") {
+            if (!previewRafId) {
+              previewRafId = window.requestAnimationFrame(() => {
+                previewRafId = 0;
+                const seed = pendingPreviewSeed;
+                pendingPreviewSeed = null;
+                if (seed) applyPreview(seed);
+              });
+            }
+          } else {
+            const seed = pendingPreviewSeed;
+            pendingPreviewSeed = null;
+            if (seed) applyPreview(seed);
+          }
+        });
+        customColorInput.addEventListener("change", (e) => {
+          cancelPendingPreview();
           const seed = e.target.value;
           window.M3Theme.setSeedColor(seed);
           updateActiveSwatch(seed);

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
+import base64
 import datetime
 import re
 import urllib.parse
@@ -36,6 +37,7 @@ from miku.media.extra import (
     opus_modules_to_html,
 )
 from miku.services.comments import empty_comments_payload, get_comments_cached
+from miku.services.user_profile import get_user_profile_cached
 from miku.state import (
     Network,
     app,
@@ -53,6 +55,7 @@ from miku.views.cache_helpers import html_cache_response
 
 _DEFAULT_CACHE_GET = cache_get
 _DEFAULT_CACHE_MGET = cache_mget
+_DEFAULT_ARTICLE_TO_ANY = article_to_any
 
 
 _SPACE_ORDER_MAP = {
@@ -143,6 +146,7 @@ _author_sf = SingleflightGroup()
 _author_opus_sf = SingleflightGroup()
 _article_sf = SingleflightGroup()
 _article_neg_cache = BoundedNegativeCache(ttl_seconds=60.0)
+_article_export_sf: SingleflightGroup[str | bytes] = SingleflightGroup()
 _background_tasks: set[asyncio.Task] = set()
 _AUTHOR_OPUS_BG_TIMEOUT = 20.0
 
@@ -175,10 +179,18 @@ async def _fetch_space_upstream(
         videos_kwargs["tid"] = tid
     if bili_locale:
         videos_kwargs["bili_locale"] = bili_locale
-    uinfo_res, uvids_res = await asyncio.gather(
-        u.get_user_info(), u.get_videos(**videos_kwargs), return_exceptions=True
+    profile_res, uvids_res = await asyncio.gather(
+        get_user_profile_cached(mid, credential=appcred, cache_ttl=cache_ttl),
+        u.get_videos(**videos_kwargs),
+        return_exceptions=True,
     )
-    local_degraded = bool(getattr(u, "_degraded", False))
+    if isinstance(profile_res, BaseException):
+        uinfo_res: object = profile_res
+        profile_degraded = is_risk_error(profile_res)
+    else:
+        uinfo_res = profile_res.data if profile_res.data is not None else profile_res.error
+        profile_degraded = bool(profile_res.degraded or profile_res.risk_controlled)
+    local_degraded = bool(getattr(u, "_degraded", False)) or profile_degraded
     local_load_failed = bool(getattr(u, "_videos_load_failed", False))
     is_filtered = bool(tid) or order != "pubdate"
     if (
@@ -197,10 +209,8 @@ async def _load_space_page1_shared(mid, bili_locale=None):
 
 
 async def _recover_space_profile(mid):
-    try:
-        return await user.User(mid, credential=appcred).get_user_info()
-    except Exception:
-        return None
+    res = await get_user_profile_cached(mid, credential=appcred, cache_ttl=_max_space_ttl())
+    return res.data
 
 
 async def _ensure_valid_creator_profile(mid, uinfo):
@@ -851,14 +861,17 @@ async def author_view(mid):
             articles_kwargs: dict[str, object] = {"pn": pn, "ps": 20}
             if sort != "publish_time":
                 articles_kwargs["order"] = _AUTHOR_SORT_MAP[sort]
-            loaded_uinfo, loaded_uarticles, raw_opus_state = await asyncio.gather(
-                u.get_user_info(),
+            profile_res, loaded_uarticles, raw_opus_state = await asyncio.gather(
+                get_user_profile_cached(mid, credential=appcred, cache_ttl=cache_ttl),
                 u.get_articles(**articles_kwargs),
                 opus_cache_coro,
                 return_exceptions=True,
             )
-            if isinstance(loaded_uinfo, BaseException):
-                raise loaded_uinfo
+            if isinstance(profile_res, BaseException):
+                raise profile_res
+            if profile_res.data is None and profile_res.error is not None:
+                raise profile_res.error
+            loaded_uinfo = profile_res.data
             if isinstance(loaded_uarticles, BaseException):
                 raise loaded_uarticles
             cached_opus_state = (
@@ -1087,6 +1100,61 @@ async def _read_cached_article(cache_key: str, cache_ttl: int, resolved_opus_id:
     return _parse_cached_article(data, resolved_opus_id)
 
 
+def _decode_cached_export(cached_entry, is_binary: bool):
+    if not isinstance(cached_entry, dict):
+        return None
+    if is_binary:
+        raw_b64 = cached_entry.get("data_b64")
+        if isinstance(raw_b64, str) and raw_b64:
+            try:
+                decoded = base64.b64decode(raw_b64.encode("ascii"))
+                return decoded if decoded else None
+            except Exception:
+                return None
+        return None
+    raw_text = cached_entry.get("data_text")
+    return raw_text if isinstance(raw_text, str) and raw_text else None
+
+
+async def _export_article_cached(
+    article_key: str,
+    article_html: str,
+    output_format: str,
+    cache_ttl: int,
+):
+    _content_type, _ext, is_binary = get_pandoc_format_meta(output_format)
+    export_cache_key = f"read:export:v1:{article_key}:{output_format}"
+    max_bytes = int(appconf.get("render", {}).get("pandoc_export_cache_max_bytes", 2 * 1024 * 1024))
+    if cache_ttl > 0:
+        cached = _decode_cached_export(await cache_get(export_cache_key, cache_ttl), is_binary)
+        if cached is not None:
+            return cached
+
+    async def _convert_and_cache():
+        if cache_ttl > 0:
+            cached_inner = _decode_cached_export(await cache_get(export_cache_key, cache_ttl), is_binary)
+            if cached_inner is not None:
+                return cached_inner
+        if article_to_any is _DEFAULT_ARTICLE_TO_ANY:
+            exported = await article_to_any("", output_format, pre_parsed_html=article_html)
+        else:
+            exported = await article_to_any(article_html, output_format)
+        if exported and cache_ttl > 0 and max_bytes > 0:
+            if isinstance(exported, bytes):
+                if len(exported) <= max_bytes:
+                    await cache_set(
+                        export_cache_key,
+                        {"data_b64": base64.b64encode(exported).decode("ascii")},
+                        cache_ttl,
+                    )
+            elif isinstance(exported, str):
+                if len(exported.encode("utf-8")) <= max_bytes:
+                    await cache_set(export_cache_key, {"data_text": exported}, cache_ttl)
+        return exported
+
+    return await _article_export_sf.do(f"{article_key}:{output_format}", _convert_and_cache)
+
+
 async def _scrape_article_outcome(
     cid: str,
     cvid: str,
@@ -1110,8 +1178,10 @@ async def _scrape_article_outcome(
                 return {"redirect_opus_id": mapped_opus}
             resolved_opus_id = mapped_opus
             url = f"https://www.bilibili.com/opus/{mapped_opus}"
+            cache_key = f"read:data:v2:{mapped_opus}:opus"
+            neg_key = f"opus:{mapped_opus}"
 
-    if want_format is None and _article_neg_cache.get(neg_key) is not None:
+    if _article_neg_cache.get(neg_key) is not None:
         return {"error_status": 404}
 
     if use_cache and not prechecked_cache:
@@ -1136,6 +1206,14 @@ async def _scrape_article_outcome(
                 return {"redirect_opus_id": dyn_id}
             resolved_opus_id = dyn_id
             url = f"https://www.bilibili.com/opus/{dyn_id}"
+            cache_key = f"read:data:v2:{dyn_id}:opus"
+            neg_key = f"opus:{dyn_id}"
+            if _article_neg_cache.get(neg_key) is not None:
+                return {"error_status": 404}
+            if use_cache:
+                cached = await _read_cached_article(cache_key, cache_ttl, resolved_opus_id)
+                if cached is not None:
+                    return cached
 
     for attempt in range(max_attempts):
         attempts_made = attempt + 1
@@ -1158,12 +1236,12 @@ async def _scrape_article_outcome(
                     await asyncio.sleep(0.6 * (attempt + 1))
                 continue
             try:
-                parsed = article_to_html(body)
+                parsed = await asyncio.to_thread(article_to_html, body)
             except Exception as e:
                 parsed = "<p>Failed to parse article content.</p>"
                 last_error = f"Parse exception: {e}"
                 print(f"[Article] Attempt {attempts_made}/{max_attempts} for {cid} parse failed: {e}")
-            if want_format is not None or "Failed to parse article content" not in parsed:
+            if "Failed to parse article content" not in parsed:
                 text, content = body, parsed
                 if not is_opus:
                     if m_opus := re.search(r"/opus/(\d+)", str(getattr(req, "url", ""))):
@@ -1183,7 +1261,7 @@ async def _scrape_article_outcome(
         if attempt < max_attempts - 1:
             await asyncio.sleep(0.6 * (attempt + 1))
 
-    if text is None and is_opus and want_format is None and last_status != 404:
+    if text is None and is_opus and last_status != 404:
         try:
             o = opus.Opus(int(cvid), credential=appcred)
             api_info = await o.get_info()
@@ -1209,13 +1287,9 @@ async def _scrape_article_outcome(
             f"(last_status={last_status}, last_error={last_error})"
         )
         if last_status == 404:
-            if want_format is None:
-                _article_neg_cache.set(neg_key, 404)
+            _article_neg_cache.set(neg_key, 404)
             return {"error_status": 404}
         return {"error_status": 502}
-
-    if want_format is not None:
-        return {"export_text": text}
 
     try:
         if arinfo is None:
@@ -1234,8 +1308,14 @@ async def _scrape_article_outcome(
         author_mid = (arinfo.get("author") or {}).get("mid") if isinstance(arinfo, dict) else None
         if author_mid:
             try:
-                async with asyncio.timeout(2.5):
-                    uinfo = await user.User(author_mid, credential=appcred).get_user_info()
+                profile_ttl = max(cache_minutes("space_minutes"), 30) * 60
+                profile_res = await get_user_profile_cached(
+                    author_mid,
+                    credential=appcred,
+                    cache_ttl=profile_ttl,
+                    timeout=2.5,
+                )
+                uinfo = profile_res.data
                 if isinstance(uinfo, dict) and uinfo:
                     arinfo["author"].setdefault("pendant", uinfo.get("pendant"))
                     arinfo["author"].setdefault("vip", uinfo.get("vip"))
@@ -1323,7 +1403,7 @@ async def read_view(cid):
         else None
     )
     cache_ttl = cache_minutes("article_minutes") * 60
-    use_cache = want_format is None and cache_ttl > 0
+    use_cache = cache_ttl > 0
     cache_key = f"read:data:v2:{cid}:{'opus' if is_opus else 'cv'}"
     opus_map_key = f"cv:opus:{cvid}"
     resolved_opus_id = cvid if is_opus else None
@@ -1335,21 +1415,37 @@ async def read_view(cid):
         prechecked_cache = True
         mapped_opus = _extract_mapped_opus_id(raw_opus_map)
         if mapped_opus is not None:
-            return redirect(url_for("opus_view", cid=mapped_opus))
+            if want_format is None:
+                return redirect(url_for("opus_view", cid=mapped_opus))
+            resolved_opus_id = mapped_opus
+            url = f"https://www.bilibili.com/opus/{mapped_opus}"
+            cache_key = f"read:data:v2:{mapped_opus}:opus"
+            neg_key = f"opus:{mapped_opus}"
+            raw_article = None
+            prechecked_cache = False
         if _article_neg_cache.get(neg_key) is not None:
             return await render_error_page(
                 "article_unavailable",
                 http_status=404,
                 render_fn=render_template_with_theme,
             )
-        outcome = _parse_cached_article(raw_article, resolved_opus_id)
+        if prechecked_cache:
+            outcome = _parse_cached_article(raw_article, resolved_opus_id)
+        else:
+            outcome = await _read_cached_article(cache_key, cache_ttl, resolved_opus_id)
+            prechecked_cache = True
     else:
-        if not is_opus and want_format is None:
+        if not is_opus:
             mapped_opus = await _get_mapped_opus_id(opus_map_key, cache_ttl)
             if mapped_opus is not None:
-                return redirect(url_for("opus_view", cid=mapped_opus))
+                if want_format is None:
+                    return redirect(url_for("opus_view", cid=mapped_opus))
+                resolved_opus_id = mapped_opus
+                url = f"https://www.bilibili.com/opus/{mapped_opus}"
+                cache_key = f"read:data:v2:{mapped_opus}:opus"
+                neg_key = f"opus:{mapped_opus}"
 
-        if want_format is None and _article_neg_cache.get(neg_key) is not None:
+        if _article_neg_cache.get(neg_key) is not None:
             return await render_error_page(
                 "article_unavailable",
                 http_status=404,
@@ -1391,30 +1487,33 @@ async def read_view(cid):
                 prechecked_cache=prechecked_cache,
             )
 
-        outcome = await _article_sf.do(neg_key, _run_scrape) if want_format is None else await _run_scrape()
+        outcome = await _article_sf.do(neg_key, _run_scrape)
+        if want_format is not None and "redirect_opus_id" in outcome:
+            mapped_opus = outcome["redirect_opus_id"]
+            resolved_opus_id = mapped_opus
+            url = f"https://www.bilibili.com/opus/{mapped_opus}"
+            cache_key = f"read:data:v2:{mapped_opus}:opus"
+            neg_key = f"opus:{mapped_opus}"
+
+            async def _run_opus_scrape():
+                return await _scrape_article_outcome(
+                    mapped_opus,
+                    mapped_opus,
+                    url,
+                    True,
+                    want_format,
+                    use_cache,
+                    cache_ttl,
+                    cache_key,
+                    opus_map_key,
+                    scrape_headers,
+                    prechecked_cache=False,
+                )
+
+            outcome = await _article_sf.do(neg_key, _run_opus_scrape)
 
     if "redirect_opus_id" in outcome:
         return redirect(url_for("opus_view", cid=outcome["redirect_opus_id"]))
-    if "export_text" in outcome:
-        try:
-            exported = await article_to_any(outcome["export_text"], want_format)
-        except ValueError:
-            return await render_error_page(
-                "article_export_invalid_format",
-                http_status=400,
-                render_fn=render_template_with_theme,
-            )
-        if not exported:
-            return await render_error_page(
-                "article_export_failed",
-                http_status=502,
-                render_fn=render_template_with_theme,
-            )
-        content_type, ext, _is_binary = get_pandoc_format_meta(want_format)
-        response = Response(exported, content_type=content_type)
-        response.headers["Content-Disposition"] = f'attachment; filename="article-{cvid}.{ext}"'
-        response.headers["Content-Security-Policy"] = "sandbox"
-        return response
     if "error_status" in outcome:
         err_status = outcome["error_status"]
         return await render_error_page(
@@ -1432,6 +1531,27 @@ async def read_view(cid):
         article_html = resign_pic_urls_in_html(article_html)
     resolved_opus_id = outcome.get("resolved_opus_id")
     opus_id_out = (arinfo_out.get("opus_id") or resolved_opus_id) if cache_hit else resolved_opus_id
+    if want_format is not None:
+        export_key = f"opus:{opus_id_out}" if opus_id_out else neg_key
+        try:
+            exported = await _export_article_cached(export_key, article_html, want_format, cache_ttl)
+        except ValueError:
+            return await render_error_page(
+                "article_export_invalid_format",
+                http_status=400,
+                render_fn=render_template_with_theme,
+            )
+        if not exported:
+            return await render_error_page(
+                "article_export_failed",
+                http_status=502,
+                render_fn=render_template_with_theme,
+            )
+        content_type, ext, _is_binary = get_pandoc_format_meta(want_format)
+        response = Response(exported, content_type=content_type)
+        response.headers["Content-Disposition"] = f'attachment; filename="article-{cvid}.{ext}"'
+        response.headers["Content-Security-Policy"] = "sandbox"
+        return response
     vcomments, comment_oid, comment_type, comments_closed, comments_failed = await _fetch_article_comments(
         arinfo_out, cvid, is_opus, bili_locale=get_request_bili_locale(request.cookies)
     )

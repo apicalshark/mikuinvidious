@@ -289,7 +289,7 @@ class TestLiveStreamFailover(unittest.IsolatedAsyncioTestCase):
 
         class InterruptedStream(httpx.AsyncByteStream):
             async def __aiter__(self):
-                yield b"A" * 16384
+                yield b"A" * LiveStream.CHUNK_READ_SIZE
                 raise httpx.ReadError("interrupted")
 
         def handler(req):
@@ -312,7 +312,7 @@ class TestLiveStreamFailover(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(requested, [primary, primary, backup, primary, backup])
         self.assertEqual([call.args for call in sleep.await_args_list if call.args[0] >= 1], [(2,), (4,)])
-        self.assertEqual(queue.get_nowait(), b"A" * 16384)
+        self.assertEqual(queue.get_nowait(), b"A" * LiveStream.CHUNK_READ_SIZE)
         self.assertEqual(queue.get_nowait(), b"recovered")
 
     async def test_established_stream_retries_primary_and_keeps_unsafe_backup_blocked(self):
@@ -328,7 +328,7 @@ class TestLiveStreamFailover(unittest.IsolatedAsyncioTestCase):
 
         class InterruptedStream(httpx.AsyncByteStream):
             async def __aiter__(self):
-                yield b"A" * 16384
+                yield b"A" * LiveStream.CHUNK_READ_SIZE
                 raise httpx.ReadError("interrupted")
 
         def handler(req):
@@ -354,8 +354,37 @@ class TestLiveStreamFailover(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(requested, [primary, primary, primary])
         self.assertEqual(safety_checked, [unsafe_bak])
         self.assertEqual([call.args for call in sleep.await_args_list if call.args[0] >= 1], [(2,), (4,)])
-        self.assertEqual(queue.get_nowait(), b"A" * 16384)
+        self.assertEqual(queue.get_nowait(), b"A" * LiveStream.CHUNK_READ_SIZE)
         self.assertEqual(queue.get_nowait(), b"recovered")
+
+    def test_flv_header_scan_window_and_hevc_markers(self):
+        from miku.media.live_manager import LiveStream, has_gotcha_backups
+
+        self.assertTrue(has_gotcha_backups("https://d1--cn-gotcha207.bilivideo.com/live-bvc/1/stream.m3u8"))
+        self.assertFalse(has_gotcha_backups("https://upos-sz-mirrorcos.bilivideo.com/live-bvc/1/stream.m3u8"))
+        self.assertFalse(has_gotcha_backups("https://user:pass@d1--cn-gotcha207.bilivideo.com/stream.m3u8"))
+
+        for marker in (b"\x1c\x00\x00\x00\x00", b"\x90hvc1", b"\x90av01", b"\x90avc1"):
+            stream = LiveStream("https://d1--cn-gotcha207.bilivideo.com/s.flv", {}, {})
+            payload = marker + b"\x01\x02\x03"
+            tag = (
+                b"\x09"
+                + len(payload).to_bytes(3, "big")
+                + b"\x00" * 7
+                + payload
+                + (11 + len(payload)).to_bytes(4, "big")
+            )
+            stream._parse_flv_tags(tag)
+            self.assertEqual(stream.video_seq_header, tag)
+
+        bounded = LiveStream("https://d1--cn-gotcha207.bilivideo.com/s.flv", {}, {})
+        bounded._parse_flv_tags(b"\x00" * LiveStream.FLV_HEADER_SCAN_LIMIT)
+        flv_hdr = b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"
+        bounded._parse_flv_tags(flv_hdr)
+        self.assertEqual(bounded.flv_header, b"")
+        bounded._flv_scan_bytes = 0
+        bounded._parse_flv_tags(flv_hdr)
+        self.assertEqual(bounded.flv_header, flv_hdr)
 
     async def test_live_stream_uses_media_async_client(self):
         from miku.media.live_manager import LiveStream

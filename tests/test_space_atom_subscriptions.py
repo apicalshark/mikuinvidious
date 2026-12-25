@@ -427,6 +427,7 @@ globalThis.FileReader = class {{
 }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("scroll_paginator.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
@@ -534,6 +535,7 @@ globalThis.fetch = async () => ({{
 }});
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("scroll_paginator.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
@@ -687,6 +689,7 @@ globalThis.fetch = () =>
   }});
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("scroll_paginator.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
@@ -814,6 +817,7 @@ globalThis.fetch = (url) => {{
 }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("scroll_paginator.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
@@ -961,6 +965,7 @@ globalThis.fetch = async (url) => {{
 }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("scroll_paginator.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
@@ -1109,6 +1114,7 @@ globalThis.localStorage = win.localStorage;
 globalThis.sessionStorage = win.sessionStorage;
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("scroll_paginator.js"))!r}, "utf8"));
 eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
 
 if (lsGetCount !== 1) {{
@@ -1175,6 +1181,7 @@ globalThis.localStorage = win.localStorage;
 globalThis.sessionStorage = win.sessionStorage;
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("scroll_paginator.js"))!r}, "utf8"));
 eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
 
 const merge = win.MikuSubscriptions.mergeSortedVideos;
@@ -1283,6 +1290,7 @@ globalThis.localStorage = win.localStorage;
 globalThis.sessionStorage = win.sessionStorage;
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("scroll_paginator.js"))!r}, "utf8"));
 Object.assign(win.helpers, {{
   getInitial: (s) => (s || "?")[0],
   formatCount: (n) => String(n),
@@ -1452,6 +1460,7 @@ globalThis.fetch = async (url) => {{
 }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("scroll_paginator.js"))!r}, "utf8"));
 globalThis.window.helpers.showSnackbar = (_msg, opts) => {{
   lastSnackbarAction = opts && opts.onAction ? opts.onAction : null;
   return {{ dismiss() {{}} }};
@@ -1625,6 +1634,7 @@ globalThis.fetch = (url) => {{
 }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("scroll_paginator.js"))!r}, "utf8"));
 globalThis.window.helpers.showSnackbar = (_msg, opts) => {{
   lastSnackbarAction = opts && opts.onAction ? opts.onAction : null;
   lastSnackbarExpire = opts && opts.onExpire ? opts.onExpire : null;

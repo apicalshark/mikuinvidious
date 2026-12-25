@@ -145,6 +145,7 @@ win.globalThis = win;
 
 const ctx = vm.createContext(win);
 vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
 
 win.helpers.loadScript = (id, src) => {{
   loadCalls.push({{ id, src }});
@@ -739,6 +740,7 @@ win.globalThis = win;
 
 const ctx = vm.createContext(win);
 vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
 vm.runInContext(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"), ctx);
 
 win.MikuPlayerUI.mount(root, video, {{ isLive: false }});
@@ -857,6 +859,7 @@ function runScenario(isAudio) {{
 
   const ctx = vm.createContext(win);
   vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+  vm.runInContext(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
   win.helpers.loadScript = (id, src) => {{
     loadCalls.push({{ id, src }});
     if (id === "miku-player-ui-menus") {{
@@ -910,7 +913,7 @@ Promise.resolve()
         assert_node_script(self, script)
 
     def test_touch_danmaku_actions_and_scoped_dark_overlay_tokens(self):
-        player_css = (ROOT / "static" / "themes" / "modern" / "css" / "player.css").read_text(encoding="utf-8")
+        player_css = (ROOT / "static" / "themes" / "modern" / "css" / "player-input.css").read_text(encoding="utf-8")
         media_idx = player_css.index("@media (hover: none), (pointer: coarse)")
         media_block = player_css[media_idx : media_idx + 400]
         self.assertIn('[data-danmaku-row] button[data-danmaku-action="copy"]', media_block)
@@ -1132,6 +1135,7 @@ win.globalThis = win;
 
 const ctx = vm.createContext(win);
 vm.runInContext(fs.readFileSync({str(ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js")!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(ROOT / "static" / "themes" / "modern" / "js" / "danmaku_settings.js")!r}, "utf8"), ctx);
 win.helpers.loadScript = () => new Promise((resolve) => {{ pendingLoadResolve = resolve; }});
 vm.runInContext(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"), ctx);
 

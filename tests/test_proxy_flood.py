@@ -800,7 +800,52 @@ class TestNyaaApi(unittest.IsolatedAsyncioTestCase):
             results = await asyncio.gather(*tasks)
         self.assertEqual(bg_inst.get_meta.await_count, 1)
         self.assertTrue(all(r["sidebar_html"] == "<p/>" for r in results))
-        cache_set.assert_not_awaited()
+        cache_set.assert_awaited_once()
+        self.assertEqual(cache_set.await_args.args[0], "nyaa:data:v1:7")
+        self.assertEqual(cache_set.await_args.args[2], views_bangumi.NYAA_EMPTY_CACHE_TTL)
+
+    async def test_empty_nyaa_cache_respects_short_negative_ttl(self):
+        import time
+
+        import miku.views.bangumi as views_bangumi
+        from miku.app import app
+
+        now = time.time()
+        stale_empty = {
+            "collection_torrents": [],
+            "ep_torrents": {},
+            "search_query": "Anime",
+            "is_fallback": True,
+            "fetched_at": now - (views_bangumi.NYAA_EMPTY_CACHE_TTL + 10),
+        }
+        fresh_empty = {
+            "collection_torrents": [],
+            "ep_torrents": {},
+            "search_query": "Anime",
+            "is_fallback": True,
+            "fetched_at": now - 10,
+        }
+        self.assertFalse(views_bangumi._is_fresh_nyaa_cache(stale_empty, now=now))
+        self.assertTrue(views_bangumi._is_fresh_nyaa_cache(fresh_empty, now=now))
+
+        bg_inst = MagicMock()
+        bg_inst.get_meta = AsyncMock(return_value={"media": {"title": "Anime"}})
+        search = AsyncMock(return_value=[])
+        cache_set = AsyncMock()
+        with (
+            patch.dict(views_bangumi.shared.appconf["site"], {"nyaa_bangumi": True}),
+            patch.object(views_bangumi.shared, "cache_mget", AsyncMock(return_value=[stale_empty, None])),
+            patch.object(views_bangumi.shared, "cache_set", cache_set),
+            patch.object(views_bangumi.shared, "render_template_with_theme", AsyncMock(return_value="<p/>")),
+            patch.object(views_bangumi, "search_nyaa", search),
+            patch.object(views_bangumi.bangumi, "Bangumi", MagicMock(return_value=bg_inst)),
+        ):
+            async with app.test_request_context("/bangumi/api/nyaa/12", headers={"X-Real-IP": IP_A}):
+                resp = await views_bangumi.bangumi_nyaa_api(12)
+                self.assertEqual(resp.status_code, 200)
+        self.assertGreaterEqual(search.await_count, 1)
+        cache_set.assert_awaited_once()
+        self.assertEqual(cache_set.await_args.args[2], views_bangumi.NYAA_EMPTY_CACHE_TTL)
 
     async def test_cache_and_singleflight_are_shared_across_theme_and_locale(self):
         import miku.views.bangumi as views_bangumi

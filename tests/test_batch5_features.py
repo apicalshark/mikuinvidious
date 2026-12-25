@@ -91,6 +91,8 @@ win.globalThis = win;
 
 const ctx = vm.createContext(win);
 vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("modal_overlay.js"))!r}, "utf8"), ctx);
 win.helpers.showSnackbar = (msg, opts) => snackbars.push({{ msg, opts }});
 vm.runInContext(fs.readFileSync({str(share_js)!r}, "utf8"), ctx);
 
@@ -484,6 +486,9 @@ win.globalThis = win;
 
 const ctx = vm.createContext(win);
 vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("modal_overlay.js"))!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("m3_dropdown.js"))!r}, "utf8"), ctx);
 vm.runInContext(fs.readFileSync({str(player_ui_panels_js)!r}, "utf8"), ctx);
 vm.runInContext(fs.readFileSync({str(player_ui_menus_js)!r}, "utf8"), ctx);
 vm.runInContext(fs.readFileSync({str(player_ui_js)!r}, "utf8"), ctx);
@@ -797,6 +802,8 @@ const ctx = {{
 ctx.globalThis = ctx;
 const vmCtx = vm.createContext(ctx);
 vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), vmCtx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("danmaku_settings.js"))!r}, "utf8"), vmCtx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("modal_overlay.js"))!r}, "utf8"), vmCtx);
 vm.runInContext(fs.readFileSync({str(player_ui_menus_js)!r}, "utf8"), vmCtx);
 vm.runInContext(fs.readFileSync({str(player_ui_js)!r}, "utf8"), vmCtx);
 
@@ -926,6 +933,8 @@ const ctx = {{
 ctx.globalThis = ctx;
 const vmCtx = vm.createContext(ctx);
 vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), vmCtx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("danmaku_settings.js"))!r}, "utf8"), vmCtx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("modal_overlay.js"))!r}, "utf8"), vmCtx);
 vm.runInContext(fs.readFileSync({str(player_ui_menus_js)!r}, "utf8"), vmCtx);
 vm.runInContext(fs.readFileSync({str(player_ui_js)!r}, "utf8"), vmCtx);
 

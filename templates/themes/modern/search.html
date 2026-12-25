@@ -34,7 +34,7 @@
                         {% if b.get("cover") %}
                             <img loading="{{ 'eager' if loop.index0 < 5 else 'lazy' }}"
                                  decoding="async"
-                                 src="{{ b['cover']|pic }}"
+                                 src="{{ b['cover']|pic_poster }}"
                                  alt="{{ b['title'] }}"
                                  class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
                         {% endif %}
@@ -105,6 +105,8 @@
     {% endif %}
 {% endblock %}
 {% block lowerbody %}
+    <script defer
+            src="/static/themes/modern/dist/js/m3_dropdown.min.js?v={{ asset_version }}"></script>
     <script defer
             src="/static/themes/modern/dist/js/watch_history.min.js?v={{ asset_version }}"></script>
     <script defer

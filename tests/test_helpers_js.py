@@ -148,6 +148,7 @@ const ctx = {{
 ctx.globalThis = ctx;
 
 vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("scroll_paginator.js"))!r}, "utf8"), ctx);
 const H = ctx.window.helpers;
 
 assertEq(H.formatDuration(0), "0:00", "default 0");
@@ -283,6 +284,7 @@ ctx.window.I18N = {{ locale: "en", msgs: {{}} }};
 ctx.globalThis = ctx;
 
 vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("scroll_paginator.js"))!r}, "utf8"), ctx);
 const H = ctx.window.helpers;
 
 const announced = [];
@@ -487,6 +489,7 @@ const ctx = {{
 }};
 ctx.globalThis = ctx;
 vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("scroll_paginator.js"))!r}, "utf8"), ctx);
 const H = ctx.window.helpers;
 
 assertEq(H.normalizeMediaId("bv1xx411c7mD"), "BV1xx411c7mD", "normalize BV prefix");
@@ -630,6 +633,7 @@ const ctx = vm.createContext({{
 }});
 ctx.globalThis = ctx;
 vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS.with_name("scroll_paginator.js"))!r}, "utf8"), ctx);
 const H = win.helpers;
 
 // Asset version resolution precedence: window.asset_version > meta > script ?v=
@@ -744,6 +748,7 @@ const ctx = {{
 ctx.globalThis = ctx;
 
 vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("scroll_paginator.js"))!r}, "utf8"), ctx);
 const H = ctx.window.helpers;
 
 // Coalesces multiple schedule calls into a single rAF callback
@@ -856,6 +861,7 @@ const ctx = vm.createContext({{
 }});
 ctx.globalThis = ctx;
 vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS.with_name("scroll_paginator.js"))!r}, "utf8"), ctx);
 const H = win.helpers;
 
 (async () => {{

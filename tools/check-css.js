@@ -16,6 +16,11 @@ const CSS_BUNDLES = [
     output: "static/themes/modern/css/prose.css",
     tmpName: "prose.css",
   },
+  {
+    input: "static/themes/modern/css/player-input.css",
+    output: "static/themes/modern/css/player.css",
+    tmpName: "player.css",
+  },
 ];
 
 function resolveTailwindCommand() {

@@ -62,6 +62,19 @@ class TestUrlSigning(unittest.TestCase):
                 verify_signed_pic_subpath(signed_rotated[len("/proxy/pic/") :]),
                 "i0.hdslb.com/bfs/a.jpg",
             )
+            from miku.core.url_signing import _sign_pic_target_cached
+
+            _sign_pic_target_cached.cache_clear()
+            first = sign_pic_target("i0.hdslb.com/bfs/lru-hit.jpg")
+            second = sign_pic_target("i0.hdslb.com/bfs/lru-hit.jpg")
+            self.assertEqual(first, second)
+            info = _sign_pic_target_cached.cache_info()
+            self.assertEqual(info.misses, 1)
+            self.assertEqual(info.hits, 1)
+            app.secret_key = "rotated-secret-key-for-test-2"
+            third = sign_pic_target("i0.hdslb.com/bfs/lru-hit.jpg")
+            self.assertNotEqual(first, third)
+            self.assertEqual(_sign_pic_target_cached.cache_info().misses, 2)
         finally:
             app.secret_key = orig_key
 
@@ -544,7 +557,21 @@ class TestNamedPicResizeFilters(unittest.TestCase):
         self.assertIn('property="og:image" content="{{ vinfo[\'pic\']|pic }}"', video_html)
         self.assertIn("_cover_raw|pic_backdrop", macros_html)
         self.assertIn("_cover_raw|pic_thumb_sm", macros_html)
-        self.assertIn("poster=\"{{ vinfo['pic']|pic }}\"", macros_html)
+        self.assertIn("poster=\"{{ vinfo['pic']|pic_resized(960) }}\"", macros_html)
+
+    def test_pic_resized_filter_variants_and_safety(self):
+        import miku.app  # noqa: F401
+        from miku.state import app
+
+        pic_resized = app.jinja_env.filters["pic_resized"]
+        url = "https://i0.hdslb.com/bfs/archive/card.jpg"
+        self.assertEqual(pic_resized(url, 320), build_signed_pic_url(url + "@320w.webp"))
+        self.assertEqual(pic_resized(url, 320, 180), build_signed_pic_url(url + "@320w_180h.webp"))
+        self.assertEqual(pic_resized(url, 320, 180, True), build_signed_pic_url(url + "@320w_180h_1c.webp"))
+        self.assertEqual(pic_resized(url, 0), build_signed_pic_url(url))
+        self.assertEqual(
+            pic_resized("https://example.com/a.jpg", 320), build_signed_pic_url("https://example.com/a.jpg")
+        )
 
     def test_proxy_aware_resize_filters_unwrap_and_never_double_sign(self):
         import miku.app  # noqa: F401

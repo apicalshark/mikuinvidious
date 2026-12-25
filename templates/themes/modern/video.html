@@ -13,7 +13,7 @@
             <div {% if watch_vid %}data-watch-vid="{{ watch_vid }}"{% if watch_idx is not none %} data-watch-idx="{{ watch_idx }}"{% endif %} data-watch-compact="1"{% endif %} class="w-24 h-14 shrink-0 relative rounded overflow-hidden">
                 <img loading="lazy"
                      class="w-full h-full object-cover"
-                     src="{{ '{}@320w'.format(pic) |pic }}"
+                     src="{{ pic|pic_thumb_sm }}"
                      alt="" />
                 {% if duration %}
                     <span class="absolute bottom-1 right-1 bg-black/70 text-white text-[10px] px-1 rounded">{{ duration|secdur }}</span>
@@ -829,7 +829,7 @@
                                 {% set rv_author = rv_owner.get('name') if rv_owner.get('name') is string else '' %}
                                 {% set rv_link = '/bangumi/play/' + rv_bvid if rv_bvid.startswith('ep') else ('/video/' + rv_bvid + ('?listen=1' if is_audio else '')) %}
                                 {% set rv_raw_pic = rv.get('pic') if rv.get('pic') is string else '' %}
-                                {% set rv_pic = ("{}@320w".format(rv_raw_pic) |pic) if rv_raw_pic else '' %}
+                                {% set rv_pic = (rv_raw_pic|pic_resized(320)) if rv_raw_pic else '' %}
                                 {% set rv_dur = rv.get('duration', 0)|secdur %}
                                 <div data-recommended-item
                                      data-bvid="{{ rv_bvid }}"
@@ -915,6 +915,14 @@
         </div>
     </div>
 
+    <script defer
+            src="/static/themes/modern/dist/js/m3_dropdown.min.js?v={{ asset_version }}"></script>
+    <script defer
+            src="/static/themes/modern/dist/js/playlist_toolbar.min.js?v={{ asset_version }}"></script>
+    <script defer
+            src="/static/themes/modern/dist/js/modal_overlay.min.js?v={{ asset_version }}"></script>
+    <script defer
+            src="/static/themes/modern/dist/js/danmaku_settings.min.js?v={{ asset_version }}"></script>
     {% if not is_live %}
         <script defer
                 src="/static/themes/modern/dist/js/watch_history.min.js?v={{ asset_version }}"></script>
