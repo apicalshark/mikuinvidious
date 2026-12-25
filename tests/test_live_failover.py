@@ -386,6 +386,132 @@ class TestLiveStreamFailover(unittest.IsolatedAsyncioTestCase):
         bounded._parse_flv_tags(flv_hdr)
         self.assertEqual(bounded.flv_header, flv_hdr)
 
+    async def test_small_flv_chunks_stream_immediately_without_buffering_stall(self):
+        from miku.media.live_manager import LiveStream
+
+        url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/1/small.flv"
+        first_chunk = b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00" + b"\x00" * 512
+        second_chunk = b"second-frame"
+        release_second = asyncio.Event()
+
+        class DripStream(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield first_chunk
+                await release_second.wait()
+                yield second_chunk
+
+        stream = LiveStream(url, {}, {})
+        stream.is_running = True
+        q: asyncio.Queue = asyncio.Queue()
+        stream.clients["c1"] = q
+
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _req: httpx.Response(200, stream=DripStream()))
+        ) as client:
+            with patch("miku.media.live_manager.Network.get_media_async_client", AsyncMock(return_value=client)):
+                loop_task = asyncio.create_task(stream._stream_loop())
+                try:
+                    await asyncio.wait_for(stream.header_ready.wait(), timeout=1.0)
+                    got1 = await asyncio.wait_for(q.get(), timeout=1.0)
+                    self.assertEqual(got1, first_chunk)
+                    self.assertEqual(stream.flv_header, first_chunk[:13])
+                    release_second.set()
+                    got2 = await asyncio.wait_for(q.get(), timeout=1.0)
+                    self.assertEqual(got2, second_chunk)
+                    await asyncio.wait_for(loop_task, timeout=1.0)
+                finally:
+                    release_second.set()
+                    if not loop_task.done():
+                        loop_task.cancel()
+                        await asyncio.gather(loop_task, return_exceptions=True)
+
+    async def test_read_silence_timeout_does_not_terminate_stream_or_emit_false_eof(self):
+        from miku.media.live_manager import LiveStream
+
+        url = "https://d1--ov-gotcha207.bilivideo.com/live-bvc/1/quiet.flv"
+        chunk1 = b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00chunk1"
+        chunk2 = b"chunk2-after-silence"
+
+        class QuietStream(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield chunk1
+                await asyncio.sleep(0.15)
+                yield chunk2
+
+        stream = LiveStream(url, {}, {})
+        stream.CHUNK_READ_TIMEOUT = 0.04
+        stream.is_running = True
+        q: asyncio.Queue = asyncio.Queue()
+        stream.clients["c1"] = q
+
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _req: httpx.Response(200, stream=QuietStream()))
+        ) as client:
+            with patch("miku.media.live_manager.Network.get_media_async_client", AsyncMock(return_value=client)):
+                await asyncio.wait_for(stream._stream_loop(), timeout=2.0)
+
+        received = []
+        while not q.empty():
+            received.append(q.get_nowait())
+        self.assertGreaterEqual(len(received), 2)
+        self.assertEqual(received[0], chunk1)
+        self.assertEqual(received[1], chunk2)
+
+    def test_flv_header_parsing_across_small_chunk_boundaries_and_buffer_cleanup(self):
+        from miku.media.live_manager import LiveStream
+
+        flv_hdr = b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"
+        meta_payload = b"\x02\x00\x0aonMetaData\x08\x00\x00\x00\x00\x00\x00\x09"
+        meta_tag = (
+            b"\x12"
+            + len(meta_payload).to_bytes(3, "big")
+            + b"\x00" * 7
+            + meta_payload
+            + (11 + len(meta_payload)).to_bytes(4, "big")
+        )
+        video_payload = b"\x17\x00\x00\x00\x00\x01\x42\x00\x1e"
+        video_tag = (
+            b"\x09"
+            + len(video_payload).to_bytes(3, "big")
+            + b"\x00" * 7
+            + video_payload
+            + (11 + len(video_payload)).to_bytes(4, "big")
+        )
+        audio_payload = b"\xaf\x00\x12\x10"
+        audio_tag = (
+            b"\x08"
+            + len(audio_payload).to_bytes(3, "big")
+            + b"\x00" * 7
+            + audio_payload
+            + (11 + len(audio_payload)).to_bytes(4, "big")
+        )
+        full = flv_hdr + meta_tag + video_tag + audio_tag
+
+        stream = LiveStream("https://d1--cn-gotcha207.bilivideo.com/s.flv", {}, {})
+        for i in range(0, len(full), 7):
+            stream._parse_flv_tags(full[i : i + 7])
+
+        self.assertEqual(stream.flv_header, flv_hdr)
+        self.assertEqual(stream.metadata_tag, meta_tag)
+        self.assertEqual(stream.video_seq_header, video_tag)
+        self.assertEqual(stream.audio_seq_header, audio_tag)
+        self.assertEqual(len(stream._flv_scan_buf), 0)
+
+    def test_chunk_buffer_enforces_byte_and_count_limits(self):
+        from miku.media.live_manager import LiveStream
+
+        stream = LiveStream("https://d1--cn-gotcha207.bilivideo.com/s.flv", {}, {})
+        for _ in range(stream.CHUNK_BUFFER_MAXLEN + 20):
+            stream._append_chunk_buffer(b"x" * 100)
+        self.assertEqual(len(stream.chunk_buffer), stream.CHUNK_BUFFER_MAXLEN)
+        self.assertEqual(stream._chunk_buffer_bytes, sum(len(c) for c in stream.chunk_buffer))
+
+        big = b"y" * (512 * 1024)
+        for _ in range(6):
+            stream._append_chunk_buffer(big)
+        self.assertLessEqual(stream._chunk_buffer_bytes, stream.CHUNK_BUFFER_MAX_BYTES)
+        self.assertEqual(stream._chunk_buffer_bytes, sum(len(c) for c in stream.chunk_buffer))
+
     async def test_live_stream_uses_media_async_client(self):
         from miku.media.live_manager import LiveStream
 

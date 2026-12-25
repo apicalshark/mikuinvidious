@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
+import contextlib
 import re
 import struct
 import time
@@ -128,8 +129,10 @@ def expand_live_url_candidates(
 class LiveStream:
     MAX_CLIENT_OVERFLOWS = 3
     FLV_HEADER_SCAN_LIMIT = 256 * 1024
-    CHUNK_READ_SIZE = 65536
-    CHUNK_BUFFER_MAXLEN = 24
+    CHUNK_READ_SIZE = 16384
+    CHUNK_READ_TIMEOUT = 5.0
+    CHUNK_BUFFER_MAXLEN = 128
+    CHUNK_BUFFER_MAX_BYTES = 1536 * 1024
 
     def __init__(self, url, headers, cookies, backup_urls=None, *, on_client_added=None, on_client_removed=None):
         self.url = url
@@ -149,8 +152,10 @@ class LiveStream:
         self.clients = {}  # client_id -> Queue
         self._client_overflows: dict[str, int] = {}
         self._client_prev_qsize: dict[str, int] = {}
-        self.chunk_buffer = deque(maxlen=self.CHUNK_BUFFER_MAXLEN)
+        self.chunk_buffer = deque()
+        self._chunk_buffer_bytes = 0
         self._flv_scan_bytes = 0
+        self._flv_scan_buf = bytearray()
         self.flv_header = b""
         self.metadata_tag = b""
         self.video_seq_header = b""
@@ -183,54 +188,77 @@ class LiveStream:
         print(f"[LiveManager] Starting stream task for: {self.url[:50]}...")
         self.task = asyncio.create_task(self._stream_loop())
 
+    def _append_chunk_buffer(self, chunk: bytes) -> None:
+        self.chunk_buffer.append(chunk)
+        self._chunk_buffer_bytes += len(chunk)
+        while len(self.chunk_buffer) > self.CHUNK_BUFFER_MAXLEN or (
+            len(self.chunk_buffer) > 1 and self._chunk_buffer_bytes > self.CHUNK_BUFFER_MAX_BYTES
+        ):
+            dropped = self.chunk_buffer.popleft()
+            self._chunk_buffer_bytes -= len(dropped)
+
     def _parse_flv_tags(self, data):
         """Refined FLV parser to extract exact headers and tags."""
         if self.flv_header and self.metadata_tag and self.video_seq_header and self.audio_seq_header:
+            if self._flv_scan_buf:
+                self._flv_scan_buf.clear()
             return
         if self._flv_scan_bytes >= self.FLV_HEADER_SCAN_LIMIT:
+            if self._flv_scan_buf:
+                self._flv_scan_buf.clear()
             return
+        if self._flv_scan_bytes == 0 and self._flv_scan_buf:
+            self._flv_scan_buf.clear()
+        remaining = self.FLV_HEADER_SCAN_LIMIT - self._flv_scan_bytes
         self._flv_scan_bytes += len(data)
+        self._flv_scan_buf.extend(data[:remaining])
+        buf = self._flv_scan_buf
         try:
             # 1. FLV Header & PreviousTagSize0 (13 bytes total)
-            if not self.flv_header and b"FLV" in data:
-                idx = data.find(b"FLV")
-                if len(data) >= idx + 13:
-                    self.flv_header = data[idx : idx + 13]
+            if not self.flv_header and b"FLV" in buf:
+                idx = buf.find(b"FLV")
+                if len(buf) >= idx + 13:
+                    self.flv_header = bytes(buf[idx : idx + 13])
                     print(f"[LiveManager] Found FLV Header for {self.url[:30]}...")
 
             # 2. Metadata Tag (Type 18)
-            if not self.metadata_tag and b"onMetaData" in data:
-                idx = data.find(b"onMetaData")
+            if not self.metadata_tag and b"onMetaData" in buf:
+                idx = buf.find(b"onMetaData")
                 # Look back for the tag start (Type 18)
                 for i in range(idx - 1, max(-1, idx - 32), -1):
-                    if data[i] == 0x12:
-                        size = int.from_bytes(data[i + 1 : i + 4], "big")
-                        if len(data) >= i + 11 + size + 4:
-                            self.metadata_tag = data[i : i + 11 + size + 4]
+                    if buf[i] == 0x12:
+                        size = int.from_bytes(buf[i + 1 : i + 4], "big")
+                        if len(buf) >= i + 11 + size + 4:
+                            self.metadata_tag = bytes(buf[i : i + 11 + size + 4])
                             print(f"[LiveManager] Found Metadata Tag for {self.url[:30]}...")
                             break
 
             # 3. Video Sequence Header (AVC, legacy HEVC CodecID 12, or Enhanced-FLV FourCC)
             if not self.video_seq_header:
                 for marker in _VIDEO_SEQ_HEADER_MARKERS:
-                    idx = data.find(marker)
-                    if idx >= 11 and data[idx - 11] == 0x09:
-                        size = int.from_bytes(data[idx - 10 : idx - 7], "big")
-                        if len(data) >= idx - 11 + 11 + size + 4:
-                            self.video_seq_header = data[idx - 11 : idx - 11 + 11 + size + 4]
+                    idx = buf.find(marker)
+                    if idx >= 11 and buf[idx - 11] == 0x09:
+                        size = int.from_bytes(buf[idx - 10 : idx - 7], "big")
+                        if len(buf) >= idx - 11 + 11 + size + 4:
+                            self.video_seq_header = bytes(buf[idx - 11 : idx - 11 + 11 + size + 4])
                             print(f"[LiveManager] Found Video Seq Header for {self.url[:30]}...")
                             break
 
             # 4. Audio Sequence Header (Type 8, SoundFormat 10, AACPacketType 0)
-            if not self.audio_seq_header and b"\xaf\x00" in data:
-                idx = data.find(b"\xaf\x00")
-                if idx >= 11 and data[idx - 11] == 0x08:
-                    size = int.from_bytes(data[idx - 10 : idx - 7], "big")
-                    if len(data) >= idx - 11 + 11 + size + 4:
-                        self.audio_seq_header = data[idx - 11 : idx - 11 + 11 + size + 4]
+            if not self.audio_seq_header and b"\xaf\x00" in buf:
+                idx = buf.find(b"\xaf\x00")
+                if idx >= 11 and buf[idx - 11] == 0x08:
+                    size = int.from_bytes(buf[idx - 10 : idx - 7], "big")
+                    if len(buf) >= idx - 11 + 11 + size + 4:
+                        self.audio_seq_header = bytes(buf[idx - 11 : idx - 11 + 11 + size + 4])
                         print(f"[LiveManager] Found Audio Seq Header for {self.url[:30]}...")
         except Exception:
             pass
+        finally:
+            if (
+                self.flv_header and self.metadata_tag and self.video_seq_header and self.audio_seq_header
+            ) or self._flv_scan_bytes >= self.FLV_HEADER_SCAN_LIMIT:
+                self._flv_scan_buf.clear()
 
     def _create_stream_ended_tag(self):
         """Create an FLV Script Data tag indicating stream has ended."""
@@ -419,74 +447,91 @@ class LiveStream:
                                     )
                                     self._has_connected_once = True
                                     self._flv_scan_bytes = 0
+                                    self._flv_scan_buf.clear()
                                     retry_count = 0
 
                                     last_signal_time = time.time()
-                                    resp_iter = resp.aiter_bytes(chunk_size=self.CHUNK_READ_SIZE)
+                                    resp_iter = resp.aiter_bytes(chunk_size=None)
+                                    next_chunk_task: asyncio.Task[bytes] | None = None
+                                    try:
+                                        while self.is_running:
+                                            if next_chunk_task is None:
+                                                next_chunk_task = asyncio.create_task(anext(resp_iter))
+                                            done, _ = await asyncio.wait(
+                                                {next_chunk_task}, timeout=self.CHUNK_READ_TIMEOUT
+                                            )
+                                            if not done:
+                                                if not self.clients and (time.time() - last_signal_time > 5.0):
+                                                    print(
+                                                        "[LiveManager] No clients for 5s during silence. Killing upstream."
+                                                    )
+                                                    return
+                                                if len(self._candidates) > 1 and not self.header_ready.is_set():
+                                                    self._dead_urls.add(candidate_url)
+                                                    if self._next_candidate() is not None:
+                                                        break
+                                                continue
 
-                                    while self.is_running:
-                                        try:
-                                            async with asyncio.timeout(5.0):
-                                                chunk = await anext(resp_iter)
-                                        except StopAsyncIteration:
-                                            print(f"[LiveManager] Upstream reached EOF: {current_url[:50]}")
-                                            stream_ended_naturally = True
-                                            self.is_running = False
-                                            break
-                                        except TimeoutError:
-                                            if not self.clients and (time.time() - last_signal_time > 5.0):
-                                                print(
-                                                    "[LiveManager] No clients for 5s during silence. Killing upstream."
-                                                )
-                                                return
-                                            if len(self._candidates) > 1 and not self.header_ready.is_set():
-                                                self._dead_urls.add(candidate_url)
-                                                if self._next_candidate() is not None:
-                                                    break
-                                            continue
-
-                                        if self.clients:
-                                            last_signal_time = time.time()
-
-                                        if not self.clients and (time.time() - last_signal_time > 5.0):
-                                            print("[LiveManager] No clients for 5s. Killing upstream.")
-                                            return
-
-                                        self._parse_flv_tags(chunk)
-                                        self.chunk_buffer.append(chunk)
-
-                                        if not self.header_ready.is_set():
-                                            self.header_ready.set()
-
-                                        disconnected_client_ids: list[str] | None = None
-                                        for cid, q in self.clients.items():
-                                            cur_size = q.qsize()
-                                            if cur_size < self._client_prev_qsize.get(cid, 0):
-                                                self._client_overflows.pop(cid, None)
+                                            task = next_chunk_task
+                                            next_chunk_task = None
                                             try:
-                                                q.put_nowait(chunk)
-                                                self._client_prev_qsize[cid] = cur_size + 1
-                                            except asyncio.QueueFull:
-                                                overflows = self._client_overflows.get(cid, 0) + 1
-                                                if overflows >= self.MAX_CLIENT_OVERFLOWS:
+                                                chunk = task.result()
+                                            except StopAsyncIteration:
+                                                print(f"[LiveManager] Upstream reached EOF: {current_url[:50]}")
+                                                stream_ended_naturally = True
+                                                self.is_running = False
+                                                break
+
+                                            if not chunk:
+                                                continue
+
+                                            if self.clients:
+                                                last_signal_time = time.time()
+
+                                            if not self.clients and (time.time() - last_signal_time > 5.0):
+                                                print("[LiveManager] No clients for 5s. Killing upstream.")
+                                                return
+
+                                            self._parse_flv_tags(chunk)
+                                            self._append_chunk_buffer(chunk)
+
+                                            if not self.header_ready.is_set():
+                                                self.header_ready.set()
+
+                                            disconnected_client_ids: list[str] | None = None
+                                            for cid, q in self.clients.items():
+                                                cur_size = q.qsize()
+                                                if cur_size < self._client_prev_qsize.get(cid, 0):
+                                                    self._client_overflows.pop(cid, None)
+                                                try:
+                                                    q.put_nowait(chunk)
+                                                    self._client_prev_qsize[cid] = cur_size + 1
+                                                except asyncio.QueueFull:
+                                                    overflows = self._client_overflows.get(cid, 0) + 1
+                                                    if overflows >= self.MAX_CLIENT_OVERFLOWS:
+                                                        if disconnected_client_ids is None:
+                                                            disconnected_client_ids = [cid]
+                                                        else:
+                                                            disconnected_client_ids.append(cid)
+                                                    else:
+                                                        self._client_overflows[cid] = overflows
+                                                        self._drain_queue(q)
+                                                        self._send_burst(q, send_flv_header=False)
+                                                        self._client_prev_qsize[cid] = q.qsize()
+                                                except Exception:
                                                     if disconnected_client_ids is None:
                                                         disconnected_client_ids = [cid]
                                                     else:
                                                         disconnected_client_ids.append(cid)
-                                                else:
-                                                    self._client_overflows[cid] = overflows
-                                                    self._drain_queue(q)
-                                                    self._send_burst(q, send_flv_header=False)
-                                                    self._client_prev_qsize[cid] = q.qsize()
-                                            except Exception:
-                                                if disconnected_client_ids is None:
-                                                    disconnected_client_ids = [cid]
-                                                else:
-                                                    disconnected_client_ids.append(cid)
 
-                                        if disconnected_client_ids:
-                                            for cid in disconnected_client_ids:
-                                                self.remove_client(cid, reason="Stalled consumer")
+                                            if disconnected_client_ids:
+                                                for cid in disconnected_client_ids:
+                                                    self.remove_client(cid, reason="Stalled consumer")
+                                    finally:
+                                        if next_chunk_task is not None and not next_chunk_task.done():
+                                            next_chunk_task.cancel()
+                                            with contextlib.suppress(BaseException):
+                                                await next_chunk_task
 
                         if redirect_next is not None:
                             current_url = redirect_next
