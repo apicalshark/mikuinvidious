@@ -42,6 +42,7 @@ globalThis.NodeList = {{ prototype: {{}} }};
 globalThis.window = {{ HTMLDetailsElement: function () {{}}, I18n: {{ t: (k) => k }} }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
@@ -134,6 +135,7 @@ globalThis.Element = MockEl;
 globalThis.window = {{ I18n: {{ t: (k) => k }} }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
@@ -257,6 +259,7 @@ globalThis.localStorage = localStorageMock;
 globalThis.window = {{ I18n: {{ t: (k) => k }} }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
@@ -640,6 +643,7 @@ globalThis.localStorage = brokenStorage;
 globalThis.window = {{ I18n: {{ t: (k) => k }} }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
@@ -697,7 +701,7 @@ const assert = require("assert");
 const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
 
 const src = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
-const helpersSrc = fs.readFileSync({str(HELPERS_JS)!r}, "utf8");
+const helpersSrc = fs.readFileSync({str(HELPERS_JS)!r}, "utf8") + "\\n" + fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8");
 
 // 1. Auto option in _buildVideoMenu, setAutoQuality, _syncQualityUI, lock_video priority, nearest-tier matching
 const store = new Map([["miku_player_quality", "32"]]);
@@ -849,6 +853,7 @@ globalThis.document = {{
 }};
 globalThis.window = {{ I18n: {{ t: (k) => k }} }};
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));

@@ -95,6 +95,19 @@ class TestResolveSafePublicIpsAndAllowlists(unittest.IsolatedAsyncioTestCase):
 
         self.assertIsNone(transformers._parse_reply_media_target("https://unrelated-tenant.akamaized.net/a.png"))
         self.assertIsNotNone(transformers._parse_reply_media_target("https://upos-hz-mirrorakam.akamaized.net/a.png"))
+        self.assertIsNone(
+            dns_cache.is_allowed_url_host("https://i0.hdslb.com/a\nb.jpg", dns_cache.ALLOWED_PROXY_DOMAINS)
+        )
+        self.assertIsNone(
+            dns_cache.is_allowed_url_host("https://i0.hdslb.com/a\x7fb.jpg", dns_cache.ALLOWED_PROXY_DOMAINS)
+        )
+        self.assertIsNone(
+            dns_cache.is_allowed_url_host("https://i0.hdslb.com/a b.jpg", dns_cache.ALLOWED_PROXY_DOMAINS)
+        )
+        self.assertEqual(
+            dns_cache.is_allowed_url_host("https://hdslb.com/a.jpg", [".hdslb.com"]),
+            "hdslb.com",
+        )
 
     async def test_resolve_safe_url_ips_default_and_patched_checker_paths(self):
         async def default_checker(_url: str) -> bool:
@@ -941,6 +954,85 @@ class TestHappyEyeballsDialing(unittest.IsolatedAsyncioTestCase):
         self.assertIn(winner, ("conn-1.1.1.1", "conn-1.1.1.2"))
         other = "conn-1.1.1.2" if winner == "conn-1.1.1.1" else "conn-1.1.1.1"
         self.assertEqual(closed_conns, [other])
+
+    async def test_dial_happy_eyeballs_closes_winner_on_cancel_during_finally_cleanup(self):
+        from miku.media.stream import dial_happy_eyeballs
+
+        # Case 1: cancel during in_flight gather cleanup after winner is chosen
+        closed_case1 = []
+        loser_cancelling = asyncio.Event()
+        loser_release = asyncio.Event()
+
+        async def dial_case1(ip: str):
+            if ip == "1.1.1.1":
+                await asyncio.sleep(0.02)
+                return f"conn-{ip}"
+            try:
+                await asyncio.sleep(5.0)
+            except asyncio.CancelledError:
+                loser_cancelling.set()
+                await loser_release.wait()
+                raise
+            return f"conn-{ip}"
+
+        async def close_case1(conn: str) -> None:
+            closed_case1.append(conn)
+
+        task1 = asyncio.create_task(
+            dial_happy_eyeballs(
+                ("1.1.1.1", "1.1.1.2"),
+                dial_case1,
+                close_conn=close_case1,
+                timeout=2.0,
+                stagger_delay=0.005,
+                max_in_flight=2,
+            )
+        )
+        await asyncio.wait_for(loser_cancelling.wait(), timeout=1.0)
+        task1.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task1
+        loser_release.set()
+        self.assertEqual(closed_case1, ["conn-1.1.1.1"])
+
+        # Case 2: cancel during losing close_conn cleanup after winner is chosen
+        closed_case2 = []
+        closing_loser = asyncio.Event()
+        ready = asyncio.Event()
+
+        async def dial_case2(ip: str):
+            await ready.wait()
+            return f"conn-{ip}"
+
+        async def close_case2(conn: str) -> None:
+            closed_case2.append(conn)
+            if len(closed_case2) == 1:
+                closing_loser.set()
+                await asyncio.sleep(5.0)
+
+        async def release_case2():
+            await asyncio.sleep(0.02)
+            ready.set()
+
+        releaser = asyncio.create_task(release_case2())
+        task2 = asyncio.create_task(
+            dial_happy_eyeballs(
+                ("2.2.2.1", "2.2.2.2"),
+                dial_case2,
+                close_conn=close_case2,
+                timeout=2.0,
+                stagger_delay=0.005,
+                max_in_flight=2,
+            )
+        )
+        try:
+            await asyncio.wait_for(closing_loser.wait(), timeout=1.0)
+            task2.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task2
+        finally:
+            await releaser
+        self.assertEqual(sorted(closed_case2), ["conn-2.2.2.1", "conn-2.2.2.2"])
 
     async def test_pinned_backend_staggered_failover_timeout_and_cancel(self):
         closed = []

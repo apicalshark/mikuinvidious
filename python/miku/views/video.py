@@ -10,13 +10,13 @@ import pydantic_core
 from curl_cffi.requests import exceptions as curl_exceptions
 from quart import Response, g, request
 
-from miku.api import comment, user, video
+from miku.api import comment, video
 from miku.api.bvid import av2bv
 from miku.api.exceptions import ArgsException
 from miku.core.bili_locale import get_request_bili_locale
 from miku.core.coercion import clamp_int
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
-from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
+from miku.core.singleflight import SingleflightGroup
 from miku.core.url_signing import (
     build_signed_pic_url,
     get_signing_key_fingerprint,
@@ -30,6 +30,7 @@ from miku.services.comments import (
     get_sub_comments_cached,
     normalize_main_comments_payload,
 )
+from miku.services.user_profile import get_user_profile_cached
 from miku.state import (
     app,
     appcred,
@@ -48,8 +49,6 @@ _DEFAULT_CACHE_MGET = cache_mget
 _background_tasks = set()
 _video_sf = SingleflightGroup()
 _timeline_sf = SingleflightGroup()
-_owner_meta_sf = SingleflightGroup()
-_owner_meta_neg_cache = BoundedNegativeCache(ttl_seconds=60.0)
 _TIMELINE_EMPTY_CACHE_TTL = 300
 _VIDEO_INFO_TRANSIENT_ERRORS = (TimeoutError, curl_exceptions.Timeout, curl_exceptions.ConnectionError)
 _VIDEO_INFO_RETRY_BACKOFF = 0.15
@@ -60,44 +59,20 @@ async def _fetch_owner_meta(vinfo: dict) -> dict:
     mid = owner.get("mid") if isinstance(owner, dict) else None
     if not mid:
         return {}
-    mid_key = str(mid)
-    neg_cached = _owner_meta_neg_cache.get(mid_key)
-    if neg_cached is not None:
-        return neg_cached
-    cache_key = f"owner:meta:{mid_key}"
     ttl = max(cache_minutes("space_minutes"), 30) * 60
-    cached = await cache_get(cache_key, ttl)
-    if isinstance(cached, dict) and cached:
-        return cached
-
-    async def _load_owner_meta() -> dict:
-        neg_inner = _owner_meta_neg_cache.get(mid_key)
-        if neg_inner is not None:
-            return neg_inner
-        uinfo = None
-        try:
-            async with asyncio.timeout(2.5):
-                uinfo = await user.User(mid, credential=appcred).get_user_info()
-        except Exception:
-            uinfo = None
-        if not isinstance(uinfo, dict) or not uinfo:
-            stale_cached, _ = await cache_get_stale(cache_key, ttl)
-            if isinstance(stale_cached, dict) and stale_cached:
-                return _owner_meta_neg_cache.set(mid_key, stale_cached)
-            return _owner_meta_neg_cache.set(mid_key, {})
-        raw_level_info = uinfo.get("level_info")
-        meta = {
-            "pendant": uinfo.get("pendant"),
-            "level": uinfo.get("level"),
-            "level_info": raw_level_info if isinstance(raw_level_info, dict) else {},
-            "is_senior_member": uinfo.get("is_senior_member"),
-            "vip": uinfo.get("vip"),
-            "ip_location": uinfo.get("ip_location"),
-        }
-        await cache_set(cache_key, meta, ttl)
-        return meta
-
-    return await _owner_meta_sf.do(mid_key, _load_owner_meta)
+    res = await get_user_profile_cached(mid, credential=appcred, cache_ttl=ttl, timeout=2.5)
+    uinfo = res.data
+    if not isinstance(uinfo, dict) or not uinfo:
+        return {}
+    raw_level_info = uinfo.get("level_info")
+    return {
+        "pendant": uinfo.get("pendant"),
+        "level": uinfo.get("level"),
+        "level_info": raw_level_info if isinstance(raw_level_info, dict) else {},
+        "is_senior_member": uinfo.get("is_senior_member"),
+        "vip": uinfo.get("vip"),
+        "ip_location": uinfo.get("ip_location"),
+    }
 
 
 # Comment routes are also reached from video_listen.html, which serves audio

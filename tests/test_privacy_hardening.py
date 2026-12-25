@@ -322,8 +322,10 @@ class TestSharedBilibiliUrlCleaning(unittest.IsolatedAsyncioTestCase):
         self.assertIn('href="/b23/u12345?host=acg.tv"', cleaned_article)
         self.assertIn('href="/b23/XyZ789?host=b22.top#part"', cleaned_article)
         self.assertNotIn("https://b23.tv/abc123?foo=bar", cleaned_article)
-        self.assertIn('href="https://b23.tv/ab"', cleaned_article)
-        self.assertIn('href="https://b23.tv/abc123/extra"', cleaned_article)
+        self.assertNotIn("https://b23.tv/ab", cleaned_article)
+        self.assertNotIn("https://b23.tv/abc123/extra", cleaned_article)
+        self.assertIn("too-short", cleaned_article)
+        self.assertIn("multi-seg", cleaned_article)
         self.assertIn('href="https://evilb23.tv/abc123"', cleaned_article)
         self.assertIn("https://example.org/page?utm_source=keep", cleaned_article)
 
@@ -364,6 +366,100 @@ class TestSharedBilibiliUrlCleaning(unittest.IsolatedAsyncioTestCase):
         self.assertIn('href="/b23/XyZ987654#part2"', cleaned_opus)
         self.assertNotIn("spm_id_from", cleaned_opus)
         self.assertNotIn("share_source", cleaned_opus)
+
+    def test_article_and_opus_fail_closed_on_unrecognized_shortlinks(self):
+        from miku.media.extra import _rewrite_bilibili_link
+
+        unrecognized = (
+            "https://b23.tv/ab?spm_id_from=333.1&vd_source=track1",
+            "https://b23.tv/abc123/extra?share_source=copy_web",
+            "https://acg.tv/a/b/c?spm_id_from=333.2",
+            "https://b22.top/toolong123456789?vd_source=track2",
+            "https://sub.b23.tv/?utm_source=app",
+        )
+        for url in unrecognized:
+            with self.subTest(unrecognized_url=url):
+                self.assertIsNone(_rewrite_bilibili_link(url))
+
+        # Valid shortlinks, bilibili.com rewrites, and third-party URLs still work
+        self.assertEqual(_rewrite_bilibili_link("https://b23.tv/AbC12345?spm_id_from=1"), "/b23/AbC12345")
+        self.assertEqual(
+            _rewrite_bilibili_link("https://example.org/page?utm_source=keep"),
+            "https://example.org/page?utm_source=keep",
+        )
+
+        raw_article = (
+            '<div id="read-article-holder">'
+            "<p>"
+            '<a href="https://b23.tv/ab?spm_id_from=333.1"><strong>Bold</strong> <em>label</em></a> '
+            '<a href="https://acg.tv/a/b?vd_source=xyz">acg-bad</a> '
+            '<a href="https://b22.top/toolong123456789?share_source=copy">b22-bad</a> '
+            '<a href="https://b23.tv/ab?spm_id_from=empty"></a>'
+            '<a href="https://b23.tv/Valid999?spm_id_from=1">valid-short</a>'
+            "</p>"
+            "</div>"
+        )
+        cleaned_article = article_to_html(raw_article)
+        self.assertIn("<strong>Bold</strong> <em>label</em>", cleaned_article)
+        self.assertIn("acg-bad", cleaned_article)
+        self.assertIn("b22-bad", cleaned_article)
+        self.assertIn('href="/b23/Valid999"', cleaned_article)
+        for leaked in ("b23.tv", "acg.tv", "b22.top", "spm_id_from", "vd_source", "share_source"):
+            self.assertNotIn(leaked, cleaned_article)
+        # Only the valid shortlink anchor remains
+        self.assertEqual(cleaned_article.count("<a "), 1)
+
+        opus_modules = [
+            {
+                "module_type": "MODULE_TYPE_CONTENT",
+                "module_content": {
+                    "paragraphs": [
+                        {
+                            "para_type": 1,
+                            "text": {
+                                "nodes": [
+                                    {
+                                        "type": "TEXT_NODE_TYPE_RICH",
+                                        "rich": {
+                                            "type": "RICH_TEXT_NODE_TYPE_WEB",
+                                            "text": "BadRich",
+                                            "jump_url": "https://acg.tv/x/y?spm_id_from=333.9",
+                                        },
+                                    },
+                                    {
+                                        "type": "TEXT_NODE_TYPE_HYPERLINK",
+                                        "word": {
+                                            "words": "BadHyperlink",
+                                            "style": {"bold": True},
+                                        },
+                                        "link": {
+                                            "url": "https://b22.top/ab?vd_source=secret",
+                                        },
+                                    },
+                                    {
+                                        "type": "TEXT_NODE_TYPE_HYPERLINK",
+                                        "word": {
+                                            "words": "GoodHyperlink",
+                                        },
+                                        "link": {
+                                            "url": "https://b23.tv/Good1234?spm_id_from=333.9",
+                                        },
+                                    },
+                                ]
+                            },
+                        }
+                    ]
+                },
+            }
+        ]
+        cleaned_opus = opus_modules_to_html(opus_modules)
+        self.assertIn("BadRich", cleaned_opus)
+        self.assertIn("<strong>BadHyperlink</strong>", cleaned_opus)
+        self.assertIn('href="/b23/Good1234"', cleaned_opus)
+        self.assertIn(">GoodHyperlink</a>", cleaned_opus)
+        for leaked in ("acg.tv", "b22.top", "spm_id_from", "vd_source"):
+            self.assertNotIn(leaked, cleaned_opus)
+        self.assertEqual(cleaned_opus.count("<a "), 1)
 
     def test_rewrite_bilibili_link_normalizes_leading_slashes_and_backslashes(self):
         from miku.media.extra import _rewrite_bilibili_link
@@ -561,6 +657,7 @@ globalThis.indexedDB = {{
 }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("scroll_paginator.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(WATCH_HISTORY_JS)!r}, "utf8"));
@@ -680,6 +777,7 @@ function runHistoryEnv({{ search = "", hasDatabasesApi = true, existingDbs = [],
   globalThis.indexedDB = idb;
 
   eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+  eval(fs.readFileSync({str(HELPERS_JS.with_name("scroll_paginator.js"))!r}, "utf8"));
   globalThis.helpers = globalThis.window.helpers;
   globalThis.I18n = globalThis.window.I18n;
   eval(fs.readFileSync({str(WATCH_HISTORY_JS)!r}, "utf8"));
@@ -877,6 +975,63 @@ const e2 = runReaderEnv({{
 assert.strictEqual(e2.setCalls.length, 0, "Hydrating saved prefs must not call localStorage.setItem");
 assert.strictEqual(e2.article.classList.contains("prose-sm"), true);
 assert.strictEqual(e2.article.classList.contains("max-w-xl"), true);
+"""
+        assert_node_script(self, script)
+
+    def test_helpers_storage_performs_zero_writes_on_passive_load(self):
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const code = fs.readFileSync({str(HELPERS_JS)!r}, "utf8");
+
+function runLoad(throwOnAccess) {{
+  const calls = {{ get: 0, set: 0, remove: 0, cookieSet: 0, info: 0 }};
+  const ls = {{
+    getItem() {{
+      calls.get += 1;
+      if (throwOnAccess) throw new Error("SecurityError");
+      return null;
+    }},
+    setItem() {{
+      calls.set += 1;
+      if (throwOnAccess) throw new Error("SecurityError");
+    }},
+    removeItem() {{
+      calls.remove += 1;
+      if (throwOnAccess) throw new Error("SecurityError");
+    }},
+  }};
+  const doc = {{
+    get cookie() {{ return ""; }},
+    set cookie(_v) {{ calls.cookieSet += 1; }},
+  }};
+  const ctx = {{
+    window: {{}},
+    document: doc,
+    location: {{ protocol: "https:" }},
+    localStorage: ls,
+    console: {{
+      info() {{ calls.info += 1; }},
+      warn() {{}},
+      error() {{}},
+    }},
+    setTimeout,
+    clearTimeout,
+  }};
+  ctx.globalThis = ctx;
+  vm.runInNewContext(code, ctx);
+  return calls;
+}}
+
+for (const throwOnAccess of [false, true]) {{
+  const calls = runLoad(throwOnAccess);
+  assert.strictEqual(calls.set, 0, "helpers.storage must not write to localStorage on passive load");
+  assert.strictEqual(calls.remove, 0, "helpers.storage must not remove from localStorage on passive load");
+  assert.strictEqual(calls.get, 0, "helpers.storage must not read localStorage on passive load");
+  assert.strictEqual(calls.cookieSet, 0, "helpers.storage must not write cookies on passive load");
+  assert.strictEqual(calls.info, 0, "helpers.storage must not log console.info on passive load");
+}}
 """
         assert_node_script(self, script)
 

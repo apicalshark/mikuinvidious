@@ -1,7 +1,19 @@
 {% macro avatar_with_pendant(avatar_url, pendant=none, vip=none, size_class="w-10 h-10", img_suffix="@48w_48h.webp", alt="", ring_class="", img_class="", pendant_size_class="", compact_pendant=false, decorative_vip=false, loading="lazy", fetchpriority="") %}
     {% set raw_avatar = avatar_url|trim if avatar_url is string else "" %}
     {% set avatar_suffix = img_suffix if img_suffix is string else "" %}
-    {% set avatar_src = (raw_avatar + avatar_suffix)|pic if raw_avatar else "" %}
+    {% if raw_avatar %}
+        {% if avatar_suffix == "@48w_48h.webp" %}
+            {% set avatar_src = raw_avatar|pic_resized(48, 48) %}
+        {% elif avatar_suffix == "@160w_160h.webp" %}
+            {% set avatar_src = raw_avatar|pic_resized(160, 160) %}
+        {% elif avatar_suffix == "" %}
+            {% set avatar_src = raw_avatar|pic %}
+        {% else %}
+            {% set avatar_src = raw_avatar|pic_avatar %}
+        {% endif %}
+    {% else %}
+        {% set avatar_src = "" %}
+    {% endif %}
     {% set pendant_url = (pendant.get("image_enhance") or pendant.get("image")) if pendant is mapping else "" %}
     {% set is_vip = vip is mapping and (vip.get("status") == 1 or vip.get("vipStatus") == 1) %}
     {% set vip_title = (vip.get("label", {}).get("text") if is_vip and vip.get("label") is mapping else "") or "大会员" %}

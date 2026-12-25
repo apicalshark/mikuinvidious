@@ -222,3 +222,56 @@ class AudioListMalformedPayloadTests(unittest.IsolatedAsyncioTestCase):
         ):
             await audio._ensure_playlist_audio_stream_url("am99222", 0, 1002, audio_obj=pl_track_fail)
         self.assertIsNone(dash_fetch._durl_mem_get(playlist_key))
+
+    async def test_audio_l1_sync_on_redis_hit_eviction_on_expired_failure_and_per_entry_ttl(self):
+        import time
+
+        from miku.dash import fetch as dash_fetch
+
+        playlist_key = "mikuinv_am99333_0_0"
+        single_key = "mikuinv_au99444_0_0"
+        self.addCleanup(dash_fetch._durl_mem_delete, playlist_key)
+        self.addCleanup(dash_fetch._durl_mem_delete, single_key)
+
+        # 1. Playlist Redis hit for a new song overwrites stale _durl_mem entry with remaining TTL
+        dash_fetch._durl_mem_put(playlist_key, "https://upos-sz-mirrorcos.bilivideo.com/old_song_101.m4a")
+        with (
+            patch.object(
+                audio.appredis,
+                "mget",
+                AsyncMock(return_value=[b"https://upos-sz-mirrorcos.bilivideo.com/new_song_202.m4a", b"202"]),
+            ),
+            patch.object(audio.appredis, "ttl", AsyncMock(return_value=120)),
+        ):
+            await audio._ensure_playlist_audio_stream_url("am99333", 0, 202)
+        self.assertEqual(
+            dash_fetch._durl_mem_get(playlist_key),
+            "https://upos-sz-mirrorcos.bilivideo.com/new_song_202.m4a",
+        )
+
+        # 2. Expired Redis + failed upstream refresh still evicts stale _durl_mem entry
+        pl_fail = MagicMock()
+        pl_fail.get_download_url = AsyncMock(side_effect=RuntimeError("upstream down"))
+        with patch.object(audio.appredis, "mget", AsyncMock(return_value=[None, None])):
+            await audio._ensure_playlist_audio_stream_url("am99333", 0, 202, audio_obj=pl_fail)
+        self.assertIsNone(dash_fetch._durl_mem_get(playlist_key))
+
+        # 3. Single audio expired Redis + failed refresh evicts stale _durl_mem entry
+        dash_fetch._durl_mem_put(single_key, "https://upos-sz-mirrorcos.bilivideo.com/stale_single.m4a")
+        single_fail = MagicMock()
+        single_fail.get_download_url = AsyncMock(side_effect=RuntimeError("upstream down"))
+        with patch.object(audio.appredis, "get", AsyncMock(return_value=None)):
+            await audio._ensure_single_audio_stream_url("au99444", 99444, stream_ttl=60, audio_obj=single_fail)
+        self.assertIsNone(dash_fetch._durl_mem_get(single_key))
+
+        # 4. Per-entry TTL in _durl_mem expires before 1800s
+        base_now = time.monotonic()
+        with patch.object(dash_fetch.time, "monotonic", return_value=base_now):
+            dash_fetch._durl_mem_put(single_key, "https://upos-sz-mirrorcos.bilivideo.com/short.m4a", ttl=30.0)
+        with patch.object(dash_fetch.time, "monotonic", return_value=base_now + 20.0):
+            self.assertEqual(
+                dash_fetch._durl_mem_get(single_key),
+                "https://upos-sz-mirrorcos.bilivideo.com/short.m4a",
+            )
+        with patch.object(dash_fetch.time, "monotonic", return_value=base_now + 31.0):
+            self.assertIsNone(dash_fetch._durl_mem_get(single_key))

@@ -20,7 +20,6 @@ from miku.dash.common import (
     _get_dash_warmup_cache_bytes,
     _get_dash_warmup_enabled,
     _get_dash_warmup_max_concurrent,
-    _order_urls_by_health,
     _parse_content_range_full,
 )
 from miku.dash.fetch import _normalize_track_urls
@@ -501,32 +500,24 @@ async def _fetch_range_into_cache(
             dash_warmup_cache.mark_pending_active(track_key, start, end, token)
 
             from miku.dash import fetch as dash_fetch
-            from miku.dash import stream as dash_stream
             from miku.dash.stream import (
-                _dash_candidate_urls,
                 _dash_conn_bankable,
-                _dash_upstream_urls,
                 _fetch_dash_track,
-                _filter_eager_safe_dash_urls,
-                _get_or_build_candidate_plan,
                 _is_non_media_content_type,
+                _prepare_dash_candidates,
                 playback_pool,
             )
 
             vid_key, idx_key, media_type_key, qn_key, cid_key = track_key
             compiled_entry = dash_fetch._dash_mem.get(dash_fetch._dash_cache_key(vid_key, idx_key))
-            if (
-                compiled_entry is not None
-                and dash_stream._dash_candidate_urls is dash_stream._DEFAULT_DASH_CANDIDATE_URLS
-            ):
-                plan = _get_or_build_candidate_plan(compiled_entry, media_type_key, qn_key, cid_key, track)
-                upstream_urls = plan.upstream_urls
-                ordered = _order_urls_by_health(plan.candidate_pairs)
-                candidate_urls = [u for u, _ in ordered] if ordered and isinstance(ordered[0], tuple) else list(ordered)
-            else:
-                upstream_urls = _dash_upstream_urls(track)
-                candidate_urls = _order_urls_by_health(_dash_candidate_urls(track))
-            urls, verified_safe = await _filter_eager_safe_dash_urls(candidate_urls, upstream_urls=upstream_urls)
+            urls, upstream_urls, url_hosts = _prepare_dash_candidates(
+                track,
+                compiled_entry=compiled_entry,
+                media_type=media_type_key,
+                qn=qn_key,
+                cid=cid_key,
+                range_start=start,
+            )
             if not urls:
                 return None
 
@@ -544,8 +535,10 @@ async def _fetch_range_into_cache(
                 reuse_pool=playback_pool,
                 mirror_budget=DASH_PLAYBACK_MIRROR_BUDGET,
                 upstream_urls=upstream_urls,
-                verified_safe_urls=verified_safe,
+                verified_safe_urls=set(),
                 hedge_delay=0.0,
+                preordered=True,
+                url_hosts=url_hosts,
             )
             if (
                 conn is None

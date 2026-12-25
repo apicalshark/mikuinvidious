@@ -136,3 +136,7 @@
     {% set next_url = ('/bangumi?' ~ base_qs ~ '&page=' ~ (page + 1)) if has_next else '' %}
     {{ m3_pagination(prev_url=prev_url, next_url=next_url) }}
 {% endblock %}
+{% block lowerbody %}
+    <script defer
+            src="/static/themes/modern/dist/js/m3_dropdown.min.js?v={{ asset_version }}"></script>
+{% endblock %}

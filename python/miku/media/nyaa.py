@@ -19,6 +19,10 @@ _TORRENT_ROWS_XPATH = etree.XPath(
 )
 
 
+class NyaaFetchError(RuntimeError):
+    """Raised when Nyaa page-1 fetch or HTML parse fails with raise_on_error=True."""
+
+
 @dataclass
 class NyaaResult:
     id: str = "0"
@@ -98,9 +102,11 @@ def _extract_results(doc) -> list[NyaaResult]:
     return results
 
 
-def _parse_first_page(raw_html: str) -> tuple[int, list[NyaaResult]]:
+def _parse_first_page(raw_html: str, *, raise_on_error: bool = False) -> tuple[int, list[NyaaResult]]:
     doc = _parse_html_document(raw_html)
     if doc is None:
+        if raise_on_error:
+            raise NyaaFetchError("Nyaa page 1 returned empty or unparseable HTML")
         return 1, []
     return _extract_total_pages(doc), _extract_results(doc)
 
@@ -114,12 +120,17 @@ def _parse_pages(pages_html: list[str]) -> list[NyaaResult]:
     return results
 
 
-async def _run_nyaa_parse(fn, *args):
+async def _run_nyaa_parse(fn, *args, **kwargs):
     async with _nyaa_parse_semaphore:
-        return await asyncio.to_thread(fn, *args)
+        return await asyncio.to_thread(fn, *args, **kwargs)
 
 
-async def search_nyaa(query: str, trusted_only: bool = True, max_pages: int = 7) -> list[NyaaResult]:
+async def search_nyaa(
+    query: str,
+    trusted_only: bool = True,
+    max_pages: int = 7,
+    raise_on_error: bool = False,
+) -> list[NyaaResult]:
     """
     Search nyaa.si with automatic page detection and parallel fetching.
     """
@@ -143,18 +154,30 @@ async def search_nyaa(query: str, trusted_only: bool = True, max_pages: int = 7)
                 timeout=15.0,
             )
             if resp.status_code == 404:
+                if raise_on_error and page_num == 1:
+                    raise NyaaFetchError("Nyaa page 1 returned HTTP 404")
                 return None
             resp.raise_for_status()
             return resp.text
+        except NyaaFetchError:
+            raise
         except Exception as e:
             print(f"[Nyaa] Page {page_num} fetch error: {e}")
+            if raise_on_error and page_num == 1:
+                raise NyaaFetchError(f"Nyaa page 1 fetch error: {e}") from e
             return None
 
     first_page_html = await fetch_html(1)
     if not first_page_html:
+        if raise_on_error:
+            raise NyaaFetchError("Nyaa page 1 returned empty response")
         return []
 
-    total_pages, all_results = await _run_nyaa_parse(_parse_first_page, first_page_html)
+    total_pages, all_results = await _run_nyaa_parse(
+        _parse_first_page,
+        first_page_html,
+        raise_on_error=raise_on_error,
+    )
     target_pages = min(total_pages, max_pages)
 
     if target_pages > 1:

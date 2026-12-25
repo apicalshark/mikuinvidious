@@ -246,6 +246,59 @@ class PgcDurlsFallbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(32, qns)
         self.assertIn(16, qns)
 
+    async def test_durl_and_dash_helpers_guard_malformed_payload_types(self):
+        # _cache_durl_entry guards non-list durl, non-str url, and non-list/non-str backup_url
+        for bad_node in (
+            {"durl": {"url": "https://cdn.example/a.mp4"}},
+            {"durl": 123},
+            {"durl": [{"url": 12345}]},
+            {"durl": [{"url": ["https://cdn.example/a.mp4"]}]},
+        ):
+            with self.subTest(bad_node=bad_node):
+                res = await dash_fetch._cache_durl_entry("BV1bad", 0, 64, "720P", bad_node)
+                self.assertIsNone(res)
+
+        with patch.object(dash_fetch, "run_with_breaker", AsyncMock(return_value=None)):
+            ok_res = await dash_fetch._cache_durl_entry(
+                "BV1badbak",
+                0,
+                64,
+                "720P",
+                {"quality": 64, "durl": [{"url": "https://cdn.example/ok.mp4", "backup_url": "not-a-list"}]},
+            )
+            self.assertIsNotNone(ok_res)
+            self.assertEqual(ok_res["quality"], 64)
+
+        # _choose_durl_entry ignores None, non-int, and bool quality entries
+        self.assertIsNone(dash_fetch._choose_durl_entry([{"quality": None}, {"quality": "80"}, {"quality": True}], 64))
+        self.assertEqual(
+            dash_fetch._choose_durl_entry(
+                [{"quality": True, "ext": ".flv"}, {"quality": None}, {"quality": 64, "ext": ".mp4"}],
+                80,
+            ),
+            (64, ".mp4"),
+        )
+
+        # _resolve_durl_download retries with force=True when cached supported_src has only invalid qualities
+        dash_fetch._durl_mem.clear()
+        dash_fetch._durl_mem_put("mikuinv_BV1badqual_0_64", "https://cdn.example/fresh.mp4")
+        self.addCleanup(dash_fetch._durl_mem_delete, "mikuinv_BV1badqual_0_64")
+        with (
+            patch.object(
+                dash_fetch,
+                "fetch_durl_supported_src",
+                AsyncMock(side_effect=[[{"quality": None}], [{"quality": 64, "ext": ".mp4"}]]),
+            ),
+            patch.object(dash_fetch, "run_with_breaker", AsyncMock(return_value=dash_fetch._DASH_REDIS_UNAVAILABLE)),
+        ):
+            url, qn, ext = await dash_fetch._resolve_durl_download(MagicMock(), "BV1badqual", 0, 64)
+        self.assertEqual((url, qn, ext), ("https://cdn.example/fresh.mp4", 64, ".mp4"))
+
+        # _lookup_track returns None when dash is a truthy non-dict
+        for bad_dash in (["bad"], "bad", 123):
+            with self.subTest(bad_dash=bad_dash):
+                self.assertIsNone(dash_fetch._lookup_track({"dash": bad_dash}, "video", 80, 7))
+
     async def test_fetch_single_durl_ugc_passes_active_operator_credentials_and_keeps_pgc_fallback(self):
         from miku.api.credential import Credential
         from miku.api.exceptions import ResponseCodeException

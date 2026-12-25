@@ -105,6 +105,48 @@ class TestLive(unittest.TestCase):
         self.assertEqual(proto_rel["pic"], "//i0.hdslb.com/bfs/live/rel.jpg")
         self.assertEqual(proto_rel["face"], "")
 
+    def test_transform_live_room_guards_non_dict_nested_metadata(self):
+        from miku.media.transformers import transform_live_room
+
+        cases = [
+            {"room_info": ["bad"], "anchor_info": "bad"},
+            {"room_info": 123, "anchor_info": {"base_info": ["bad"]}},
+            {"room_info": "bad", "room_id": 999, "title": "Flat Fallback"},
+        ]
+        for payload in cases:
+            with self.subTest(payload=payload):
+                out = transform_live_room(payload)
+                self.assertIsInstance(out, dict)
+                self.assertIn("room_id", out)
+        flat_out = transform_live_room({"room_info": ["bad"], "room_id": 999, "title": "Flat Fallback"})
+        self.assertEqual(flat_out["room_id"], 999)
+        self.assertEqual(flat_out["title"], "Flat Fallback")
+
+    def test_live_route_handles_malformed_nested_room_metadata(self):
+        import miku.app as miku_app
+        from miku.api import live as api_live
+        from miku.views import live as views_live
+
+        async def _run():
+            with (
+                patch.object(views_live, "cache_minutes", return_value=0),
+                patch.object(
+                    api_live.LiveRoom,
+                    "get_room_info",
+                    AsyncMock(return_value={"room_info": ["bad"], "anchor_info": "bad"}),
+                ),
+                patch.object(
+                    api_live.LiveRoom,
+                    "get_room_play_info",
+                    AsyncMock(return_value={"playurl_info": {"playurl": {"stream": []}}}),
+                ),
+            ):
+                client = miku_app.app.test_client()
+                resp = await client.get("/live/12345")
+                self.assertEqual(resp.status_code, 200)
+
+        asyncio.run(_run())
+
 
 class TestLiveDanmakuPrefiltering(unittest.IsolatedAsyncioTestCase):
     @staticmethod

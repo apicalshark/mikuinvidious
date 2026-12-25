@@ -274,6 +274,60 @@ def _get_or_build_candidate_plan(
     return plan
 
 
+def _prepare_dash_candidates(
+    track: dict,
+    *,
+    compiled_entry: _CompiledDashEntry | None = None,
+    media_type: str | None = None,
+    qn: int | None = None,
+    cid: int | None = None,
+    range_start: int | None = None,
+) -> tuple[list[str], frozenset[str], dict[str, str] | None]:
+    """Resolve and health-order DASH candidate URLs, optionally partitioning range-shy mirrors."""
+    plan: _StaticCandidatePlan | None = None
+    if (
+        compiled_entry is not None
+        and media_type is not None
+        and qn is not None
+        and cid is not None
+        and _dash_candidate_urls is _DEFAULT_DASH_CANDIDATE_URLS
+    ):
+        plan = _get_or_build_candidate_plan(compiled_entry, media_type, qn, cid, track)
+        upstream_urls = plan.upstream_urls
+        if not plan.candidate_pairs:
+            return [], upstream_urls, plan.url_hosts
+        ordered_candidates = _order_urls_by_health(plan.candidate_pairs)
+        url_hosts: dict[str, str] | None = plan.url_hosts
+    else:
+        upstream_urls = _dash_upstream_urls(track)
+        raw_candidates = _dash_candidate_urls(track)
+        if not raw_candidates:
+            return [], upstream_urls, None
+        ordered_candidates = _order_urls_by_health(raw_candidates)
+        url_hosts = None
+
+    has_pairs = bool(ordered_candidates and isinstance(ordered_candidates[0], tuple))
+    if range_start is None:
+        urls = [u for u, _ in ordered_candidates] if has_pairs else list(ordered_candidates)
+        return urls, upstream_urls, url_hosts
+
+    non_shy: list[str] = []
+    shy: list[str] = []
+    if has_pairs:
+        for u, cand_host in ordered_candidates:
+            if _mirror_range_shy_at(cand_host, range_start):
+                shy.append(u)
+            else:
+                non_shy.append(u)
+    else:
+        for u in ordered_candidates:
+            if _mirror_range_shy_at(urlparse(u).hostname or "", range_start):
+                shy.append(u)
+            else:
+                non_shy.append(u)
+    return non_shy + shy, upstream_urls, url_hosts
+
+
 # ---------------------------------------------------------------------------
 # Playback keep-alive pool
 # ---------------------------------------------------------------------------
@@ -1579,6 +1633,7 @@ async def _retry_proxy_with_fresh_playurl(
     mirror_budget=None,
     *,
     forbidden_403_hosts: set[str] | None = None,
+    range_start: int | None = None,
 ):
     """One fresh-playurl retry for a 403-swept track (official player recovery).
 
@@ -1595,12 +1650,21 @@ async def _retry_proxy_with_fresh_playurl(
     fresh_data = await _refresh_dash_data(vid, idx)
     if not has_valid_dash_tracks(fresh_data):
         return None
-    track = _lookup_track(fresh_data, media_type, qn, cid)
+    fresh_entry = _dash_mem_get_entry_for_data(_dash_cache_key(vid, idx), fresh_data)
+    if fresh_entry is not None and _lookup_track is _DEFAULT_LOOKUP_TRACK:
+        track = fresh_entry.lookup_track(media_type, qn, cid)
+    else:
+        track = _lookup_track(fresh_data, media_type, qn, cid)
     if not track:
         return None
-    new_upstream_urls = _dash_upstream_urls(track)
-    new_urls = _order_urls_by_health(_dash_candidate_urls(track))
-    new_urls, verified_safe = await _filter_eager_safe_dash_urls(new_urls, upstream_urls=new_upstream_urls)
+    new_urls, new_upstream_urls, url_hosts = _prepare_dash_candidates(
+        track,
+        compiled_entry=fresh_entry,
+        media_type=media_type,
+        qn=qn,
+        cid=cid,
+        range_start=range_start,
+    )
     if not new_urls:
         return None
     old_stamp = _playurl_url_expiry(old_urls[0]) if old_urls else None
@@ -1620,8 +1684,10 @@ async def _retry_proxy_with_fresh_playurl(
             mirror_budget=mirror_budget,
             forbidden_403_hosts=forbidden_403_hosts,
             upstream_urls=new_upstream_urls,
-            verified_safe_urls=verified_safe,
+            verified_safe_urls=set(),
             hedge_delay=_get_dash_hedge_delay(),
+            preordered=True,
+            url_hosts=url_hosts,
         )
     except _DashUpstreamError as exc:
         print(f"[DashProxy] {label} fresh playurl also failed: {exc}")
@@ -1742,36 +1808,16 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
                 warm_resp.headers["X-Dash-Warmup"] = "HIT"
                 return warm_resp
 
-        plan: _StaticCandidatePlan | None = None
-        if compiled_entry is not None and _dash_candidate_urls is _DEFAULT_DASH_CANDIDATE_URLS:
-            plan = _get_or_build_candidate_plan(compiled_entry, media_type, qn, cid, track)
-            upstream_urls = plan.upstream_urls
-            if not plan.candidate_pairs:
-                return Response("Not Found: track has no URL", status=404)
-            ordered_candidates = _order_urls_by_health(plan.candidate_pairs)
-        else:
-            upstream_urls = _dash_upstream_urls(track)
-            raw_candidates = _dash_candidate_urls(track)
-            if not raw_candidates:
-                return Response("Not Found: track has no URL", status=404)
-            ordered_candidates = _order_urls_by_health(raw_candidates)
-
-        want = parsed_range[0]
-        non_shy: list[str] = []
-        shy: list[str] = []
-        if ordered_candidates and isinstance(ordered_candidates[0], tuple):
-            for u, cand_host in ordered_candidates:
-                if _mirror_range_shy_at(cand_host, want):
-                    shy.append(u)
-                else:
-                    non_shy.append(u)
-        else:
-            for u in ordered_candidates:
-                if _mirror_range_shy_at(urlparse(u).hostname or "", want):
-                    shy.append(u)
-                else:
-                    non_shy.append(u)
-        urls = non_shy + shy
+        urls, upstream_urls, url_hosts = _prepare_dash_candidates(
+            track,
+            compiled_entry=compiled_entry,
+            media_type=media_type,
+            qn=qn,
+            cid=cid,
+            range_start=parsed_range[0],
+        )
+        if not urls:
+            return Response("Not Found: track has no URL", status=404)
         proxy_url = Network.get_media_proxy()
         verified_safe_urls: set[str] = set()
         probe_sample = None
@@ -1824,7 +1870,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
                 verified_safe_urls=verified_safe_urls,
                 hedge_delay=_get_dash_hedge_delay(),
                 preordered=True,
-                url_hosts=plan.url_hosts if plan is not None else None,
+                url_hosts=url_hosts,
             )
         except _DashUpstreamError as exc:
             if exc.all_unsafe:
@@ -1855,12 +1901,13 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
                 attempt_timeout=DASH_PLAYBACK_ATTEMPT_TIMEOUT,
                 mirror_budget=DASH_PLAYBACK_MIRROR_BUDGET,
                 forbidden_403_hosts=seen_403_hosts,
+                range_start=parsed_range[0],
             )
             if retry is None:
                 return Response("Upstream error", status=502)
             (conn, resp_headers, used_url, content_length, content_range), urls, track = retry
 
-        host = (plan.url_hosts.get(used_url) if plan is not None else None) or urlparse(used_url).hostname or "-"
+        host = (url_hosts.get(used_url) if url_hosts is not None else None) or urlparse(used_url).hostname or "-"
         pending = [u for u in urls if u != used_url]
         if resp_headers.status_code == 200:
             orig_range = None

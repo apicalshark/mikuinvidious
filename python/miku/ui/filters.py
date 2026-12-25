@@ -63,10 +63,30 @@ def _unwrap_proxy_pic_url(url):
     return f"https://{rest}"
 
 
+def _build_pic_resize_suffix(width, height=None, crop: bool = False) -> str:
+    try:
+        w = int(width)
+    except TypeError, ValueError:
+        return ""
+    if w <= 0:
+        return ""
+    parts = [f"{w}w"]
+    if height is not None:
+        try:
+            h = int(height)
+        except TypeError, ValueError:
+            h = 0
+        if h > 0:
+            parts.append(f"{h}h")
+    if crop:
+        parts.append("1c")
+    return f"@{'_'.join(parts)}.webp"
+
+
 def _signed_resized_pic_url(url, suffix: str) -> str:
     unwrapped = _unwrap_proxy_pic_url(url)
     resized = _append_bili_resize_suffix(unwrapped, suffix)
-    if unwrapped != url and resized == unwrapped:
+    if unwrapped != url and resized == unwrapped and is_allowed_url_host(unwrapped, ALLOWED_PROXY_DOMAINS) is None:
         return url
     return build_signed_pic_url(resized)
 
@@ -137,6 +157,14 @@ def __jinja2_filter_pic_pendant(url):
 @app.template_filter("pic_backdrop")
 def __jinja2_filter_pic_backdrop(url):
     return _signed_resized_pic_url(url, _PIC_BACKDROP_SUFFIX)
+
+
+@app.template_filter("pic_resized")
+def __jinja2_filter_pic_resized(url, width, height=None, crop=False):
+    suffix = _build_pic_resize_suffix(width, height=height, crop=bool(crop))
+    if not suffix:
+        return build_signed_pic_url(url)
+    return _signed_resized_pic_url(url, suffix)
 
 
 @app.template_filter("danmaku_url")

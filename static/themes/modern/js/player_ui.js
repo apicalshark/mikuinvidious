@@ -1192,6 +1192,26 @@
       if (!isAudio && resetTimer !== false) scheduleIdle();
     }
 
+    function isIdleBlocked() {
+      return (
+        video.paused ||
+        video.ended ||
+        settingsOpen ||
+        shortcutsOpen ||
+        captionsOpen ||
+        chaptersOpen ||
+        drawerOpen ||
+        mobileSheetOpen ||
+        isContextMenuOpen() ||
+        scrubPointerId !== null ||
+        volumePointerId !== null ||
+        mobileVolumePointerId !== null ||
+        swipeMode !== null ||
+        pointerInBar ||
+        upNextOpen
+      );
+    }
+
     function hideControls() {
       if (!bottomBar || isAudio) return;
       if (screenLocked) {
@@ -1202,24 +1222,7 @@
         showControls(false);
         return;
       }
-      if (
-        video.paused ||
-        video.ended ||
-        settingsOpen ||
-        shortcutsOpen ||
-        captionsOpen ||
-        chaptersOpen ||
-        drawerOpen ||
-        mobileSheetOpen ||
-        scrubPointerId !== null ||
-        volumePointerId !== null ||
-        mobileVolumePointerId !== null ||
-        swipeMode !== null ||
-        pointerInBar ||
-        upNextOpen
-      ) {
-        return;
-      }
+      if (isIdleBlocked()) return;
       bottomBar.removeAttribute("data-visible");
       syncLockBtnVisibility(false);
       root.setAttribute("data-idle", "");
@@ -1230,26 +1233,7 @@
         clearTimeout(idleTimer);
         idleTimer = null;
       }
-      if (
-        isAudio ||
-        screenLocked ||
-        video.paused ||
-        video.ended ||
-        settingsOpen ||
-        shortcutsOpen ||
-        captionsOpen ||
-        chaptersOpen ||
-        drawerOpen ||
-        mobileSheetOpen ||
-        upNextOpen ||
-        scrubPointerId !== null ||
-        volumePointerId !== null ||
-        mobileVolumePointerId !== null ||
-        swipeMode !== null ||
-        pointerInBar
-      ) {
-        return;
-      }
+      if (isAudio || screenLocked || isIdleBlocked()) return;
       idleTimer = setTimeout(() => {
         idleTimer = null;
         hideControls();
@@ -1926,7 +1910,7 @@
       svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
       svg.setAttribute("preserveAspectRatio", "none");
       svg.setAttribute("aria-hidden", "true");
-      svg.className = "w-full h-full block";
+      svg.setAttribute("class", "w-full h-full block");
       const path = document.createElementNS(svgNS, "path");
       path.setAttribute("d", pathD);
       path.setAttribute("fill", "var(--player-primary, #ff97b5)");
@@ -3474,16 +3458,29 @@
         closeCaptions,
         isChaptersOpen: () => chaptersOpen,
         closeChapters,
+        signal,
+        onClose: scheduleIdle,
       });
       return contextMenuCtrl;
     }
 
+    function syncOverlay(el, on) {
+      if (el) window.helpers?.[on ? "registerOverlay" : "unregisterOverlay"]?.(el);
+    }
+
     function closeContextMenu(restoreFocus) {
+      if (!isContextMenuOpen()) return;
       contextMenuCtrl?.close(restoreFocus);
+      scheduleIdle();
     }
 
     function openContextMenu(clientX, clientY, invoker) {
       if (!contextMenuEl || !root) return;
+      root.removeAttribute("data-idle");
+      if (idleTimer) {
+        clearTimeout(idleTimer);
+        idleTimer = null;
+      }
       withMenus(() => {
         getContextMenuCtrl()?.open(clientX, clientY, invoker);
       });
@@ -4057,6 +4054,7 @@
       }
       if (shortcutsOpen) closeShortcuts(false);
       if (chaptersOpen) closeChapters(false);
+      closeContextMenu(false);
       if (!isCap && captionsOpen && !mobileSheetOpen) closeCaptions();
       if (isCap && settingsOpen && !mobileSheetOpen) closeSettings();
       mobileSheetMode = nextMode;
@@ -4116,7 +4114,7 @@
       mobileSheet.classList.add("flex");
       mobileSheet.inert = false;
       mobileSheetOpen = true;
-      window.helpers?.registerOverlay?.(mobileSheet);
+      syncOverlay(mobileSheet, true);
       (getFocusables(mobileSheet)[0] || mobileSheetClose || mobileSheetPanel)?.focus?.();
     }
 
@@ -4131,7 +4129,7 @@
       mobileSheet.classList.remove("flex");
       mobileSheet.inert = true;
       mobileSheetOpen = false;
-      window.helpers?.unregisterOverlay?.(mobileSheet);
+      syncOverlay(mobileSheet, false);
       mobileSheetMode = "settings";
       settingsOpen = false;
       captionsOpen = false;
@@ -4224,6 +4222,7 @@
       if (settingsOpen) closeSettings();
       if (captionsOpen) closeCaptions();
       if (shortcutsOpen) closeShortcuts(false);
+      closeContextMenu(false);
       showControls(false);
       syncActiveChapter(video.currentTime, false);
       chaptersMenu.classList.remove("hidden");
@@ -4269,6 +4268,7 @@
         getCaptionsMenuCtrl()?.buildCaptionsMenu();
         if (settingsOpen) closeSettings();
         if (chaptersOpen) closeChapters(false);
+        closeContextMenu(false);
         captionsMenuInvoker = null;
         showControls(false);
         syncCaptionsState();
@@ -4311,6 +4311,7 @@
       if (shortcutsOpen) closeShortcuts(false);
       if (captionsOpen) closeCaptions();
       if (chaptersOpen) closeChapters(false);
+      closeContextMenu(false);
       menuInvoker = null;
       showControls(false);
       syncSpeedMenu();
@@ -4377,6 +4378,7 @@
       shortcutsOpen = true;
       if (settingsOpen) closeSettings();
       if (chaptersOpen) closeChapters(false);
+      closeContextMenu(false);
       shortcutsInvoker = document.activeElement instanceof Element ? document.activeElement : null;
       showControls(false);
       scheduleIdle();
@@ -4385,6 +4387,7 @@
         shortcutsModal.classList.add("flex", "opacity-100", "pointer-events-auto");
         shortcutsPanel?.classList.add("backdrop-blur-md");
         shortcutsModal.inert = false;
+        syncOverlay(shortcutsModal, true);
         shortcutsCloseBtn?.focus?.();
       } else {
         withMenus((mod) => {
@@ -4395,6 +4398,7 @@
           }
           helpDialog.hidden = false;
           helpDialog.classList.remove("hidden");
+          syncOverlay(helpDialog, true);
           helpDialog.querySelector("[data-shortcuts-close]")?.focus?.();
         });
       }
@@ -4408,9 +4412,11 @@
         shortcutsModal.classList.remove("flex", "opacity-100", "pointer-events-auto");
         shortcutsPanel?.classList.remove("backdrop-blur-md");
         shortcutsModal.inert = true;
+        syncOverlay(shortcutsModal, false);
       } else if (helpDialog) {
         helpDialog.hidden = true;
         helpDialog.classList.add("hidden");
+        syncOverlay(helpDialog, false);
       }
       shortcutsOpen = false;
       const invoker = shortcutsInvoker;
@@ -5739,9 +5745,15 @@
       let cachedGestureRect = null;
       let pendingTouchX = null;
       let pendingTouchY = null;
+      let suppressGesturePointerUp = false;
 
       const hasOpenOverlay = () =>
-        shortcutsOpen || settingsOpen || mobileSheetOpen || captionsOpen || chaptersOpen;
+        shortcutsOpen ||
+        settingsOpen ||
+        mobileSheetOpen ||
+        captionsOpen ||
+        chaptersOpen ||
+        isContextMenuOpen();
 
       const clearLongPress = () => {
         if (longPressTimer) {
@@ -5887,38 +5899,13 @@
       );
 
       if (contextMenuEl) {
-        contextMenuEl.addEventListener("click", (e) => e.stopPropagation(), { signal });
-        contextMenuEl.addEventListener("pointerdown", (e) => e.stopPropagation(), { signal });
-        contextMenuEl.addEventListener(
-          "keydown",
-          (e) => {
-            if (!isContextMenuOpen()) return;
-            const items = Array.from(contextMenuEl.querySelectorAll("button:not(:disabled)"));
-            if (!items.length) return;
-            const idx = items.indexOf(document.activeElement);
-            if (e.key === "ArrowDown") {
-              e.preventDefault();
-              items[(idx + 1) % items.length].focus();
-            } else if (e.key === "ArrowUp") {
-              e.preventDefault();
-              items[(idx - 1 + items.length) % items.length].focus();
-            } else if (e.key === "Home") {
-              e.preventDefault();
-              items[0].focus();
-            } else if (e.key === "End") {
-              e.preventDefault();
-              items[items.length - 1].focus();
-            } else if (e.key === "Escape") {
-              e.preventDefault();
-              closeContextMenu(true);
-            }
-          },
-          { signal }
-        );
         document.addEventListener(
           "pointerdown",
           (e) => {
             if (isContextMenuOpen() && !contextMenuEl.contains(e.target)) {
+              suppressGesturePointerUp = Boolean(
+                e.target === gestureLayer || gestureLayer.contains?.(e.target)
+              );
               closeContextMenu(false);
             }
           },
@@ -5999,6 +5986,7 @@
       gestureLayer.addEventListener(
         "pointercancel",
         (e) => {
+          suppressGesturePointerUp = false;
           if (e.pointerType !== "touch" || touchPointerId !== e.pointerId) return;
           resetTouchGesture(false);
         },
@@ -6008,6 +5996,12 @@
       gestureLayer.addEventListener(
         "pointerup",
         (e) => {
+          if (suppressGesturePointerUp || isContextMenuOpen()) {
+            suppressGesturePointerUp = false;
+            if (e.pointerType === "touch") resetTouchGesture(false);
+            closeContextMenu(false);
+            return;
+          }
           if (shortcutsOpen) {
             if (e.pointerType === "touch") resetTouchGesture(false);
             closeShortcuts(true);
@@ -6612,7 +6606,7 @@
         lastBufferedStart = lastBufferedEnd = -1;
         if (drawerOpen) closeDrawer(false);
         restoreDrawerContent();
-        if (mobileSheet) window.helpers?.unregisterOverlay?.(mobileSheet);
+        syncOverlay(mobileSheet, false);
         ac.abort();
         if (idleTimer) clearTimeout(idleTimer);
         if (stallTimer) clearTimeout(stallTimer);
@@ -6620,7 +6614,9 @@
         if (clickTimer) clearTimeout(clickTimer);
         hideResumeToast();
         hideUpNext();
+        syncOverlay(shortcutsModal, false);
         if (helpDialog) {
+          syncOverlay(helpDialog, false);
           if (typeof helpDialog.remove === "function") {
             helpDialog.remove();
           } else if (

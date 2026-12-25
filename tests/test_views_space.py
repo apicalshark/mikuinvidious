@@ -1697,6 +1697,68 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
         get_mock.assert_not_awaited()
         self.assertGreaterEqual(set_mock.await_count, 1)
 
+    async def test_author_view_validates_uinfo_recovers_falls_back_to_stale_and_hardens_macro(self):
+        from miku.state import render_template_with_theme
+
+        # 1. Invalid uinfo (None, [], {}) with failed recovery and no stale cache returns themed error.html (500)
+        for bad_uinfo in (None, [], {}):
+            with self.subTest(bad_uinfo=bad_uinfo):
+                with (
+                    patch.object(views_space, "cache_minutes", return_value=0),
+                    patch.object(user.User, "get_user_info", AsyncMock(return_value=bad_uinfo)),
+                    patch.object(user.User, "get_articles", AsyncMock(return_value={"articles": []})),
+                ):
+                    client = app.test_client()
+                    resp = await client.get("/author/12345")
+                    body = await resp.get_data(as_text=True)
+                self.assertEqual(resp.status_code, 500)
+                self.assertIn("Space load failed", body)
+
+        # 2. Transient empty/non-dict uinfo recovers via singleflight profile recovery -> HTTP 200
+        recovered_uinfo = {"mid": 12345, "name": "Recovered Author", "face": "", "sign": ""}
+        with (
+            patch.object(views_space, "cache_minutes", return_value=0),
+            patch.object(user.User, "get_user_info", AsyncMock(side_effect=[[], recovered_uinfo])),
+            patch.object(user.User, "get_articles", AsyncMock(return_value={"articles": []})),
+        ):
+            client = app.test_client()
+            resp_rec = await client.get("/author/12345")
+            body_rec = await resp_rec.get_data(as_text=True)
+        self.assertEqual(resp_rec.status_code, 200)
+        self.assertIn("Recovered Author", body_rec)
+
+        # 3. Failed recovery falls back to stale cache with X-Cache: STALE and X-Degraded headers
+        stale_payload = {
+            "uinfo": {"mid": 12345, "name": "Stale Author", "face": "", "sign": ""},
+            "uarticles": {"articles": []},
+        }
+        with (
+            patch.object(views_space, "cache_minutes", return_value=15),
+            patch.object(views_space, "cache_get", AsyncMock(return_value=None)),
+            patch.object(views_space, "cache_get_stale", AsyncMock(return_value=(stale_payload, True))),
+            patch.object(user.User, "get_user_info", AsyncMock(return_value=None)),
+            patch.object(user.User, "get_articles", AsyncMock(return_value={"articles": []})),
+        ):
+            client = app.test_client()
+            resp_stale = await client.get("/author/12345")
+            body_stale = await resp_stale.get_data(as_text=True)
+        self.assertEqual(resp_stale.status_code, 200)
+        self.assertEqual(resp_stale.headers.get("X-Cache"), "STALE")
+        self.assertEqual(resp_stale.headers.get("X-Degraded"), "risk-control")
+        self.assertIn("Stale Author", body_stale)
+
+        # 4. Rendering author.html (creator_head_meta + creator_profile_header) with None or [] never raises UndefinedError
+        for non_dict in (None, [], {"mid": 1, "name": "Ok", "level_info": ["bad"]}):
+            with self.subTest(macro_uinfo=non_dict):
+                async with app.test_request_context("/author/12345"):
+                    rendered = await render_template_with_theme(
+                        "author.html",
+                        uinfo=non_dict,
+                        uarts={"articles": [], "count": 0, "pn": 1, "ps": 20},
+                        sort="publish_time",
+                    )
+                self.assertIn("MikuInvidious", rendered)
+
     async def test_author_view_combines_equal_ttl_writes_and_overlaps_distinct_ttl_writes(self):
         import asyncio
 

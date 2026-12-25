@@ -494,7 +494,7 @@ assert.strictEqual(s3.cookieWrites[1], "m3_seed=; max-age=0; path=/; SameSite=La
         self.assertIn('"--player-primary"', js)
         self.assertIn('"--player-on-primary"', js)
 
-        player_css = (ROOT / "static" / "themes" / "modern" / "css" / "player.css").read_text(encoding="utf-8")
+        player_css = (ROOT / "static" / "themes" / "modern" / "css" / "player-input.css").read_text(encoding="utf-8")
         self.assertIn("var(--player-primary", player_css)
         self.assertIn("#miku-player", player_css)
         self.assertIn("#quality-list button.active", player_css)

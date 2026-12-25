@@ -7,6 +7,7 @@ import asyncio
 import html as html_lib
 import json
 import re
+import weakref
 from urllib.parse import parse_qs, urlencode, urlparse
 
 from bs4 import BeautifulSoup
@@ -24,9 +25,30 @@ _SAFE_COLOR_RE = re.compile(r"^(?:#[0-9a-fA-F]{3,8}|[a-zA-Z]{1,24})$")
 _CSS_VAR_FALLBACK_RE = re.compile(r"^var\(\s*--[a-zA-Z0-9_-]+\s*,\s*([^)]+?)\s*\)$")
 _SAFE_LANG_RE = re.compile(r"^[a-zA-Z0-9_+-]+$")
 _PANDOC_TIMEOUT = 30.0
+_pandoc_semaphores: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, tuple[int, asyncio.Semaphore]] = (
+    weakref.WeakKeyDictionary()
+)
 
 
-def _rewrite_bilibili_link(raw_url: str) -> str:
+def _get_pandoc_semaphore() -> asyncio.Semaphore:
+    from miku.state import appconf
+
+    render_conf = appconf.get("render") if isinstance(appconf, dict) else None
+    raw_limit = render_conf.get("pandoc_max_concurrent", 2) if isinstance(render_conf, dict) else 2
+    try:
+        limit = max(1, int(raw_limit))
+    except TypeError, ValueError:
+        limit = 2
+    loop = asyncio.get_running_loop()
+    entry = _pandoc_semaphores.get(loop)
+    if entry is None or entry[0] != limit:
+        sem = asyncio.Semaphore(limit)
+        _pandoc_semaphores[loop] = (limit, sem)
+        return sem
+    return entry[1]
+
+
+def _rewrite_bilibili_link(raw_url: str) -> str | None:
     """Rewrite bilibili.com links to tracking-free local paths while preserving fragments."""
     if not raw_url:
         return raw_url
@@ -40,7 +62,7 @@ def _rewrite_bilibili_link(raw_url: str) -> str:
         return raw_url
     is_shortlink, shortlink_path = rewrite_parsed_shortlink(parsed)
     if is_shortlink:
-        return shortlink_path if shortlink_path is not None else raw_url
+        return shortlink_path
     if not is_bilibili_domain(parsed.hostname or ""):
         return raw_url
 
@@ -384,7 +406,8 @@ def opus_modules_to_html(modules):
 
                         if url:
                             rewritten_url = _rewrite_bilibili_link(str(url))
-                            text_html = f'<a href="{html_lib.escape(rewritten_url, quote=True)}">{text_html}</a>'
+                            if rewritten_url:
+                                text_html = f'<a href="{html_lib.escape(rewritten_url, quote=True)}">{text_html}</a>'
 
                         p_content += text_html
 
@@ -490,7 +513,11 @@ def article_to_html(article_text):
         # Handle links
         if child.name == "a":
             if child.has_attr("href"):
-                child["href"] = _rewrite_bilibili_link(child["href"])
+                rewritten_href = _rewrite_bilibili_link(child["href"])
+                if rewritten_href is None:
+                    child.unwrap()
+                    continue
+                child["href"] = rewritten_href
             # Keep only href
             href = child.get("href", "#")
             child.attrs = {"href": href}
@@ -587,21 +614,27 @@ def get_pandoc_format_meta(dest_fmt: str) -> tuple[str, str, bool]:
     return PANDOC_FORMAT_META.get(dest_fmt, _DEFAULT_PANDOC_FORMAT_META)
 
 
-async def article_to_any(article_text, dest_fmt):
+async def article_to_any(article_text, dest_fmt, *, pre_parsed_html: str | None = None):
     if dest_fmt not in ALLOWED_PANDOC_FORMATS:
         raise ValueError(f"Unsupported output format: {dest_fmt}")
 
     _content_type, _ext, is_binary = get_pandoc_format_meta(dest_fmt)
     empty_result = b"" if is_binary else ""
 
+    html_input = (
+        pre_parsed_html if pre_parsed_html is not None else await asyncio.to_thread(article_to_html, article_text)
+    )
+    encoded_input = html_input.encode("utf-8")
+
     cmd = ["pandoc", "-f", "html", "-t", dest_fmt, "-"]
     p = None
     try:
-        p = await asyncio.create_subprocess_exec(
-            *cmd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
-        )
-        async with asyncio.timeout(_PANDOC_TIMEOUT):
-            stdout, stderr = await p.communicate(input=article_to_html(article_text).encode("utf-8"))
+        async with _get_pandoc_semaphore():
+            p = await asyncio.create_subprocess_exec(
+                *cmd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+            )
+            async with asyncio.timeout(_PANDOC_TIMEOUT):
+                stdout, stderr = await p.communicate(input=encoded_input)
         if p.returncode != 0:
             print(f"[Pandoc] Error converting article: {stderr.decode('utf-8', errors='replace')}")
             return empty_result

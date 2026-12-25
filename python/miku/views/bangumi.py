@@ -18,7 +18,7 @@ from miku.api.bvid import av2bv
 from miku.api.exceptions import ArgsException
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
 from miku.core.singleflight import SingleflightGroup
-from miku.media.nyaa import search_nyaa
+from miku.media.nyaa import NyaaFetchError, search_nyaa
 from miku.services.pgc import (
     get_pgc_season_by_ep,
     get_pgc_season_by_ssid,
@@ -539,6 +539,7 @@ async def bangumi_play(ep_id):
 # scrapes, so structured results are cached by season and concurrent misses
 # share one in-flight build (singleflight); sidebar HTML is rendered per request.
 NYAA_CACHE_TTL = 3600
+NYAA_EMPTY_CACHE_TTL = 300
 _nyaa_sf: SingleflightGroup[tuple[dict | None, bool]] = SingleflightGroup(cancel_on_empty=False)
 
 
@@ -554,6 +555,14 @@ def _is_valid_nyaa_data(data) -> bool:
         and isinstance(data.get("search_query"), str)
         and isinstance(data.get("is_fallback"), bool)
     )
+
+
+def _is_fresh_nyaa_cache(data, *, now: float | None = None) -> bool:
+    if not _is_valid_nyaa_data(data):
+        return False
+    is_empty = not data["collection_torrents"] and not data["ep_torrents"]
+    max_age = NYAA_EMPTY_CACHE_TTL if is_empty else NYAA_CACHE_TTL
+    return is_entry_within_ttl(data, max_age, now=now)
 
 
 async def _render_nyaa_response_payload(data: dict) -> dict:
@@ -584,11 +593,12 @@ async def bangumi_nyaa_api(ssid):
             max(NYAA_CACHE_TTL, bangumi_ttl),
         )
         now = time.time()
-        cached = raw_nyaa if is_entry_within_ttl(raw_nyaa, NYAA_CACHE_TTL, now=now) else None
+        cached = raw_nyaa if _is_fresh_nyaa_cache(raw_nyaa, now=now) else None
         prefetched_bg = raw_bg if is_entry_within_ttl(raw_bg, bangumi_ttl, now=now) else None
     else:
-        cached = await shared.cache_get(cache_key, NYAA_CACHE_TTL)
-    if _is_valid_nyaa_data(cached):
+        raw_nyaa = await shared.cache_get(cache_key, NYAA_CACHE_TTL)
+        cached = raw_nyaa if _is_fresh_nyaa_cache(raw_nyaa) else None
+    if cached is not None:
         return jsonify(await _render_nyaa_response_payload(cached))
 
     try:
@@ -654,18 +664,29 @@ async def _build_nyaa_data(ssid, cache_key, *, prefetched_bg=_UNSET) -> tuple[di
     final_query = f"{simplified_query} {cn_tags}"
 
     # 3. Run the search
+    had_upstream_error = False
+
+    async def _run_search(query: str, *, trusted_only: bool) -> list:
+        nonlocal had_upstream_error
+        try:
+            return await search_nyaa(query, trusted_only=trusted_only, max_pages=3, raise_on_error=True)
+        except NyaaFetchError as exc:
+            had_upstream_error = True
+            print(f"[Bangumi] nyaa search error for ss{ssid}: {exc}")
+            return []
+
     # First attempt: simplified title + Chinese tags + trusted-only results
-    torrents = await search_nyaa(final_query, trusted_only=True, max_pages=3)
+    torrents = await _run_search(final_query, trusted_only=True)
     is_fallback = False
 
     if not torrents:
         # Second attempt: include untrusted results (many sub groups are not Trusted)
-        torrents = await search_nyaa(final_query, trusted_only=False, max_pages=3)
+        torrents = await _run_search(final_query, trusted_only=False)
         is_fallback = True
 
     if not torrents and simplified_query != search_query:
         # Third attempt: full title without tags (last-resort fallback)
-        torrents = await search_nyaa(search_query, trusted_only=False, max_pages=3)
+        torrents = await _run_search(search_query, trusted_only=False)
 
     # 4. Classification and filtering logic
     def is_chinese_resource(title):
@@ -764,7 +785,8 @@ async def _build_nyaa_data(ssid, cache_key, *, prefetched_bg=_UNSET) -> tuple[di
         "search_query": search_query,
         "is_fallback": is_fallback,
     }
-    cacheable = bool(torrents)
+    cacheable = bool(torrents) or not had_upstream_error
     if cacheable:
-        await shared.cache_set(cache_key, nyaa_data, NYAA_CACHE_TTL)
+        ttl = NYAA_CACHE_TTL if torrents else NYAA_EMPTY_CACHE_TTL
+        await shared.cache_set(cache_key, nyaa_data, ttl)
     return nyaa_data, cacheable

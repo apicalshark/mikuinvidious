@@ -472,3 +472,170 @@ for (const id of prefOnlyIds) {{
 assert.ok(win.MikuThemes && typeof win.MikuThemes.setThemeModeSync === "function");
 """
         assert_node_script(self, script)
+
+    def test_ring_offset_colors_match_surfaces(self):
+        base_html = BASE_HTML.read_text(encoding="utf-8")
+        self.assertIn("focus:ring-offset-background", base_html)
+
+        tw_css = (ROOT / "static" / "themes" / "modern" / "css" / "tailwind-input.css").read_text(encoding="utf-8")
+        self.assertIn('[class*="ring-offset-"]', tw_css)
+        self.assertIn("--tw-ring-offset-color: var(--md-sys-color-surface);", tw_css)
+
+        pref_js = PREFERENCES_JS.read_text(encoding="utf-8")
+        self.assertGreaterEqual(pref_js.count("ring-offset-surface-container"), 2)
+
+    def test_cookie_dropdowns_do_not_respawn_and_expire_default_cookies(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+
+function runPreferencesEnv({{ initialCookies = "", initialLs = {{}}, defaultBiliLocale = "off" }} = {{}}) {{
+  const storageMap = new Map(Object.entries(initialLs));
+  const localStorageMock = {{
+    getItem(k) {{ return storageMap.has(k) ? storageMap.get(k) : null; }},
+    setItem(k, v) {{ storageMap.set(k, String(v)); }},
+    removeItem(k) {{ storageMap.delete(k); }},
+  }};
+
+  let cookieStore = initialCookies;
+  const cookieWrites = [];
+  const dropdownConfigs = new Map();
+
+  const biliLocaleEl = {{
+    id: "bili_locale_dropdown",
+    dataset: {{ defaultBiliLocale }},
+  }};
+
+  const doc = {{
+    readyState: "complete",
+    documentElement: {{
+      lang: "en",
+      classList: {{ add() {{}}, remove() {{}}, contains() {{ return false; }}, toggle() {{}} }},
+    }},
+    body: {{ childNodes: [] }},
+    get cookie() {{ return cookieStore; }},
+    set cookie(val) {{
+      cookieWrites.push(String(val));
+      const pair = String(val).split(";")[0];
+      const eq = pair.indexOf("=");
+      const k = pair.slice(0, eq);
+      const v = pair.slice(eq + 1);
+      const map = new Map(
+        cookieStore
+          .split(";")
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map((s) => {{
+            const i = s.indexOf("=");
+            return [s.slice(0, i), s.slice(i + 1)];
+          }})
+      );
+      if (/max-age=0/i.test(String(val))) map.delete(k);
+      else map.set(k, v);
+      cookieStore = Array.from(map.entries()).map(([mk, mv]) => mk + "=" + mv).join("; ");
+    }},
+    getElementById(id) {{
+      if (id === "bili_locale_dropdown") return biliLocaleEl;
+      return null;
+    }},
+    querySelector() {{ return null; }},
+    querySelectorAll() {{ return []; }},
+    addEventListener() {{}},
+  }};
+
+  const ctx = {{
+    console,
+    Date,
+    Math,
+    Number,
+    String,
+    Array,
+    Object,
+    JSON,
+    encodeURIComponent,
+    decodeURIComponent,
+    setTimeout,
+    clearTimeout,
+    document: doc,
+    location: {{ protocol: "https:", hostname: "miku.example", pathname: "/preferences" }},
+    localStorage: localStorageMock,
+    I18n: {{ t: (s) => s }},
+    Node: {{ TEXT_NODE: 3, ELEMENT_NODE: 1 }},
+    addEventListener() {{}},
+    matchMedia: () => ({{ matches: false, addEventListener() {{}} }}),
+  }};
+  ctx.window = ctx;
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+  ctx.helpers = ctx.window.helpers;
+  ctx.window.helpers.initM3Dropdown = (cfg) => {{
+    dropdownConfigs.set(cfg.dropdownId, cfg);
+  }};
+  vm.runInContext(fs.readFileSync({str(THEMES_JS)!r}, "utf8"), ctx);
+  vm.runInContext(fs.readFileSync({str(PREFERENCES_JS)!r}, "utf8"), ctx);
+
+  return {{
+    storageMap,
+    cookieWrites,
+    getCookieStore: () => cookieStore,
+    dropdownConfigs,
+  }};
+}}
+
+// 1. Cleared cookies with stale localStorage must NOT respawn cookies on load
+const env1 = runPreferencesEnv({{
+  initialCookies: "",
+  initialLs: {{
+    preferred_codec: encodeURIComponent(JSON.stringify("hevc")),
+    live_backend: encodeURIComponent(JSON.stringify("hls")),
+    bili_locale: encodeURIComponent(JSON.stringify("ja")),
+  }},
+  defaultBiliLocale: "off",
+}});
+assert.strictEqual(env1.cookieWrites.length, 0, "Passive load must not respawn cookies from stale localStorage");
+assert.strictEqual(env1.dropdownConfigs.get("preferred_codec_dropdown").initialValue, "auto");
+assert.strictEqual(env1.dropdownConfigs.get("live_backend_dropdown").initialValue, "auto");
+assert.strictEqual(env1.dropdownConfigs.get("bili_locale_dropdown").initialValue, "off");
+
+// 2. Selecting non-default writes cookie & storage; reverting preferred_codec/live_backend to auto clears both
+env1.dropdownConfigs.get("preferred_codec_dropdown").onChange("hevc");
+assert.ok(env1.getCookieStore().includes("preferred_codec=hevc"));
+assert.strictEqual(env1.storageMap.has("preferred_codec"), true);
+
+env1.dropdownConfigs.get("preferred_codec_dropdown").onChange("auto");
+assert.ok(!env1.getCookieStore().includes("preferred_codec="), "Reverting preferred_codec to auto must expire cookie");
+assert.strictEqual(env1.storageMap.has("preferred_codec"), false, "Reverting preferred_codec to auto must clear storage");
+const lastCodecWrite = env1.cookieWrites[env1.cookieWrites.length - 1];
+assert.ok(lastCodecWrite.includes("preferred_codec="), "Clear write targets preferred_codec");
+assert.ok(/max-age=0/i.test(lastCodecWrite), "Clear write sets max-age=0");
+assert.ok(lastCodecWrite.includes("path=/"), "Clear write sets path=/");
+assert.ok(lastCodecWrite.includes("SameSite=Lax"), "Clear write sets SameSite=Lax");
+assert.ok(lastCodecWrite.includes("Secure"), "Clear write sets Secure on https");
+
+env1.dropdownConfigs.get("live_backend_dropdown").onChange("hls");
+assert.ok(env1.getCookieStore().includes("live_backend=hls"));
+env1.dropdownConfigs.get("live_backend_dropdown").onChange("auto");
+assert.ok(!env1.getCookieStore().includes("live_backend="), "Reverting live_backend to auto must expire cookie");
+assert.strictEqual(env1.storageMap.has("live_backend"), false, "Reverting live_backend to auto must clear storage");
+
+// Reverting bili_locale to off when server default is off also expires cookie
+env1.dropdownConfigs.get("bili_locale_dropdown").onChange("en");
+assert.ok(env1.getCookieStore().includes("bili_locale=en"));
+env1.dropdownConfigs.get("bili_locale_dropdown").onChange("off");
+assert.ok(!env1.getCookieStore().includes("bili_locale="), "Reverting bili_locale to off with off default expires cookie");
+assert.strictEqual(env1.storageMap.has("bili_locale"), false);
+
+// 3. Selecting bili_locale=off with non-off server default MUST persist cookie so it overrides default
+const env2 = runPreferencesEnv({{
+  initialCookies: "",
+  defaultBiliLocale: "zh-hans",
+}});
+assert.strictEqual(env2.cookieWrites.length, 0);
+assert.strictEqual(env2.dropdownConfigs.get("bili_locale_dropdown").initialValue, "zh-hans");
+env2.dropdownConfigs.get("bili_locale_dropdown").onChange("off");
+assert.ok(env2.getCookieStore().includes("bili_locale=off"), "bili_locale=off must persist when server default is non-off");
+assert.strictEqual(env2.storageMap.has("bili_locale"), true);
+"""
+        assert_node_script(self, script)

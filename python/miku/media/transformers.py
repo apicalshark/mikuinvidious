@@ -84,7 +84,7 @@ def _linkify_plain_segment(escaped_text: str, *, linkify_timestamps: bool = True
 
 def format_description(raw_desc):
     """Escapes HTML and formats newlines into paragraphs/breaks."""
-    if not raw_desc:
+    if not isinstance(raw_desc, str) or not raw_desc:
         return ""
     normalized = raw_desc.replace("\r\n", "\n").replace("\r", "\n")
     paragraphs = re.split(r"\n\s*\n", normalized)
@@ -173,9 +173,12 @@ def transform_live_room(data):
     # getRoomBaseInfo fallback (flat by_room_ids entry — PipePipe 1e330b87).
     if not isinstance(data, dict):
         data = {}
-    room_info = data.get("room_info", {}) or {}
-    anchor_info = data.get("anchor_info", {}) or {}
-    base_info = anchor_info.get("base_info", {}) or {}
+    raw_room_info = data.get("room_info")
+    room_info = raw_room_info if isinstance(raw_room_info, dict) else {}
+    raw_anchor_info = data.get("anchor_info")
+    anchor_info = raw_anchor_info if isinstance(raw_anchor_info, dict) else {}
+    raw_base_info = anchor_info.get("base_info")
+    base_info = raw_base_info if isinstance(raw_base_info, dict) else {}
     if not room_info and ("room_id" in data or "title" in data):
         room_info = data
 
@@ -510,8 +513,9 @@ def _render_reply_content_py(
         src = _proxied_emote_src(raw)
         if not src:
             return html.escape(token)
+        meta = entry.get("meta")
         try:
-            size = int((entry.get("meta") or {}).get("size", 1))
+            size = int(meta.get("size", 1)) if isinstance(meta, dict) else 1
         except TypeError, ValueError:
             size = 1
         style = _REPLY_EMOTE_SIZE2_STYLE if size == 2 else _REPLY_EMOTE_SIZE1_STYLE

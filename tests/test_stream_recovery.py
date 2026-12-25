@@ -2089,6 +2089,130 @@ function createEnv(hasMediaSource = true) {{
 """
         assert_node_script(self, script)
 
+    def test_retry_now_guarded_while_in_flight_and_reentrant_init_cleans_up(self):
+        script = _build_harness(
+            """
+const trackedEvents = ["playing", "seeking", "timeupdate", "ended", "loadedmetadata"];
+const listenerCounts = Object.fromEntries(trackedEvents.map((e) => [e, 0]));
+const origAdd = video.addEventListener.bind(video);
+const origRemove = video.removeEventListener.bind(video);
+video.addEventListener = (type, fn, opts) => {
+  if (type in listenerCounts) listenerCounts[type] += 1;
+  return origAdd(type, fn, opts);
+};
+video.removeEventListener = (type, fn, opts) => {
+  if (type in listenerCounts) listenerCounts[type] -= 1;
+  return origRemove(type, fn, opts);
+};
+
+// 1. DashPlayerManager: duplicate Retry now clicks while connecting and direct re-entrant init
+const dashPlayers = [];
+const mockMediaPlayer = () => ({
+  create: () => {
+    const p = {
+      resetCalled: false,
+      handlers: new Map(),
+      updateSettings() {},
+      initialize() {},
+      on(ev, fn) {
+        this.handlers.set(ev, fn);
+      },
+      off(ev) {
+        this.handlers.delete(ev);
+      },
+      reset() {
+        this.resetCalled = true;
+      },
+      getBitrateInfoListFor() {
+        return [];
+      },
+      getQualityFor() {
+        return 0;
+      },
+      setQualityFor() {},
+    };
+    dashPlayers.push(p);
+    return p;
+  },
+});
+mockMediaPlayer.events = {
+  ERROR: "error",
+  STREAM_INITIALIZED: "streamInitialized",
+  PLAYBACK_STARTED: "playbackStarted",
+  QUALITY_CHANGE_RENDERED: "qualityChangeRendered",
+  FRAGMENT_LOADING_ABANDONED: "fragmentLoadingAbandoned",
+};
+ctx.dashjs = { MediaPlayer: mockMediaPlayer };
+win.dashjs = ctx.dashjs;
+win.MediaSource = function () {};
+const DashPlayerManager = vm.runInContext("DashPlayerManager", ctx);
+win.is_live = false;
+const dash = new DashPlayerManager(video, "/proxy/dash/BV1xx411c7xx/0/manifest.mpd");
+dash.init();
+assert(dashPlayers.length === 1, "expected initial DASH player");
+
+dash.recovery.scheduleRetry();
+const dashPill = container.querySelector("[data-stream-recovery-pill]");
+const dashRetryNow = dashPill.querySelector("[data-recovery-retry-now]");
+assert(dashRetryNow.disabled === false, "Retry now must be enabled during backoff wait");
+
+dashRetryNow.dispatchEvent(new Event("click"));
+assert(dashPlayers.length === 2, "first Retry now click should start reconnect attempt");
+assert(dashRetryNow.disabled === true, "Retry now must be disabled while attempt is in flight");
+
+// Second click while in flight must be ignored
+dashRetryNow.dispatchEvent(new Event("click"));
+dash.recovery.retryNow();
+assert(dashPlayers.length === 2, "repeated Retry now while in flight must not create extra players");
+
+// Re-entering scheduleRetry must re-enable Retry now on the existing pill
+dash.recovery.scheduleRetry();
+assert(dashRetryNow.disabled === false, "Retry now must re-enable when next backoff wait starts");
+dashRetryNow.dispatchEvent(new Event("click"));
+assert(dashPlayers.length === 3, "Retry now after re-entering wait must execute attempt");
+
+// Direct re-entrant init() must tear down prior player and listeners
+dash.init();
+assert(dashPlayers.length === 4, "re-entrant init creates replacement player");
+assert(dashPlayers[2].resetCalled === true, "prior DASH player must be reset before re-init");
+
+dash.destroy(true);
+for (const p of dashPlayers) {
+  assert(p.resetCalled === true, "every DASH player must be reset after destroy(true)");
+}
+for (const ev of trackedEvents) {
+  assert(listenerCounts[ev] === 0, "leaked video listener after DashPlayerManager.destroy(true): " + ev + "=" + listenerCounts[ev]);
+}
+
+// 2. LiveStreamManager: direct re-entrant init() cleans up prior player and timeupdate listener
+win.is_live = true;
+const live = new ctx.LiveStreamManager(video, "/proxy/video/live_123_1");
+live.init();
+live.init();
+assert(mpegtsPlayers.length === 2, "expected 2 LiveStreamManager players after re-init");
+assert(mpegtsPlayers[0].destroyed === true, "prior LiveStreamManager player must be destroyed on re-init");
+live.destroy(true);
+assert(mpegtsPlayers[1].destroyed === true, "active LiveStreamManager player must be destroyed");
+for (const ev of trackedEvents) {
+  assert(listenerCounts[ev] === 0, "leaked video listener after LiveStreamManager.destroy(true): " + ev + "=" + listenerCounts[ev]);
+}
+
+// 3. VodStreamManager: direct re-entrant init() cleans up prior player
+win.is_live = false;
+const vod = new ctx.VodStreamManager(video, "/proxy/video/BV1xx411c7xx_0_80.flv");
+vod.init();
+vod.init();
+assert(mpegtsPlayers.length === 4, "expected 2 VodStreamManager players after re-init");
+assert(mpegtsPlayers[2].destroyed === true, "prior VodStreamManager player must be destroyed on re-init");
+vod.destroy(true);
+assert(mpegtsPlayers[3].destroyed === true, "active VodStreamManager player must be destroyed");
+for (const ev of trackedEvents) {
+  assert(listenerCounts[ev] === 0, "leaked video listener after VodStreamManager.destroy(true): " + ev + "=" + listenerCounts[ev]);
+}
+"""
+        )
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()

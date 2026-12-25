@@ -1037,6 +1037,8 @@
       closeCaptions,
       isChaptersOpen,
       closeChapters,
+      signal,
+      onClose,
     } = ctx;
     const MENU_ICONS = { ...baseMenuIcons, ...EXTRA_MENU_ICONS };
 
@@ -1216,6 +1218,7 @@
         contextMenuInvoker.focus();
       }
       contextMenuInvoker = null;
+      onClose?.();
     }
 
     function open(clientX, clientY, invoker) {
@@ -1365,15 +1368,22 @@
       contextMenuEl.hidden = false;
       contextMenuEl.inert = false;
       contextMenuEl.classList.remove("hidden");
+      contextMenuEl.scrollTop = 0;
       contextMenuOpen = true;
 
       const rootRect = root.getBoundingClientRect();
-      const menuW = contextMenuEl.offsetWidth || 224;
-      const menuH = contextMenuEl.offsetHeight || 220;
+      const rootW = rootRect.width || 320;
+      const rootH = rootRect.height || 240;
+      const maxMenuW = Math.max(0, rootW - 16);
+      const maxMenuH = Math.max(0, rootH - 16);
+      const rawMenuW = contextMenuEl.offsetWidth || 224;
+      const rawMenuH = contextMenuEl.offsetHeight || 220;
+      const menuW = maxMenuW > 0 ? Math.min(rawMenuW, maxMenuW) : rawMenuW;
+      const menuH = maxMenuH > 0 ? Math.min(rawMenuH, maxMenuH) : rawMenuH;
       const relX = clientX - rootRect.left;
       const relY = clientY - rootRect.top;
-      const maxX = Math.max(8, (rootRect.width || 320) - menuW - 8);
-      const maxY = Math.max(8, (rootRect.height || 240) - menuH - 8);
+      const maxX = Math.max(8, rootW - menuW - 8);
+      const maxY = Math.max(8, rootH - menuH - 8);
       const clampedX = clamp(relX, 8, maxX);
       const clampedY = clamp(relY, 8, maxY);
       contextMenuEl.style.left = clampedX + "px";
@@ -1381,6 +1391,37 @@
 
       const firstItem = contextMenuEl.querySelector("button");
       firstItem?.focus?.();
+    }
+
+    if (contextMenuEl) {
+      contextMenuEl.addEventListener("click", (e) => e.stopPropagation(), { signal });
+      contextMenuEl.addEventListener("pointerdown", (e) => e.stopPropagation(), { signal });
+      contextMenuEl.addEventListener(
+        "keydown",
+        (e) => {
+          if (!contextMenuOpen) return;
+          const items = Array.from(contextMenuEl.querySelectorAll("button:not(:disabled)"));
+          if (!items.length) return;
+          const idx = items.indexOf(document.activeElement);
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            items[(idx + 1) % items.length].focus();
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            items[(idx - 1 + items.length) % items.length].focus();
+          } else if (e.key === "Home") {
+            e.preventDefault();
+            items[0].focus();
+          } else if (e.key === "End") {
+            e.preventDefault();
+            items[items.length - 1].focus();
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            close(true);
+          }
+        },
+        { signal }
+      );
     }
 
     return {

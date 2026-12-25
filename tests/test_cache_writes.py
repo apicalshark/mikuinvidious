@@ -336,11 +336,12 @@ class CacheWrites(unittest.IsolatedAsyncioTestCase):
 
     async def test_nyaa_caches_only_present_results(self):
         import miku.views.bangumi as b
+        from miku.media.nyaa import NyaaFetchError
 
         bg = MagicMock()
         bg.get_meta = AsyncMock(return_value={"media": {"title": "Anime"}})
         torrent = SimpleNamespace(title="[CHS] Anime", magnet_url="magnet", seeders=1, leechers=0, size="1G")
-        search = AsyncMock(return_value=[])
+        search = AsyncMock(side_effect=NyaaFetchError("upstream 503"))
         cache = AsyncMock()
         with (
             patch.object(b.bangumi, "Bangumi", return_value=bg),
@@ -351,6 +352,14 @@ class CacheWrites(unittest.IsolatedAsyncioTestCase):
             _, cacheable = await b._build_nyaa_data(1, "nyaa:data:v1:1")
             self.assertFalse(cacheable)
             cache.assert_not_awaited()
+
+            search.side_effect = None
+            search.return_value = []
+            _, cacheable = await b._build_nyaa_data(1, "nyaa:data:v1:1")
+            self.assertTrue(cacheable)
+            self.assertEqual(cache.await_args.args[0], "nyaa:data:v1:1")
+            self.assertEqual(cache.await_args.args[2], b.NYAA_EMPTY_CACHE_TTL)
+
             search.return_value = [torrent]
             _, cacheable = await b._build_nyaa_data(1, "nyaa:data:v1:1")
             self.assertTrue(cacheable)

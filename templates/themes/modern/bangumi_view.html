@@ -18,7 +18,7 @@
         <!-- Cover -->
         <div class="w-full md:w-64 md:row-span-2 shrink-0">
             <div class="aspect-[3/4] rounded-2xl overflow-hidden shadow-xl bg-surface-container">
-                <img src="{{ meta['cover']|pic }}"
+                <img src="{{ meta['cover']|pic_poster }}"
                      class="w-full h-full object-cover"
                      alt="{{ meta['title'] }}"
                      fetchpriority="high"
@@ -291,6 +291,8 @@
         {% endif %}
     </div>
 
+    <script defer
+            src="/static/themes/modern/dist/js/m3_dropdown.min.js?v={{ asset_version }}"></script>
     <script defer
             src="/static/themes/modern/dist/js/watch_history.min.js?v={{ asset_version }}"></script>
     <script defer

@@ -20,7 +20,7 @@ from template_test_helpers import create_template_env
 ROOT = Path(__file__).resolve().parent.parent
 VIDEO_HTML = ROOT / "templates" / "themes" / "modern" / "video.html"
 META_PART_HTML = ROOT / "templates" / "themes" / "modern" / "components" / "meta_part.html"
-PLAYER_CSS = ROOT / "static" / "themes" / "modern" / "css" / "player.css"
+PLAYER_CSS = ROOT / "static" / "themes" / "modern" / "css" / "player-input.css"
 HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
 PLAYER_UI_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
 COMMENTS_JS = ROOT / "static" / "themes" / "modern" / "js" / "comments.js"
@@ -165,6 +165,49 @@ class TestM3Video(unittest.TestCase):
                 self.assertIn("0 views", rendered)
                 self.assertIn("Related No Stat", rendered)
                 self.assertIn("Related Null Stat", rendered)
+
+    def test_video_template_guards_non_dict_owner_owner_info_and_level_info(self):
+        template = self.env.get_template("themes/modern/video.html")
+        cases = [
+            (["bad"], None),
+            ("bad-owner", "bad-owner-info"),
+            (123, {"level_info": ["bad-level"]}),
+            ({"mid": 42, "name": "Creator", "face": ""}, {"level_info": "bad-level"}),
+            ({"mid": 42, "name": "Creator", "face": ""}, 999),
+        ]
+        for bad_owner, bad_owner_info in cases:
+            with self.subTest(owner=bad_owner, owner_info=bad_owner_info):
+                vinfo = {
+                    "bvid": "BV1test",
+                    "title": "Guarded Video Title",
+                    "pic": "https://i0.hdslb.com/bfs/archive/cover.jpg",
+                    "desc": "Test Description",
+                    "pubdate": 1600000000,
+                    "tid": 1,
+                    "tname": "Animation",
+                    "owner": bad_owner,
+                    "stat": {"view": 10, "like": 1},
+                }
+                rendered = template.render(
+                    vinfo=vinfo,
+                    owner_info=bad_owner_info,
+                    vset=[{"page": 1, "part": "P1", "cid": 1}],
+                    idx=0,
+                    vid="BV1test",
+                    is_live=False,
+                    vcomments={"page": {"count": 0}, "replies": []},
+                    vrelated=[],
+                    keywords="",
+                    site_url="https://miku.example",
+                    asset_version="1",
+                    csp_nonce="test-nonce",
+                    locale="en",
+                    i18n_catalog={},
+                )
+                self.assertIn("Guarded Video Title", rendered)
+                if not isinstance(bad_owner, dict):
+                    self.assertNotIn("data-subscribe-btn", rendered)
+                    self.assertNotIn("subscriptions.min.js", rendered)
 
     def test_video_template_renders_with_mock_context(self):
         template = self.env.get_template("themes/modern/video.html")
@@ -670,6 +713,7 @@ const pressKey = (key) => {
 };
 
 eval(fs.readFileSync(process.argv[3], "utf8"));
+eval(fs.readFileSync(process.argv[4], "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 eval(src);
 window.MikuPlayerUI.mount(root, video, { isLive: false, isAudio: false });
@@ -718,7 +762,13 @@ window.MikuPlayerUI.mount(root, video, { isLive: false, isAudio: true });
 if (layout.getAttribute("data-theater") !== null) throw new Error("Expected audio mode excluded from theater");
 if (pressKey("t")) throw new Error("Expected T ignored in audio mode");
 """
-        proc = run_node_script(script, str(PLAYER_UI_JS), str(DOM_MOCK_PATH), str(HELPERS_JS))
+        proc = run_node_script(
+            script,
+            str(PLAYER_UI_JS),
+            str(DOM_MOCK_PATH),
+            str(HELPERS_JS),
+            str(HELPERS_JS.with_name("danmaku_settings.js")),
+        )
         self.assertEqual(proc.returncode, 0, msg=f"Node theater test failed:\n{proc.stderr}\n{proc.stdout}")
 
     def test_comments_js_retry_abort_and_orphan_timestamp_guard(self):
@@ -1058,12 +1108,16 @@ class TestAudioAndListenViews(unittest.IsolatedAsyncioTestCase):
 
 class TestOwnerMeta(unittest.IsolatedAsyncioTestCase):
     async def test_fetch_owner_meta_normalizes_missing_level_info_to_dict(self):
+        import miku.services.user_profile as svc_user_profile
+
+        svc_user_profile.clear_user_profile_cache()
+        self.addCleanup(svc_user_profile.clear_user_profile_cache)
         fake_user = MagicMock()
         fake_user.get_user_info = AsyncMock(return_value={"name": "Test", "level": None, "level_info": None})
         with (
-            patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
-            patch.object(views_video, "cache_set", AsyncMock()),
-            patch.object(views_video.user, "User", return_value=fake_user),
+            patch.object(svc_user_profile, "cache_get_stale", AsyncMock(return_value=(None, False))),
+            patch.object(svc_user_profile, "cache_set", AsyncMock()),
+            patch.object(svc_user_profile.user, "User", return_value=fake_user),
         ):
             meta = await views_video._fetch_owner_meta({"owner": {"mid": 12345}})
 
@@ -1636,7 +1690,7 @@ class TestBangumiWatchSeasonCardAndPlaylist(unittest.TestCase):
         self.assertIn('id="watch-queue-autoplay"', rendered)
         self.assertIn('href="/bangumi/play/ep124?listen=1"', rendered)
         self.assertIn('href="/bangumi/play/ep202?listen=1"', rendered)
-        self.assertIn("/proxy/pic/signed/i0.hdslb.com/ep24.jpg@320w", rendered)
+        self.assertIn("/proxy/pic/signed/i0.hdslb.com/ep24.jpg@192w.webp", rendered)
 
         self.assertIn('"prevUrl": "/bangumi/play/ep102?listen=1\\u0026ato=1"', rendered)
         self.assertIn('"nextUrl": "/bangumi/play/ep104?listen=1\\u0026ato=1"', rendered)

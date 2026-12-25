@@ -34,6 +34,10 @@
     cursor: pointer;
   }
 
+  [class*="ring-offset-"] {
+    --tw-ring-offset-color: var(--md-sys-color-surface);
+  }
+
   :where(a, button, input, select, textarea, summary, [tabindex], [role="button"]):focus-visible {
     outline: var(--focus-ring-width) solid var(--focus-ring-color);
     outline-offset: var(--focus-ring-offset);
@@ -44,8 +48,11 @@
 /* Explicit content sources (v4 also auto-detects files not in .gitignore).
    Paths are relative to this CSS file. */
 @source "../../../../templates/themes/modern/**/*.html";
-@source "../../../../templates/macros.html";
+@source not "../../../../templates/themes/modern/video.html";
+@source not "../../../../templates/themes/modern/components/player_part.html";
 @source "../js/**/*.js";
+@source not "../js/player*.js";
+@source not "../js/live_chat.js";
 
 @layer components {
   :root {

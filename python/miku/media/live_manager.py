@@ -13,6 +13,13 @@ from miku.state import Network
 MAX_LIVE_REDIRECTS = 3
 LIVE_CDN_ROUTES = ("ov", "ovb", "cn", "cnb")
 _GOTCHA_HOST_RE = re.compile(r"^((?:[a-z0-9]+--)?)(ov|cn)-gotcha(\d+)(b?)(\.bilivideo\.(?:com|cn))$")
+_VIDEO_SEQ_HEADER_MARKERS = (
+    b"\x17\x00\x00\x00\x00",
+    b"\x1c\x00\x00\x00\x00",
+    b"\x90hvc1",
+    b"\x90av01",
+    b"\x90avc1",
+)
 
 
 def normalize_live_cdn_route(route: str | None) -> str:
@@ -20,6 +27,26 @@ def normalize_live_cdn_route(route: str | None) -> str:
     if val in LIVE_CDN_ROUTES:
         return val
     return "auto"
+
+
+def has_gotcha_backups(url: str) -> bool:
+    """Return True iff *url* matches a gotcha live host eligible for route synthesis."""
+    if not url or not isinstance(url, str):
+        return False
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        return False
+    if parsed.scheme not in ("http", "https") or parsed.username or parsed.password:
+        return False
+    host = (parsed.hostname or "").lower()
+    if not _GOTCHA_HOST_RE.match(host):
+        return False
+    try:
+        _ = parsed.port
+    except ValueError:
+        return False
+    return True
 
 
 def synthesize_gotcha_urls(url: str, *, preferred_route: str | None = None) -> list[str]:
@@ -100,6 +127,9 @@ def expand_live_url_candidates(
 
 class LiveStream:
     MAX_CLIENT_OVERFLOWS = 3
+    FLV_HEADER_SCAN_LIMIT = 256 * 1024
+    CHUNK_READ_SIZE = 65536
+    CHUNK_BUFFER_MAXLEN = 24
 
     def __init__(self, url, headers, cookies, backup_urls=None, *, on_client_added=None, on_client_removed=None):
         self.url = url
@@ -119,7 +149,8 @@ class LiveStream:
         self.clients = {}  # client_id -> Queue
         self._client_overflows: dict[str, int] = {}
         self._client_prev_qsize: dict[str, int] = {}
-        self.chunk_buffer = deque(maxlen=100)  # Increased buffer (approx 1.5MB)
+        self.chunk_buffer = deque(maxlen=self.CHUNK_BUFFER_MAXLEN)
+        self._flv_scan_bytes = 0
         self.flv_header = b""
         self.metadata_tag = b""
         self.video_seq_header = b""
@@ -154,6 +185,11 @@ class LiveStream:
 
     def _parse_flv_tags(self, data):
         """Refined FLV parser to extract exact headers and tags."""
+        if self.flv_header and self.metadata_tag and self.video_seq_header and self.audio_seq_header:
+            return
+        if self._flv_scan_bytes >= self.FLV_HEADER_SCAN_LIMIT:
+            return
+        self._flv_scan_bytes += len(data)
         try:
             # 1. FLV Header & PreviousTagSize0 (13 bytes total)
             if not self.flv_header and b"FLV" in data:
@@ -174,14 +210,16 @@ class LiveStream:
                             print(f"[LiveManager] Found Metadata Tag for {self.url[:30]}...")
                             break
 
-            # 3. Video Sequence Header (Type 9, FrameType 1, Codec 7, AVCPacketType 0)
-            if not self.video_seq_header and b"\x17\x00\x00\x00\x00" in data:
-                idx = data.find(b"\x17\x00\x00\x00\x00")
-                if idx >= 11 and data[idx - 11] == 0x09:
-                    size = int.from_bytes(data[idx - 10 : idx - 7], "big")
-                    if len(data) >= idx - 11 + 11 + size + 4:
-                        self.video_seq_header = data[idx - 11 : idx - 11 + 11 + size + 4]
-                        print(f"[LiveManager] Found Video Seq Header for {self.url[:30]}...")
+            # 3. Video Sequence Header (AVC, legacy HEVC CodecID 12, or Enhanced-FLV FourCC)
+            if not self.video_seq_header:
+                for marker in _VIDEO_SEQ_HEADER_MARKERS:
+                    idx = data.find(marker)
+                    if idx >= 11 and data[idx - 11] == 0x09:
+                        size = int.from_bytes(data[idx - 10 : idx - 7], "big")
+                        if len(data) >= idx - 11 + 11 + size + 4:
+                            self.video_seq_header = data[idx - 11 : idx - 11 + 11 + size + 4]
+                            print(f"[LiveManager] Found Video Seq Header for {self.url[:30]}...")
+                            break
 
             # 4. Audio Sequence Header (Type 8, SoundFormat 10, AACPacketType 0)
             if not self.audio_seq_header and b"\xaf\x00" in data:
@@ -380,10 +418,11 @@ class LiveStream:
                                         f"[LiveManager] Stream connected (Attempt {retry_count + 1}): {current_url[:50]}"
                                     )
                                     self._has_connected_once = True
+                                    self._flv_scan_bytes = 0
                                     retry_count = 0
 
                                     last_signal_time = time.time()
-                                    resp_iter = resp.aiter_bytes(chunk_size=16384)
+                                    resp_iter = resp.aiter_bytes(chunk_size=self.CHUNK_READ_SIZE)
 
                                     while self.is_running:
                                         try:
@@ -419,28 +458,35 @@ class LiveStream:
                                         if not self.header_ready.is_set():
                                             self.header_ready.set()
 
-                                        disconnected_client_ids = []
-                                        for cid, q in list(self.clients.items()):
+                                        disconnected_client_ids: list[str] | None = None
+                                        for cid, q in self.clients.items():
                                             cur_size = q.qsize()
                                             if cur_size < self._client_prev_qsize.get(cid, 0):
                                                 self._client_overflows.pop(cid, None)
                                             try:
                                                 q.put_nowait(chunk)
-                                                self._client_prev_qsize[cid] = q.qsize()
+                                                self._client_prev_qsize[cid] = cur_size + 1
                                             except asyncio.QueueFull:
                                                 overflows = self._client_overflows.get(cid, 0) + 1
                                                 if overflows >= self.MAX_CLIENT_OVERFLOWS:
-                                                    disconnected_client_ids.append(cid)
+                                                    if disconnected_client_ids is None:
+                                                        disconnected_client_ids = [cid]
+                                                    else:
+                                                        disconnected_client_ids.append(cid)
                                                 else:
                                                     self._client_overflows[cid] = overflows
                                                     self._drain_queue(q)
                                                     self._send_burst(q, send_flv_header=False)
                                                     self._client_prev_qsize[cid] = q.qsize()
                                             except Exception:
-                                                disconnected_client_ids.append(cid)
+                                                if disconnected_client_ids is None:
+                                                    disconnected_client_ids = [cid]
+                                                else:
+                                                    disconnected_client_ids.append(cid)
 
-                                        for cid in disconnected_client_ids:
-                                            self.remove_client(cid, reason="Stalled consumer")
+                                        if disconnected_client_ids:
+                                            for cid in disconnected_client_ids:
+                                                self.remove_client(cid, reason="Stalled consumer")
 
                         if redirect_next is not None:
                             current_url = redirect_next

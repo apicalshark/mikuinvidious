@@ -107,6 +107,7 @@ video.muted = false;
 video.buffered = {{ length: 0 }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
@@ -313,6 +314,7 @@ globalThis.location = {{ protocol: "http:", href: "http://localhost/preferences"
 globalThis.addEventListener = () => {{}};
 globalThis.window = globalThis;
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.helpers.storage = {{
   get: () => "dark",
@@ -528,7 +530,7 @@ const ctx = {{
   toggleDanmaku: () => {{}},
 }};
 
-const helpersSrc = fs.readFileSync({str(HELPERS_JS)!r}, "utf8");
+const helpersSrc = fs.readFileSync({str(HELPERS_JS)!r}, "utf8") + "\\n" + fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8");
 vm.runInNewContext(helpersSrc, ctx);
 const playerUiSrc = fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8");
 vm.runInNewContext(playerUiSrc, ctx);
@@ -689,6 +691,7 @@ globalThis.window = Object.assign(new EventTarget(), {{
 }});
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
@@ -762,6 +765,7 @@ globalThis.window = Object.assign(new EventTarget(), {{
 }});
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
@@ -875,6 +879,7 @@ globalThis.window = Object.assign(new EventTarget(), {{
 }});
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 
@@ -1063,6 +1068,7 @@ const ctx = {{
 ctx.globalThis = ctx;
 
 vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
 win.helpers.getAssetVersion = () => "v1";
 vm.runInNewContext(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"), ctx);
 vm.runInNewContext(fs.readFileSync({str(PLAYER_JS)!r}, "utf8"), ctx);

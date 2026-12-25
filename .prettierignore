@@ -5,6 +5,7 @@ static/vjs
 # Tailwind build artifacts (minified output of `npm run build:css`; never reformat)
 static/themes/modern/css/main.css
 static/themes/modern/css/prose.css
+static/themes/modern/css/player.css
 .git
 *.min.js
 *.min.css

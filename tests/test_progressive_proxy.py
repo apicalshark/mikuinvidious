@@ -1089,6 +1089,82 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp_fail.status_code, 502)
         self.assertIsNone(dash_fetch._durl_mem_get(mem_name))
 
+    async def test_proxy_main_reads_redis_first_for_playlist_audio_and_bounds_l1_ttl(self):
+        import time
+
+        from miku.dash import fetch as dash_fetch
+        from miku.media import proxy
+
+        class _LocalConn:
+            def __init__(self, chunks):
+                self._chunks = list(chunks)
+
+            async def iter_chunks(self):
+                for c in self._chunks:
+                    yield c
+
+            async def close(self):
+                pass
+
+        pl_key = "mikuinv_am77889_0_0"
+        stale_url = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/old_song.m4a"
+        fresh_url = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/new_song.m4a"
+        dash_fetch._durl_mem_put(pl_key, stale_url)
+        self.addCleanup(dash_fetch._durl_mem_delete, pl_key)
+
+        seen_urls = []
+
+        async def fake_handshake(url, *_args, **_kwargs):
+            seen_urls.append(url)
+            return _LocalConn([b"OK"]), make_cdn_response(200, {"content-length": "2"})
+
+        base_now = time.monotonic()
+        with (
+            patch.object(proxy, "_safe_redis_get", AsyncMock(return_value=fresh_url.encode())),
+            patch.object(proxy.appredis, "ttl", AsyncMock(return_value=45)),
+            patch.object(dash_fetch.time, "monotonic", return_value=base_now),
+            patch.object(
+                proxy,
+                "_resolve_safe_proxy_ips",
+                AsyncMock(return_value=(True, "upos-sz-mirrorcos.bilivideo.com", ("1.2.3.4",))),
+            ),
+            patch.object(proxy.TicketManager, "attach_cdn_headers", AsyncMock()),
+            patch.object(proxy, "_pooled_cdn_handshake", side_effect=fake_handshake),
+        ):
+            async with app.test_request_context("/proxy/video/am77889_0_0", headers={"X-Real-IP": "10.2.0.17"}):
+                resp = await proxy.proxy_main("video/am77889_0_0")
+                self.assertEqual(resp.status_code, 200)
+                async with resp.response as body:
+                    await aiter(body).__anext__()
+
+        self.assertEqual(seen_urls, [fresh_url])
+        with patch.object(dash_fetch.time, "monotonic", return_value=base_now + 30.0):
+            self.assertEqual(dash_fetch._durl_mem_get(pl_key), fresh_url)
+
+        # Fallback to _durl_mem on _REDIS_GET_ERROR while entry is still valid
+        seen_urls.clear()
+        with (
+            patch.object(proxy, "_safe_redis_get", AsyncMock(return_value=proxy._REDIS_GET_ERROR)),
+            patch.object(dash_fetch.time, "monotonic", return_value=base_now + 30.0),
+            patch.object(
+                proxy,
+                "_resolve_safe_proxy_ips",
+                AsyncMock(return_value=(True, "upos-sz-mirrorcos.bilivideo.com", ("1.2.3.4",))),
+            ),
+            patch.object(proxy.TicketManager, "attach_cdn_headers", AsyncMock()),
+            patch.object(proxy, "_pooled_cdn_handshake", side_effect=fake_handshake),
+        ):
+            async with app.test_request_context("/proxy/video/am77889_0_0", headers={"X-Real-IP": "10.2.0.17"}):
+                resp_fb = await proxy.proxy_main("video/am77889_0_0")
+                self.assertEqual(resp_fb.status_code, 200)
+                async with resp_fb.response as body:
+                    await aiter(body).__anext__()
+        self.assertEqual(seen_urls, [fresh_url])
+
+        # Entry expires once remaining Redis TTL (45s) elapses
+        with patch.object(dash_fetch.time, "monotonic", return_value=base_now + 46.0):
+            self.assertIsNone(dash_fetch._durl_mem_get(pl_key))
+
     async def test_cooled_primary_bypasses_to_healthy_backup_and_falls_back_when_all_cooled(self):
         primary_url = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/80.mp4?e=1"
         bak_url = "https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/80.mp4?e=1"

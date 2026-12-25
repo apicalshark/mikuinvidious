@@ -165,6 +165,21 @@ class RenderReplyContentTests(unittest.TestCase):
         )
         self.assertEqual(render_reply_content({"message": "[doge]"}), "[doge]")
 
+    def test_non_dict_emote_meta_and_non_string_description(self):
+        from miku.media.transformers import format_description
+
+        for bad_meta in (["bad"], "bad", 123, True):
+            with self.subTest(meta=bad_meta):
+                entry = doge_entry()
+                entry["meta"] = bad_meta
+                out = render_reply_content(content("hi [doge]", {"[doge]": entry}))
+                self.assertIn("<img", out)
+                self.assertIn("height:1.4em", out)
+
+        for bad_desc in (None, 12345, ["a"], {"text": "x"}):
+            with self.subTest(raw_desc=bad_desc):
+                self.assertEqual(format_description(bad_desc), "")
+
 
 class SearchHighlightTests(unittest.TestCase):
     def test_decodes_entities_once_and_stays_escapable(self):

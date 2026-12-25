@@ -1,3 +1,6 @@
+{% from "themes/modern/components/m3_components.html" import m3_spinner as _m3_spinner, m3_dropdown as _m3_dropdown %}
+{% set m3_spinner = _m3_spinner %}
+{% set m3_dropdown = _m3_dropdown %}
 {% macro _player_icon(name, cls='', attr='', stroke_width='2') %}
     {% if name == "play" %}
         <svg {% if attr %}{{ attr }} {% endif %}class="{{ cls }}"
@@ -156,14 +159,17 @@
                 </div>
             {% endif %}
             {% if is_live %}
-                <video id="player" poster="{{ vinfo['pic']|pic }}" playsinline crossorigin>
+                <video id="player"
+                       poster="{{ vinfo['pic']|pic_resized(960) }}"
+                       playsinline
+                       crossorigin>
                 </video>
             {% else %}
                 <video id="player"
                        {% if is_audio %}class="z-2 bg-transparent! opacity-0 pointer-events-none"{% endif %}
                        {% if is_dash %}data-dash-url="{{ dash_url }}"{% elif supported_src %}src="/proxy/video/{{ vid }}_{{ idx }}_{{ supported_src[0]['quality'] }}{{ supported_src[0]['ext'] if supported_src[0]['ext'] else '' }}"{% endif %}
                        {% if not is_audio %}data-danmaku-url="{{ (vid ~ ':' ~ idx) | danmaku_url }}"{% endif %}
-                       {% if not is_audio %}poster="{{ vinfo['pic']|pic }}"{% endif %}
+                       {% if not is_audio %}poster="{{ vinfo['pic']|pic_resized(960) }}"{% endif %}
                        playsinline
                        crossorigin
                        preload="none">
@@ -185,7 +191,7 @@
                 <div id="miku-caption-stage"
                      data-caption-stage
                      aria-live="off"
-                     class="{{ 'miku-caption-band hidden relative z-10 min-h-10 rounded-xl px-3 py-2 text-center' if is_audio else 'miku-caption-stage hidden pointer-events-none absolute inset-x-0 bottom-4 z-15 flex flex-col items-center justify-end gap-1 px-4 text-center' }}">
+                     class="{{ 'miku-caption-band hidden relative z-10 min-h-10 rounded-xl px-3 py-2 text-center' if is_audio else 'miku-caption-stage hidden pointer-events-none absolute inset-x-0 z-15 flex flex-col items-center justify-end gap-1 px-4 text-center' }}">
                 </div>
             {% endif %}
             <div data-player-spinner
@@ -457,7 +463,7 @@
                             {% endif %}
                         </span>
                         <div data-volume-group
-                             class="group/volume flex h-10 @max-md:h-9 items-center rounded-full {{ 'miku-audio-volume-pill' if is_audio else '@max-md:hidden bg-black/30' }} transition-[padding,background-color] duration-200 ease-out @md:focus-within:pr-3 @md:hover:pr-3 motion-reduce:transition-none">
+                             class="group/volume flex h-10 @max-md:h-9 items-center rounded-full {{ '@max-md:hidden miku-audio-volume-pill' if is_audio else '@max-md:hidden bg-black/30' }} transition-[padding,background-color] duration-200 ease-out @md:focus-within:pr-3 @md:hover:pr-3 motion-reduce:transition-none">
                             <button type="button"
                                     data-mute-btn
                                     aria-label="{{ _('Mute') }}"
@@ -538,7 +544,7 @@
                                     aria-label="{{ _('Loop') }}"
                                     title="{{ _('Loop') }}"
                                     aria-pressed="false"
-                                    class="{{ 'miku-bar-btn miku-audio-ctrl-btn relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-[transform,color,background-color] duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white' if is_audio else 'miku-bar-btn relative inline-flex @max-md:hidden size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color,background-color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
+                                    class="{{ 'miku-bar-btn miku-audio-ctrl-btn relative inline-flex @max-md:hidden size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-[transform,color,background-color] duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white' if is_audio else 'miku-bar-btn relative inline-flex @max-md:hidden size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color,background-color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
                                 {{ _player_icon('loop', 'size-5') }}
                             </button>
                         {% endif %}
@@ -823,7 +829,7 @@
                      aria-label="{{ _('Player actions') }}"
                      hidden
                      inert
-                     class="hidden absolute z-45 min-w-52 max-w-[calc(100%-1rem)] rounded-2xl p-1.5 shadow-2xl ring-1 ring-white/15 bg-[#121214] dark:bg-black text-xs text-white">
+                     class="hidden absolute z-45 min-w-52 max-w-[calc(100%-1rem)] max-h-[calc(100%-1rem)] overflow-y-auto overscroll-contain custom-scrollbar rounded-2xl p-1.5 shadow-2xl ring-1 ring-white/15 bg-[#121214] dark:bg-black text-xs text-white">
                 </div>
             {% endif %}
             <div id="quality-menu"
@@ -1297,12 +1303,10 @@
                                     {% endcall %}
                                     <div data-mobile-loop-panel
                                          class="hidden min-w-0 flex-col gap-2 px-3 pt-0.5 pb-2.5">
-                                        {% if not is_audio %}
-                                            <div class="flex min-w-0 items-center justify-between gap-2">
-                                                <span class="text-xs font-medium text-white/85">{{ _("Loop video") }}</span>
-                                                {{ _mobile_settings_switch('data-mobile-loop-switch', 'data-mobile-loop-knob', 'data-mobile-loop-check', _('Loop')) }}
-                                            </div>
-                                        {% endif %}
+                                        <div class="flex min-w-0 items-center justify-between gap-2">
+                                            <span class="text-xs font-medium text-white/85">{{ _("Loop") if is_audio else _("Loop video") }}</span>
+                                            {{ _mobile_settings_switch('data-mobile-loop-switch', 'data-mobile-loop-knob', 'data-mobile-loop-check', _('Loop')) }}
+                                        </div>
                                         <div class="grid min-w-0 grid-cols-3 gap-1.5">
                                             <button type="button"
                                                     data-mobile-ab-set-a
@@ -1495,84 +1499,5 @@
         <script type="application/json"
                 data-player-state>{{ {"supported_src": supported_src or [], "download_options": download_options} | tojson }}</script>
         <script nonce="{{ csp_nonce }}">window.supported_src = {{ supported_src | tojson if supported_src else '[]' }}; window.is_dash = {{ 'true' if is_dash else 'false' }}; window.dash_url = {{ dash_url | tojson }}; window.download_options = {{ download_options | tojson if download_options else 'null' }};</script>
-    </div>
-{% endmacro %}
-{% macro m3_spinner(size='lg', slot='', cls='') %}
-    {% set size_classes = {"sm": "miku-m3-spinner-24", "md": "miku-m3-spinner-32", "lg": ""} %}
-    {% set size_cls = size_classes[size] %}
-    <svg {% if slot %} slot="{{ slot }}"{% endif %}
-         class="miku-m3-spinner{% if size_cls %} {{ size_cls }}{% endif %}{% if cls %} {{ cls }}{% endif %}"
-         viewBox="0 0 44 44"
-         aria-hidden="true">
-        <circle cx="22" cy="22" r="20.2" />
-    </svg>
-{% endmacro %}
-{% macro m3_dropdown(id, options, selected='', btn_id='', label_id='', chevron_id='', menu_id='', option_attr='data-value', name='', aria_label='', aria_labelledby='', aria_describedby='', placeholder='', scrollable=False, full_width=False, align='right', btn_cls='', menu_cls='', wrapper_cls='', data_attrs=None, auto_init=False) %}
-    {% set _btn_id = btn_id or (id ~ '_btn') %}
-    {% set _label_id = label_id or (id ~ '_label') %}
-    {% set _chevron_id = chevron_id or (id ~ '_chevron') %}
-    {% set _menu_id = menu_id or (id ~ '_menu') %}
-    {% set ns = namespace(active_value='', active_label=placeholder, found=False) %}
-    {% for opt in options %}
-        {% set opt_val = opt['value'] if opt is mapping else opt[0] %}
-        {% set opt_label = opt['label'] if opt is mapping else opt[1] %}
-        {% if loop.first and not ns.found %}
-            {% set ns.active_value = opt_val|string %}
-            {% if not ns.active_label %}
-                {% set ns.active_label = opt_label %}
-            {% endif %}
-        {% endif %}
-        {% if selected|string != "" and opt_val|string == selected|string %}
-            {% set ns.active_value = opt_val|string %}
-            {% set ns.active_label = opt_label %}
-            {% set ns.found = True %}
-        {% endif %}
-    {% endfor %}
-    <div id="{{ id }}" data-m3-dropdown="1" {% if auto_init %}data-m3-dropdown-auto="1"{% endif %} data-m3-option-attr="{{ option_attr }}" {% if data_attrs %}{% for k, v in data_attrs.items() %}data-{{ k }}="{{ v }}"{% endfor %}{% endif %} class="relative {{ 'w-full' if full_width else 'shrink-0' }}{% if wrapper_cls %} {{ wrapper_cls }}{% endif %}">
-        {% if name %}
-            <input type="hidden"
-                   name="{{ name }}"
-                   value="{{ ns.active_value }}"
-                   data-m3-dropdown-input />
-        {% endif %}
-        <button type="button"
-                id="{{ _btn_id }}"
-                data-m3-dropdown-trigger
-                aria-haspopup="listbox"
-                aria-expanded="false"
-                aria-controls="{{ _menu_id }}"
-                {% if aria_labelledby %}aria-labelledby="{{ aria_labelledby }}"{% elif aria_label %}aria-label="{{ aria_label }}"{% endif %}
-                {% if aria_describedby %}aria-describedby="{{ aria_describedby }}"{% endif %}
-                class="inline-flex items-center justify-between gap-2.5 {{ 'w-full' if full_width else 'min-w-44 max-w-56' }} rounded-full bg-surface-container-high hover:bg-surface-container-highest text-on-surface px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer{% if btn_cls %} {{ btn_cls }}{% endif %}">
-            <span id="{{ _label_id }}" data-m3-dropdown-label class="truncate">{{ ns.active_label }}</span>
-            <i id="{{ _chevron_id }}"
-               data-m3-dropdown-chevron
-               aria-hidden="true"
-               class="icon ion-ios-arrow-down text-on-surface-variant transition-transform duration-200 shrink-0"></i>
-        </button>
-        <div id="{{ _menu_id }}"
-             data-m3-dropdown-menu
-             role="listbox"
-             tabindex="-1"
-             {% if aria_labelledby %}aria-labelledby="{{ aria_labelledby }}"{% elif aria_label %}aria-label="{{ aria_label }}"{% endif %}
-             class="hidden absolute {{ 'left-0 right-0 min-w-full' if full_width else (('left-0' if align == 'left' else 'right-0') ~ ' min-w-56') }} top-full mt-2 z-30 max-w-[calc(100vw-2rem)]{{ ' max-h-64 overflow-y-auto custom-scrollbar' if scrollable else '' }} rounded-2xl bg-surface-container-high p-1.5 shadow-xl border border-outline-variant/20 space-y-0.5{% if menu_cls %} {{ menu_cls }}{% endif %}">
-            {% for opt in options %}
-                {% set opt_val = opt['value'] if opt is mapping else opt[0] %}
-                {% set opt_label = opt['label'] if opt is mapping else opt[1] %}
-                {% set is_active = opt_val|string == ns.active_value %}
-                <button type="button"
-                        id="{{ _menu_id }}-opt-{{ loop.index0 }}"
-                        role="option"
-                        tabindex="-1"
-                        aria-selected="{{ 'true' if is_active else 'false' }}"
-                        {{ option_attr }}="{{ opt_val }}"
-                        data-m3-option-value="{{ opt_val }}"
-                        class="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary {{ 'bg-primary/15 text-primary' if is_active else 'text-on-surface hover:bg-surface-container-highest' }}">
-                    <span data-m3-option-label class="truncate">{{ opt_label }}</span>
-                    <i aria-hidden="true"
-                       class="icon ion-md-checkmark text-primary shrink-0{{ '' if is_active else ' hidden' }}"></i>
-                </button>
-            {% endfor %}
-        </div>
     </div>
 {% endmacro %}

@@ -13,7 +13,7 @@
             <div {% if watch_vid %}data-watch-vid="{{ watch_vid }}"{% if watch_idx is not none %} data-watch-idx="{{ watch_idx }}"{% endif %} data-watch-compact="1"{% endif %} class="w-24 h-14 shrink-0 relative rounded overflow-hidden">
                 <img loading="lazy"
                      class="w-full h-full object-cover"
-                     src="{{ '{}@320w'.format(pic) |pic }}"
+                     src="{{ pic|pic_thumb_sm }}"
                      alt="" />
                 {% if duration %}
                     <span class="absolute bottom-1 right-1 bg-black/70 text-white text-[10px] px-1 rounded">{{ duration|secdur }}</span>
@@ -32,11 +32,12 @@
 {% endmacro %}
 
 {% block head %}
+    {% set _head_owner = vinfo.get('owner') if vinfo.get('owner') is mapping else {} %}
     <meta name="description" content="{{ vinfo['desc'] }}" />
     <meta name="keywords" content="{{ keywords }}" />
 
     <meta property="og:site_name"
-          content="{{ vinfo['owner']['name'] }} | MikuInvidious" />
+          content="{{ _head_owner.get('name', '') }} | MikuInvidious" />
     <meta property="og:url" content="{{ site_url }}/video/{{ vid }}" />
     <meta property="og:title" content="{{ vinfo['title'] }}" />
     <meta property="og:image" content="{{ vinfo['pic']|pic }}" />
@@ -82,14 +83,14 @@
         window.danmaku_url = {{ (((vid ~ ':' ~ idx) | danmaku_url) if (not is_live and not is_audio and vid) else '') | tojson }};
         window.video_meta = {{ {
             "title": vinfo.get("title", ""),
-            "author": (vinfo.get("owner") or {}).get("name", ""),
-            "authorId": (vinfo.get("owner") or {}).get("mid", ""),
+            "author": _head_owner.get("name", ""),
+            "authorId": _head_owner.get("mid", ""),
             "duration": vinfo.get("duration", 0),
             "partTitle": ("P" ~ vset[idx]["page"] ~ ": " ~ vset[idx]["part"]) if (vset|length > 1 and not is_live and idx < vset|length) else "",
         } | tojson }};
         window.media_meta = {{ {
             'title': vinfo.get('title', ''),
-            'artist': (vinfo.get('owner') or {}).get('name', ''),
+            'artist': _head_owner.get('name', ''),
             'album': _head_album,
             'artwork': (vinfo['pic']|pic) if vinfo.get('pic') else '',
         } | tojson }};
@@ -185,6 +186,7 @@
                     </div>
 
                     <!-- Channel Info & Actions -->
+                    {% set vowner = vinfo.get("owner") if vinfo.get("owner") is mapping else {} %}
                     <div class="flex flex-col md:flex-row gap-4 items-center justify-between p-4 rounded-2xl bg-surface-container">
                         <!-- Channel Info -->
                         {% if ssid %}
@@ -212,12 +214,12 @@
                             </a>
                         {% else %}
                             {% from "themes/modern/components/user_meta.html" import avatar_with_pendant, level_badge %}
-                            {% set ometa = (owner_info|default({})) or {} %}
+                            {% set ometa = owner_info if owner_info is defined and owner_info is mapping else {} %}
                             {% set ovip = ometa.get("vip") %}
                             {% set is_ovip = ovip is mapping and (ovip.get("status") == 1 or ovip.get("vipStatus") == 1) and ovip.get("nickname_color") %}
-                            {% set olevel = ometa.get("level") if ometa.get("level") is not none else (ometa.get("level_info") or {}).get("current_level") %}
+                            {% set olevel_info = ometa.get("level_info") if ometa.get("level_info") is mapping else {} %}
+                            {% set olevel = ometa.get("level") if ometa.get("level") is not none else olevel_info.get("current_level") %}
                             {% set oloc = vinfo.get("pub_location") or ometa.get("ip_location") %}
-                            {% set vowner = vinfo.get("owner") or {} %}
                             <a href="/space/{{ vowner.get('mid', '') }}"
                                class="flex items-center gap-4 group w-full md:w-auto">
                                 {{ avatar_with_pendant(vowner.get('face', ''), ometa.get('pendant'), vip=ovip, size_class="w-11 h-11", pendant_size_class="w-16 h-16", img_suffix="@48w_48h.webp", alt=vowner.get('name', '')) }}
@@ -240,12 +242,12 @@
                                 <a href="/bangumi/view/{{ ssid }}" class="md3-button md3-button-tonal">
                                     <span>{{ _("Season overview") }}</span>
                                 </a>
-                            {% elif vinfo.get("owner") and vinfo["owner"].get("mid") %}
+                            {% elif vowner.get("mid") %}
                                 <button type="button"
                                         data-subscribe-btn
                                         data-compact="1"
-                                        data-mid="{{ vinfo['owner']['mid'] }}"
-                                        data-name="{{ vinfo['owner']['name'] }}"
+                                        data-mid="{{ vowner.get('mid', '') }}"
+                                        data-name="{{ vowner.get('name', '') }}"
                                         aria-pressed="false"
                                         class="md3-button md3-button-filled">
                                     <i data-sub-icon class="icon ion-ios-notifications" aria-hidden="true"></i>
@@ -827,7 +829,7 @@
                                 {% set rv_author = rv_owner.get('name') if rv_owner.get('name') is string else '' %}
                                 {% set rv_link = '/bangumi/play/' + rv_bvid if rv_bvid.startswith('ep') else ('/video/' + rv_bvid + ('?listen=1' if is_audio else '')) %}
                                 {% set rv_raw_pic = rv.get('pic') if rv.get('pic') is string else '' %}
-                                {% set rv_pic = ("{}@320w".format(rv_raw_pic) |pic) if rv_raw_pic else '' %}
+                                {% set rv_pic = (rv_raw_pic|pic_resized(320)) if rv_raw_pic else '' %}
                                 {% set rv_dur = rv.get('duration', 0)|secdur %}
                                 <div data-recommended-item
                                      data-bvid="{{ rv_bvid }}"
@@ -913,6 +915,14 @@
         </div>
     </div>
 
+    <script defer
+            src="/static/themes/modern/dist/js/m3_dropdown.min.js?v={{ asset_version }}"></script>
+    <script defer
+            src="/static/themes/modern/dist/js/playlist_toolbar.min.js?v={{ asset_version }}"></script>
+    <script defer
+            src="/static/themes/modern/dist/js/modal_overlay.min.js?v={{ asset_version }}"></script>
+    <script defer
+            src="/static/themes/modern/dist/js/danmaku_settings.min.js?v={{ asset_version }}"></script>
     {% if not is_live %}
         <script defer
                 src="/static/themes/modern/dist/js/watch_history.min.js?v={{ asset_version }}"></script>
@@ -932,7 +942,8 @@
     {% endif %}
 {% endblock %}
 {% block lowerbody %}
-    {% if vinfo.get("owner") and vinfo["owner"].get("mid") %}
+    {% set _lb_owner = vinfo.get("owner") if vinfo.get("owner") is mapping else {} %}
+    {% if _lb_owner.get("mid") %}
         <script defer
                 src="/static/themes/modern/dist/js/subscriptions.min.js?v={{ asset_version }}"></script>
     {% endif %}

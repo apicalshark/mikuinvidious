@@ -5,13 +5,14 @@ import unittest
 from pathlib import Path
 
 from node_test_helpers import DOM_MOCK_PATH, assert_node_script
+from template_test_helpers import create_template_env
 
 ROOT = Path(__file__).resolve().parent.parent
 HELPERS_JS = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
 PLAYER_UI_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
 PLAYER_UI_PANELS_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui_panels.js"
 PLAYER_UI_MENUS_JS = ROOT / "static" / "themes" / "modern" / "js" / "player_ui_menus.js"
-PLAYER_CSS = ROOT / "static" / "themes" / "modern" / "css" / "player.css"
+PLAYER_CSS = ROOT / "static" / "themes" / "modern" / "css" / "player-input.css"
 BANGUMI_JS = ROOT / "static" / "themes" / "modern" / "js" / "bangumi.js"
 VIDEO_HTML = ROOT / "templates" / "themes" / "modern" / "video.html"
 BANGUMI_HTML = ROOT / "templates" / "themes" / "modern" / "bangumi_view.html"
@@ -154,10 +155,14 @@ class MobilePlayerControlsTests(unittest.TestCase):
             subtitles=[],
         )
         vol_idx = audio_html.index("data-volume-group")
-        self.assertNotIn("@max-md:hidden", audio_html[vol_idx : vol_idx + 250])
+        self.assertIn("@max-md:hidden", audio_html[vol_idx : vol_idx + 250])
         loop_idx = audio_html.index("data-loop-btn")
-        self.assertNotIn("@max-md:hidden", audio_html[loop_idx : loop_idx + 400])
-        self.assertNotIn("data-mobile-loop-switch", audio_html)
+        self.assertIn("@max-md:hidden", audio_html[loop_idx : loop_idx + 400])
+        self.assertIn("data-mobile-loop-switch", audio_html)
+        mobile_loop_idx = audio_html.index("data-mobile-loop-panel")
+        mobile_loop_snippet = audio_html[mobile_loop_idx : mobile_loop_idx + 450]
+        self.assertIn(">Loop<", mobile_loop_snippet)
+        self.assertNotIn("Loop video", mobile_loop_snippet)
 
     def test_mobile_gestures_fullscreen_lock_and_bottom_sheet_in_node(self):
         script = f"""
@@ -307,6 +312,7 @@ video.play = () => {{ video.paused = false; return Promise.resolve(); }};
 video.pause = () => {{ video.paused = true; }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
@@ -522,6 +528,7 @@ globalThis.window = {{ I18n: {{ t: (k) => k }} }};
 globalThis.I18n = globalThis.window.I18n;
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
@@ -632,6 +639,7 @@ video.playbackRate = 1;
 video.buffered = {{ length: 0 }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
@@ -876,6 +884,7 @@ globalThis.document = Object.assign(docTarget, {{
 }});
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
@@ -1084,6 +1093,7 @@ globalThis.localStorage = {{ getItem: () => null, setItem() {{}} }};
 globalThis.navigator = {{ userAgent: "Mozilla/5.0" }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 globalThis.I18n = globalThis.window.I18n;
 eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
@@ -1145,7 +1155,7 @@ window.MikuPlayerUI.destroy();
         assert_node_script(self, script)
 
     def test_listen_mode_settings_gear_does_not_squeeze_and_uses_gradient_styles(self):
-        css_src = (ROOT / "static/themes/modern/css/player.css").read_text(encoding="utf-8")
+        css_src = (ROOT / "static/themes/modern/css/player-input.css").read_text(encoding="utf-8")
         macros_src = (ROOT / "templates/macros.html").read_text(encoding="utf-8")
         js_src = (ROOT / "static/themes/modern/js/player_ui.js").read_text(encoding="utf-8")
 
@@ -1244,7 +1254,7 @@ globalThis.Element = BaseMockEl;
 globalThis.HTMLElement = BaseMockEl;
 globalThis.localStorage = {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }};
 
-const helpersSrc = fs.readFileSync({str(HELPERS_JS)!r}, "utf8");
+const helpersSrc = fs.readFileSync({str(HELPERS_JS)!r}, "utf8") + "\\n" + fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8");
 new Function("window", "document", helpersSrc)(win, doc);
 globalThis.helpers = win.helpers;
 globalThis.I18n = win.I18n;
@@ -1316,7 +1326,7 @@ win.MikuPlayerUI.destroy();
         self.assertIn("data-mobile-audio-section", audio_html)
         self.assertNotIn("data-mobile-codec-section", audio_html)
         self.assertNotIn("data-mobile-danmaku-switch", audio_html)
-        self.assertNotIn("data-mobile-loop-switch", audio_html)
+        self.assertIn("data-mobile-loop-switch", audio_html)
         cap_idx = audio_html.index('id="captions-menu"')
         self.assertIn("origin-top-right", audio_html[cap_idx : cap_idx + 400])
 
@@ -1464,6 +1474,7 @@ globalThis.window = win;
 globalThis.I18n = win.I18n;
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.helpers = globalThis.window.helpers;
 eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
@@ -1810,6 +1821,7 @@ globalThis.window = Object.assign(new EventTarget(), {{
 }});
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
@@ -1982,6 +1994,7 @@ const win = Object.assign(new EventTarget(), {{
 globalThis.window = win;
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
@@ -2164,6 +2177,7 @@ const ctx = {{
 ctx.globalThis = ctx;
 
 vm.runInNewContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
 vm.runInNewContext(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"), ctx);
 
 let gestureRectReads = 0;
@@ -2325,6 +2339,7 @@ globalThis.window = {{
   getComputedStyle: () => ({{ paddingTop: "6px", paddingBottom: "6px" }}),
 }};
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 globalThis.window.helpers.loadScript = () => {{
   loadAttempts += 1;
   if (failFirstLoad) {{
@@ -2466,6 +2481,7 @@ video.play = () => {{ video.paused = false; playCalls += 1; return Promise.resol
 video.pause = () => {{ video.paused = true; pauseCalls += 1; }};
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
 
@@ -2636,6 +2652,7 @@ globalThis.window = win;
 globalThis.I18n = win.I18n;
 
 eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
 eval(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"));
 
 const video = new MockEl("video");
@@ -2728,7 +2745,7 @@ function mkPtr(type, y, target, id = 7) {{
         self.assertIn("var(--safe-bottom)", macros_html)
         self.assertIn("boost_val == '1'", macros_html)
 
-        player_css = (ROOT / "static" / "themes" / "modern" / "css" / "player.css").read_text(encoding="utf-8")
+        player_css = (ROOT / "static" / "themes" / "modern" / "css" / "player-input.css").read_text(encoding="utf-8")
         self.assertIn("[data-player-drawer] [data-transcript-content]:not(.hidden)", player_css)
         self.assertIn("[data-player-drawer] [data-danmaku-list-content]:not(.hidden)", player_css)
         self.assertIn("[data-player-drawer] #transcript-list", player_css)
@@ -2836,6 +2853,8 @@ win.globalThis = win;
 
 const ctx = vm.createContext(win);
 vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("modal_overlay.js"))!r}, "utf8"), ctx);
 vm.runInContext(fs.readFileSync({str(player_ui_js)!r}, "utf8"), ctx);
 
 // 1. Reference-counted overlay lifecycle & scroll lock
@@ -2904,5 +2923,177 @@ const uiAudio = win.MikuPlayerUI.mount(root, video, {{ isLive: false, isAudio: t
 win.MikuPlayerUI.setupVodMenu({{ sources: [], isDash: false }});
 assert.strictEqual(mobileOptionsCard.classList.contains("hidden"), false, "Listen mode must keep mobileOptionsCard visible when sleep/loop/stats exist");
 uiAudio.destroy();
+"""
+        assert_node_script(self, script)
+
+    def test_caption_stage_clamped_bottom_offset_and_no_video_bottom_4(self):
+        env = create_template_env(
+            include_base_globals=True,
+            filters={"danmaku_url": lambda s: f"/dm/{s}"},
+        )
+        tpl = env.from_string(
+            "{% from 'macros.html' import video_player %}"
+            "{{ video_player('BV1test', {}, 0, [], is_live=False, is_audio=False) }}"
+        )
+        html = tpl.render()
+        stage_idx = html.index('id="miku-caption-stage"')
+        stage_tag = html[stage_idx : html.index(">", stage_idx) + 1]
+        self.assertIn("miku-caption-stage", stage_tag)
+        self.assertNotIn("bottom-4", stage_tag)
+
+        css = (ROOT / "static" / "themes" / "modern" / "css" / "player-input.css").read_text(encoding="utf-8")
+        self.assertIn("--miku-caption-bottom: min(calc(1rem - var(--miku-cue-offset, 0rem)), 35%);", css)
+        self.assertIn("--miku-caption-bottom: min(calc(5.25rem - var(--miku-cue-offset, 0rem)), 45%);", css)
+        self.assertIn("max-height: calc(100% - var(--miku-caption-bottom) - 0.5rem);", css)
+        self.assertIn("transition: bottom 200ms ease-out;", css)
+
+    def test_context_menu_scroll_clamp_idle_guard_and_shortcuts_overlay(self):
+        env = create_template_env(
+            include_base_globals=True,
+            filters={"danmaku_url": lambda s: f"/dm/{s}"},
+        )
+        tpl = env.from_string(
+            "{% from 'macros.html' import video_player %}"
+            "{{ video_player('BV1test', {}, 0, [], is_live=False, is_audio=False) }}"
+        )
+        html = tpl.render()
+        cm_idx = html.index('id="miku-player-context-menu"')
+        cm_tag = html[cm_idx : html.index(">", cm_idx) + 1]
+        for cls in ("max-h-[calc(100%-1rem)]", "overflow-y-auto", "overscroll-contain", "custom-scrollbar"):
+            self.assertIn(cls, cm_tag)
+
+        helpers_js = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
+        player_ui_js = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
+        player_ui_menus_js = ROOT / "static" / "themes" / "modern" / "js" / "player_ui_menus.js"
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+const {{ MockEl, createMockFragment }} = require({str(DOM_MOCK_PATH)!r});
+
+const htmlEl = new MockEl("html");
+const body = new MockEl("body");
+const root = new MockEl("div", {{ rect: {{ left: 0, top: 0, width: 640, height: 300 }} }});
+root.id = "miku-player";
+
+const gestureLayer = new MockEl("div");
+gestureLayer.setAttribute("data-player-gesture-layer", "");
+const ctxMenu = new MockEl("div");
+ctxMenu.id = "miku-player-context-menu";
+ctxMenu.setAttribute("data-player-context-menu", "");
+ctxMenu.classList.add("hidden");
+ctxMenu.scrollTop = 45;
+ctxMenu.offsetHeight = 280;
+ctxMenu.getBoundingClientRect = () => ({{ left: 0, top: 0, width: 220, height: 280 }});
+const ctxList = new MockEl("div");
+ctxList.setAttribute("data-player-context-menu-list", "");
+ctxMenu.appendChild(ctxList);
+
+const shortcutsModal = new MockEl("div");
+shortcutsModal.setAttribute("data-shortcuts-modal", "");
+shortcutsModal.classList.add("hidden");
+
+const video = new MockEl("video");
+video.id = "player";
+video.duration = 120;
+video.currentTime = 10;
+video.paused = true;
+video.playbackRate = 1;
+video.textTracks = [];
+video.textTracks.addEventListener = () => {{}};
+let playCalls = 0;
+video.play = () => {{ playCalls += 1; video.paused = false; return Promise.resolve(); }};
+video.pause = () => {{ video.paused = true; }};
+
+root.appendChild(gestureLayer);
+root.appendChild(ctxMenu);
+root.appendChild(shortcutsModal);
+root.appendChild(video);
+body.appendChild(root);
+
+const doc = Object.assign(new EventTarget(), {{
+  documentElement: htmlEl,
+  body,
+  baseURI: "http://localhost:8000/video/BV1test",
+  activeElement: null,
+  fullscreenElement: null,
+  createElement: (tag) => new MockEl(tag),
+  createDocumentFragment: () => createMockFragment(),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  localStorage: {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }},
+  Element: MockEl,
+  Event,
+  CustomEvent,
+  AbortController,
+  URL,
+  I18n: {{ t: (k) => k }},
+  innerWidth: 1280,
+  innerHeight: 720,
+  matchMedia: () => ({{ matches: false }}),
+  getComputedStyle: () => ({{ paddingTop: "0px", paddingBottom: "0px", paddingLeft: "0px", paddingRight: "0px" }}),
+  requestAnimationFrame: (cb) => {{ cb(Date.now()); return 1; }},
+  cancelAnimationFrame: () => {{}},
+  setTimeout,
+  clearTimeout,
+  setInterval,
+  clearInterval,
+  performance: {{ now: () => 0 }},
+}});
+win.window = win;
+win.globalThis = win;
+
+const ctx = vm.createContext(win);
+vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("modal_overlay.js"))!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(player_ui_menus_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(player_ui_js)!r}, "utf8"), ctx);
+
+const ui = win.MikuPlayerUI.mount(root, video, {{ isLive: false, isAudio: false }});
+
+root.setAttribute("data-idle", "true");
+const cmEvt = new Event("contextmenu", {{ cancelable: true, bubbles: true }});
+cmEvt.clientX = 500;
+cmEvt.clientY = 290;
+Object.defineProperty(cmEvt, "target", {{ value: gestureLayer }});
+gestureLayer.dispatchEvent(cmEvt);
+
+assert.strictEqual(ctxMenu.classList.contains("hidden"), false);
+assert.strictEqual(ctxMenu.scrollTop, 0);
+assert.strictEqual(root.getAttribute("data-idle"), null);
+assert.strictEqual(ctxMenu.style.top, "12px");
+
+const pd = new Event("pointerdown", {{ bubbles: true }});
+pd.pointerType = "mouse";
+pd.button = 0;
+Object.defineProperty(pd, "target", {{ value: gestureLayer }});
+doc.dispatchEvent(pd);
+assert.strictEqual(ctxMenu.classList.contains("hidden"), true);
+
+const pu = new Event("pointerup", {{ bubbles: true }});
+pu.pointerType = "mouse";
+pu.button = 0;
+pu.clientX = 100;
+pu.clientY = 100;
+Object.defineProperty(pu, "target", {{ value: gestureLayer }});
+gestureLayer.dispatchEvent(pu);
+assert.strictEqual(playCalls, 0);
+
+const qEvt = new Event("keydown", {{ cancelable: true }});
+qEvt.key = "?";
+Object.defineProperty(qEvt, "target", {{ value: body }});
+doc.dispatchEvent(qEvt);
+assert.strictEqual(win.helpers.hasActiveOverlay(), true);
+assert.strictEqual(htmlEl.getAttribute("data-miku-scroll-locked"), "true");
+
+ui.destroy();
+assert.strictEqual(win.helpers.hasActiveOverlay(), false);
+assert.strictEqual(htmlEl.getAttribute("data-miku-scroll-locked"), null);
 """
         assert_node_script(self, script)

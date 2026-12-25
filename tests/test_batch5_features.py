@@ -91,6 +91,8 @@ win.globalThis = win;
 
 const ctx = vm.createContext(win);
 vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("modal_overlay.js"))!r}, "utf8"), ctx);
 win.helpers.showSnackbar = (msg, opts) => snackbars.push({{ msg, opts }});
 vm.runInContext(fs.readFileSync({str(share_js)!r}, "utf8"), ctx);
 
@@ -395,7 +397,24 @@ doc.body = body;
 doc.documentElement = body;
 doc.appendChild(body);
 doc.createElement = (tag) => new MockEl(tag);
-doc.createElementNS = (_ns, tag) => new MockEl(tag);
+doc.createElementNS = (_ns, tag) => {{
+  const el = new MockEl(tag);
+  const origSetAttr = el.setAttribute.bind(el);
+  el.setAttribute = (k, v) => {{
+    if (k === "class") {{
+      el.attrs.set("class", String(v));
+      return;
+    }}
+    return origSetAttr(k, v);
+  }};
+  Object.defineProperty(el, "className", {{
+    get() {{
+      return {{ baseVal: el.getAttribute("class") || "", animVal: el.getAttribute("class") || "" }};
+    }},
+    configurable: true,
+  }});
+  return el;
+}};
 doc.createDocumentFragment = () => createMockFragment();
 doc.createTextNode = (txt) => ({{ nodeType: 3, textContent: String(txt) }});
 doc.getElementById = (id) => body.querySelector("#" + id);
@@ -467,6 +486,9 @@ win.globalThis = win;
 
 const ctx = vm.createContext(win);
 vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("modal_overlay.js"))!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("m3_dropdown.js"))!r}, "utf8"), ctx);
 vm.runInContext(fs.readFileSync({str(player_ui_panels_js)!r}, "utf8"), ctx);
 vm.runInContext(fs.readFileSync({str(player_ui_menus_js)!r}, "utf8"), ctx);
 vm.runInContext(fs.readFileSync({str(player_ui_js)!r}, "utf8"), ctx);
@@ -578,6 +600,7 @@ win.MikuPlayerUI.setDanmakuData(bigComments, hist);
 assert.strictEqual(heatmap.classList.contains("hidden"), false);
 const svgEl = heatmap.querySelector("svg");
 assert.ok(svgEl && svgEl.querySelector("path"), "SVG area curve rendered");
+assert.strictEqual(svgEl.getAttribute("class"), "w-full h-full block", "SVG class attribute must be set via setAttribute");
 
 assert.strictEqual(dmCard.classList.contains("hidden"), false);
 dmToggle.dispatchEvent(new Event("click"));
@@ -779,6 +802,8 @@ const ctx = {{
 ctx.globalThis = ctx;
 const vmCtx = vm.createContext(ctx);
 vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), vmCtx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("danmaku_settings.js"))!r}, "utf8"), vmCtx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("modal_overlay.js"))!r}, "utf8"), vmCtx);
 vm.runInContext(fs.readFileSync({str(player_ui_menus_js)!r}, "utf8"), vmCtx);
 vm.runInContext(fs.readFileSync({str(player_ui_js)!r}, "utf8"), vmCtx);
 
@@ -908,6 +933,8 @@ const ctx = {{
 ctx.globalThis = ctx;
 const vmCtx = vm.createContext(ctx);
 vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), vmCtx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("danmaku_settings.js"))!r}, "utf8"), vmCtx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("modal_overlay.js"))!r}, "utf8"), vmCtx);
 vm.runInContext(fs.readFileSync({str(player_ui_menus_js)!r}, "utf8"), vmCtx);
 vm.runInContext(fs.readFileSync({str(player_ui_js)!r}, "utf8"), vmCtx);
 
