@@ -4015,6 +4015,7 @@ function initDanmaku(video, container, controller) {
         applyOpacity(cfg);
         window.dm.speed = getSpeedPx(cfg.speed);
         updateSize();
+        publishDanmakuData(cfg);
         return;
       }
       if (!window.dm) return;
