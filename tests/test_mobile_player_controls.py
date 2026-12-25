@@ -3097,3 +3097,19 @@ assert.strictEqual(win.helpers.hasActiveOverlay(), false);
 assert.strictEqual(htmlEl.getAttribute("data-miku-scroll-locked"), null);
 """
         assert_node_script(self, script)
+
+    def test_drawer_playlist_content_css_guarded_with_not_hidden(self):
+        player_input_css = Path("static/themes/modern/css/player-input.css").read_text(encoding="utf-8")
+        player_built_css = Path("static/themes/modern/css/player.css").read_text(encoding="utf-8")
+        self.assertIn(
+            "[data-player-drawer] [data-playlist-content]:not(.hidden)",
+            player_input_css,
+        )
+        self.assertNotRegex(
+            player_input_css,
+            r"\[data-player-drawer\]\s+\[data-playlist-content\]\s*\{",
+        )
+        self.assertIn(
+            "[data-player-drawer] [data-playlist-content]:not(.hidden)",
+            player_built_css,
+        )

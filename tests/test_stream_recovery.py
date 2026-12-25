@@ -2213,6 +2213,111 @@ for (const ev of trackedEvents) {
         )
         assert_node_script(self, script)
 
+    def test_progressive_quality_switch_cancels_pending_loadedmetadata_listener(self):
+        player_js = Path("static/themes/modern/js/player.js").read_text(encoding="utf-8")
+        start = player_js.index("const pendingVodQualityLoadedHandlers = new WeakMap();")
+        end = player_js.index("function toggleDanmaku(")
+        snippet = player_js[start:end]
+
+        script = f"""
+const assert = require("assert");
+const vm = require("vm");
+
+let loadedListeners = [];
+const video = {{
+  currentTime: 10,
+  paused: false,
+  src: "",
+  playCalls: 0,
+  addEventListener(type, fn) {{
+    if (type === "loadedmetadata") loadedListeners.push(fn);
+  }},
+  removeEventListener(type, fn) {{
+    if (type === "loadedmetadata") {{
+      loadedListeners = loadedListeners.filter((f) => f !== fn);
+    }}
+  }},
+  play() {{
+    this.playCalls += 1;
+    return Promise.resolve();
+  }},
+}};
+
+let onSelectVideo = null;
+const sandbox = {{
+  WeakMap,
+  Number,
+  String,
+  parseInt,
+  video,
+  QUALITY_STORAGE_KEY: "miku_player_quality",
+  playerStorageSet() {{}},
+  filterPlayableProgressiveSources: (srcs) => srcs,
+  buildProgressiveSourceUrl: (src) => `/proxy/video/${{src.quality}}${{src.ext || ".mp4"}}`,
+  launchProgressivePlayback(v, info, opts) {{
+    opts?.onBeforeFlvInit?.();
+  }},
+  attachNativeErrorRecovery() {{}},
+  window: {{
+    is_dash: false,
+    is_audio: false,
+    supported_src: [
+      {{ quality: 80, ext: ".mp4" }},
+      {{ quality: 64, ext: ".flv" }},
+      {{ quality: 32, ext: ".mp4" }},
+    ],
+    vodManager: null,
+    MikuPlayerUI: {{
+      setupVodMenu(opts) {{
+        onSelectVideo = opts.onSelectVideo;
+      }},
+    }},
+  }},
+}};
+const vmCtx = vm.createContext(sandbox);
+vm.runInContext({snippet!r}, vmCtx);
+vm.runInContext("setupVodQuality(video);", vmCtx);
+assert.strictEqual(typeof onSelectVideo, "function");
+
+// Rapid MP4 -> FLV switches before loadedmetadata fires
+video.currentTime = 12;
+video.paused = false;
+onSelectVideo({{ quality: 80, ext: ".mp4" }});
+assert.strictEqual(loadedListeners.length, 1);
+
+video.currentTime = 45;
+video.paused = true;
+onSelectVideo({{ quality: 64, ext: ".flv" }});
+assert.strictEqual(loadedListeners.length, 1, "prior MP4 loadedmetadata listener must be cancelled");
+
+// Repeated setupVodQuality(video) + switch must still cancel the pending listener from the earlier setup
+vm.runInContext("setupVodQuality(video);", vmCtx);
+video.currentTime = 88;
+video.paused = true;
+onSelectVideo({{ quality: 32, ext: ".mp4" }});
+assert.strictEqual(loadedListeners.length, 1, "listener from prior setupVodQuality call must be cancelled");
+
+// Fire loadedmetadata: only the final paused switch at t=88 runs, no stale play() call
+video.currentTime = 0;
+const cb = loadedListeners[0];
+cb();
+assert.strictEqual(loadedListeners.length, 0, "listener must clean up after firing");
+assert.strictEqual(video.currentTime, 88, "must restore time from latest switch only");
+assert.strictEqual(video.playCalls, 0, "must not call play() when latest switch was paused");
+
+// Playing switch calls play() once
+video.currentTime = 120;
+video.paused = false;
+onSelectVideo({{ quality: 80, ext: ".mp4" }});
+assert.strictEqual(loadedListeners.length, 1);
+video.currentTime = 0;
+loadedListeners[0]();
+assert.strictEqual(video.currentTime, 120);
+assert.strictEqual(video.playCalls, 1);
+assert.strictEqual(loadedListeners.length, 0);
+"""
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()

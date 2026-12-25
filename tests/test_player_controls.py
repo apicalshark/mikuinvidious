@@ -1915,6 +1915,227 @@ const dispatchRightClick = (clientX, clientY) => {{
 """
         assert_node_script(self, script)
 
+    def test_open_shortcuts_and_screen_lock_dismiss_open_overlays(self):
+        helpers_js = Path("static/themes/modern/js/_helpers.js").resolve()
+        player_ui_js = Path("static/themes/modern/js/player_ui.js").resolve()
+        player_ui_menus_js = Path("static/themes/modern/js/player_ui_menus.js").resolve()
+        player_ui_panels_js = Path("static/themes/modern/js/player_ui_panels.js").resolve()
+
+        script = f"""
+const assert = require("assert");
+const fs = require("fs");
+const vm = require("vm");
+const {{ MockEl, createMockFragment }} = require({str(Path("tests/js/dom_mock.js").resolve())!r});
+
+const body = new MockEl("body");
+const root = new MockEl("div", {{ rect: {{ left: 0, top: 0, width: 800, height: 450 }} }});
+root.setAttribute("data-player-ui", "");
+
+const video = new MockEl("video");
+video.paused = false;
+video.duration = 120;
+video.currentTime = 10;
+video.volume = 1;
+video.muted = false;
+video.buffered = {{ length: 0 }};
+const trackEn = {{ kind: "subtitles", label: "English", language: "en", mode: "disabled", cues: [] }};
+const trackEl = new MockEl("track");
+trackEl.setAttribute("kind", "subtitles");
+trackEl.setAttribute("srclang", "en");
+trackEl.setAttribute("label", "English");
+trackEl.track = trackEn;
+video.appendChild(trackEl);
+video.textTracks = [trackEn];
+root.appendChild(video);
+
+const gestureLayer = new MockEl("div"); gestureLayer.setAttribute("data-player-gesture-layer", ""); root.appendChild(gestureLayer);
+const captionsBtn = new MockEl("button"); captionsBtn.id = "captions-btn"; root.appendChild(captionsBtn);
+const captionsSelect = new MockEl("select"); captionsSelect.setAttribute("data-captions-select", ""); root.appendChild(captionsSelect);
+const captionsMenu = new MockEl("div"); captionsMenu.id = "captions-menu"; captionsMenu.classList.add("hidden"); captionsMenu.hidden = true; root.appendChild(captionsMenu);
+const captionsList = new MockEl("div"); captionsList.id = "captions-list"; captionsMenu.appendChild(captionsList);
+const chaptersBtn = new MockEl("button"); chaptersBtn.id = "chapters-btn"; root.appendChild(chaptersBtn);
+const chaptersPopover = new MockEl("div"); chaptersPopover.id = "chapters-menu"; chaptersPopover.classList.add("hidden"); chaptersPopover.hidden = true; root.appendChild(chaptersPopover);
+const chaptersList = new MockEl("div"); chaptersList.id = "chapters-list"; chaptersPopover.appendChild(chaptersList);
+const shortcutsModal = new MockEl("div"); shortcutsModal.setAttribute("data-shortcuts-modal", ""); shortcutsModal.classList.add("hidden"); root.appendChild(shortcutsModal);
+const shortcutsClose = new MockEl("button"); shortcutsClose.setAttribute("data-shortcuts-close", ""); shortcutsModal.appendChild(shortcutsClose);
+const contextMenuEl = new MockEl("div"); contextMenuEl.id = "miku-player-context-menu"; contextMenuEl.classList.add("hidden"); contextMenuEl.hidden = true; root.appendChild(contextMenuEl);
+const lockBtn = new MockEl("button"); lockBtn.setAttribute("data-lock-btn", ""); root.appendChild(lockBtn);
+const drawer = new MockEl("div"); drawer.setAttribute("data-player-drawer", ""); drawer.classList.add("hidden"); root.appendChild(drawer);
+const drawerTabs = new MockEl("div"); drawerTabs.setAttribute("data-player-drawer-tabs", ""); drawer.appendChild(drawerTabs);
+const drawerBody = new MockEl("div"); drawerBody.setAttribute("data-player-drawer-body", ""); drawer.appendChild(drawerBody);
+const drawerToggle = new MockEl("button"); drawerToggle.setAttribute("data-drawer-toggle", ""); root.appendChild(drawerToggle);
+
+const playlistHome = new MockEl("div"); playlistHome.setAttribute("data-playlist-home", "");
+const playlistContent = new MockEl("div"); playlistContent.setAttribute("data-playlist-content", "");
+playlistHome.appendChild(playlistContent);
+body.appendChild(playlistHome);
+body.appendChild(root);
+
+let fullscreenEl = root;
+const doc = Object.assign(new EventTarget(), {{
+  body,
+  documentElement: new MockEl("html"),
+  get fullscreenElement() {{ return fullscreenEl; }},
+  activeElement: body,
+  createElement: (tag) => new MockEl(tag),
+  createDocumentFragment: () => createMockFragment(),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  Element: MockEl,
+  Event,
+  CustomEvent,
+  AbortController,
+  innerWidth: 1280,
+  innerHeight: 800,
+  matchMedia: () => ({{ matches: false, addEventListener() {{}}, removeEventListener() {{}} }}),
+  I18n: {{ t: (k) => k }},
+  localStorage: {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }},
+  requestAnimationFrame: (cb) => {{ cb(Date.now()); return 1; }},
+  cancelAnimationFrame: () => {{}},
+  setTimeout,
+  clearTimeout,
+  setInterval,
+  clearInterval,
+  performance: {{ now: () => 0 }},
+}});
+win.window = win;
+win.globalThis = win;
+
+const ctx = vm.createContext(win);
+vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("modal_overlay.js"))!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(player_ui_menus_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(player_ui_panels_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(player_ui_js)!r}, "utf8"), ctx);
+
+const ui = win.MikuPlayerUI.mount(root, video, {{ isLive: false, isAudio: false }});
+ui.setTimelineData({{ storyboard: null, chapters: [{{ from: 0, to: 60, content: "Intro" }}] }});
+
+// 1. Opening captions menu and pressing '?' opens shortcuts and closes captions
+captionsBtn.dispatchEvent(new Event("click", {{ bubbles: true }}));
+assert.strictEqual(captionsBtn.getAttribute("aria-expanded"), "true", "captions menu should open on click");
+assert.strictEqual(captionsMenu.inert, false);
+
+const qEvt = new Event("keydown", {{ cancelable: true }});
+qEvt.key = "?";
+Object.defineProperty(qEvt, "target", {{ value: body }});
+doc.dispatchEvent(qEvt);
+assert.strictEqual(shortcutsModal.classList.contains("hidden"), false, "shortcuts modal should open");
+assert.strictEqual(captionsBtn.getAttribute("aria-expanded"), "false", "openShortcuts must close captions menu");
+assert.strictEqual(captionsMenu.inert, true);
+
+// 2. Locking screen in fullscreen dismisses shortcuts, captions, chapters, drawer, and context menu
+lockBtn.dispatchEvent(new Event("click", {{ bubbles: true }}));
+assert.strictEqual(shortcutsModal.classList.contains("hidden"), true, "screen lock must close shortcuts");
+
+// Unlock, open captions, then lock again
+lockBtn.dispatchEvent(new Event("click", {{ bubbles: true }}));
+captionsBtn.dispatchEvent(new Event("click", {{ bubbles: true }}));
+assert.strictEqual(captionsBtn.getAttribute("aria-expanded"), "true");
+lockBtn.dispatchEvent(new Event("click", {{ bubbles: true }}));
+assert.strictEqual(captionsBtn.getAttribute("aria-expanded"), "false", "screen lock must close captions");
+
+// Unlock, open chapters, then lock
+lockBtn.dispatchEvent(new Event("click", {{ bubbles: true }}));
+chaptersBtn.dispatchEvent(new Event("click", {{ bubbles: true }}));
+assert.strictEqual(chaptersBtn.getAttribute("aria-expanded"), "true");
+lockBtn.dispatchEvent(new Event("click", {{ bubbles: true }}));
+assert.strictEqual(chaptersBtn.getAttribute("aria-expanded"), "false", "screen lock must close chapters");
+
+// Unlock, open context menu, then lock
+lockBtn.dispatchEvent(new Event("click", {{ bubbles: true }}));
+const cmEvt = new Event("contextmenu", {{ cancelable: true, bubbles: true }});
+cmEvt.clientX = 100;
+cmEvt.clientY = 100;
+gestureLayer.dispatchEvent(cmEvt);
+assert.strictEqual(contextMenuEl.hidden, false);
+lockBtn.dispatchEvent(new Event("click", {{ bubbles: true }}));
+assert.strictEqual(contextMenuEl.hidden, true, "screen lock must close context menu");
+
+// Unlock, open fullscreen drawer, then lock
+lockBtn.dispatchEvent(new Event("click", {{ bubbles: true }}));
+drawerToggle.dispatchEvent(new Event("click", {{ bubbles: true }}));
+assert.strictEqual(drawer.classList.contains("hidden"), false, "drawer should open");
+lockBtn.dispatchEvent(new Event("click", {{ bubbles: true }}));
+assert.strictEqual(drawer.classList.contains("hidden"), true, "screen lock must close drawer");
+
+ui.destroy();
+"""
+        assert_node_script(self, script)
+
+    def test_autonext_skipped_when_ab_loop_is_active(self):
+        player_js = Path("static/themes/modern/js/player.js").read_text(encoding="utf-8")
+        start = player_js.index("function setupAutoNext(")
+        end = player_js.index("\nfunction teardownMikuPlayerForBfcache(")
+        snippet = player_js[start:end]
+
+        script = f"""
+const assert = require("assert");
+const vm = require("vm");
+
+let endedHandler = null;
+const video = {{
+  loop: false,
+  addEventListener(type, fn) {{
+    if (type === "ended") endedHandler = fn;
+  }},
+  removeEventListener() {{}},
+  play: () => Promise.resolve(),
+}};
+
+let abActive = true;
+let showUpNextCalls = 0;
+const sandbox = {{
+  Number,
+  String,
+  Boolean,
+  video,
+  document: {{
+    getElementById: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  }},
+  window: {{
+    current_vid: "BV1abGuard01",
+    idx: 0,
+    total_pages: 2,
+    ato: true,
+    is_live: false,
+    is_audio: false,
+    location: {{ href: "https://miku.example/video/BV1abGuard01:0" }},
+    helpers: {{
+      buildWatchUrl: (vid, opts) => `/video/${{vid}}:${{opts.idx}}?ato=1`,
+    }},
+    MikuPlayerUI: {{
+      consumeSleepTimerEnd: () => false,
+      hasAbLoop: () => abActive,
+      showUpNext: (target, cbs) => {{
+        showUpNextCalls += 1;
+        cbs.onPlayNow();
+        return true;
+      }},
+    }},
+  }},
+}};
+vm.runInNewContext({snippet!r} + "\\nsetupAutoNext(video);", sandbox);
+
+endedHandler({{ type: "ended" }});
+assert.strictEqual(showUpNextCalls, 0, "auto-next must not trigger while A-B loop is active");
+assert.strictEqual(sandbox.window.location.href, "https://miku.example/video/BV1abGuard01:0");
+
+abActive = false;
+endedHandler({{ type: "ended" }});
+assert.strictEqual(showUpNextCalls, 1, "auto-next must resume once A-B loop is cleared");
+assert.strictEqual(sandbox.window.location.href, "/video/BV1abGuard01:1?ato=1");
+"""
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()

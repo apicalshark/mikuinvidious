@@ -1149,3 +1149,175 @@ win.MikuPlayerUI.mount(root, video, {{ isLive: false }});
 }});
 """
         assert_node_script(self, test_script)
+
+    def test_storage_sync_publishes_danmaku_list_and_heatmap_on_mounted_vod(self):
+        player_js = Path("static/themes/modern/js/player.js").read_text(encoding="utf-8")
+        helpers_js = Path("static/themes/modern/js/_helpers.js").resolve()
+        dm_settings_js = Path("static/themes/modern/js/danmaku_settings.js").resolve()
+        fn_start = player_js.index("function initDanmaku(")
+        fn_end = player_js.index("\nfunction mountLiveHlsPlayer(")
+        init_danmaku_src = player_js[fn_start:fn_end]
+
+        test_script = f"""
+const assert = require("assert");
+const fs = require("fs");
+const vm = require("vm");
+const {{ MockEl }} = require({str(Path("tests/js/dom_mock.js").resolve())!r});
+
+let settingsListener = null;
+const publishedCalls = [];
+
+class MockDanmaku {{
+  constructor(opts) {{
+    this.comments = opts.comments || [];
+    this.speed = opts.speed || 144;
+    this.resized = 0;
+  }}
+  resize() {{ this.resized += 1; }}
+  show() {{}}
+  hide() {{}}
+  destroy() {{}}
+}}
+
+function runScenario({{ isLive, mounted }}) {{
+  settingsListener = null;
+  publishedCalls.length = 0;
+  const doc = Object.assign(new EventTarget(), {{
+    body: new MockEl("body"),
+    head: new MockEl("head"),
+    createElement: (tag) => new MockEl(tag),
+    getElementById: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  }});
+  const win = Object.assign(new EventTarget(), {{
+    document: doc,
+    Element: MockEl,
+    Event,
+    CustomEvent,
+    is_live: isLive,
+    is_audio: false,
+    dm_status: mounted,
+    dm: null,
+    MikuPlayerUI: {{
+      getDanmakuSettings: () => ({{
+        enabled: mounted,
+        opacity: 1,
+        size: "1",
+        speed: "1",
+        area: 1,
+        hideTop: false,
+        hideBottom: false,
+        hideScroll: false,
+        blockedKeywords: [],
+      }}),
+      getDanmakuSpeedPx: () => 144,
+      setDanmakuActive() {{}},
+      setDanmakuData(comments, histogram) {{
+        publishedCalls.push({{ comments, histogram }});
+      }},
+      shouldShowDanmakuComment(c, cfg) {{
+        if (cfg.hideTop && c.mode === "top") return false;
+        const kws = cfg.blockedKeywords || [];
+        const txt = String(c.text || "").toLowerCase();
+        return !kws.some((k) => txt.includes(String(k).toLowerCase()));
+      }},
+      onDanmakuSettingsChange(fn) {{
+        settingsListener = fn;
+        return () => {{ settingsListener = null; }};
+      }},
+      applyDanmakuScale() {{}},
+    }},
+  }});
+  win.window = win;
+  win.globalThis = win;
+
+  const sampleComments = [
+    {{ time: 5, text: "hello world", mode: "rtl", style: {{ color: "#fff" }} }},
+    {{ time: 15, text: "spoiler alert", mode: "top", style: {{ color: "#fff" }} }},
+    {{ time: 25, text: "nice video", mode: "rtl", style: {{ color: "#fff" }} }},
+  ];
+
+  const ctx = vm.createContext(Object.assign(win, {{
+    Danmaku: MockDanmaku,
+    console,
+    fetch: () => Promise.resolve({{
+      ok: true,
+      json: () => Promise.resolve(sampleComments),
+    }}),
+    AbortController,
+    danmakuGeneration: 0,
+    danmakuFetchController: null,
+    danmakuSettingsUnsub: null,
+    danmakuRetryTimer: null,
+    danmakuTeardown: null,
+    ensureDanmakuMountedFn: null,
+    cancelPendingDanmakuRetry() {{}},
+    destroyDanmaku() {{}},
+    claimWatchPrefetch: () => null,
+    playerStorageGet: () => (mounted ? "1" : "0"),
+    danmakuStorageGet: () => (mounted ? "1" : "0"),
+    localStorage: {{
+      getItem: (k) => (k === "miku_player_danmaku" ? (mounted ? "1" : "0") : null),
+      setItem() {{}},
+      removeItem() {{}},
+    }},
+    DANMAKU_STORAGE_KEY: "miku_player_danmaku",
+    loadScript: () => Promise.resolve(),
+  }}));
+  vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), ctx);
+  vm.runInContext(fs.readFileSync({str(dm_settings_js)!r}, "utf8"), ctx);
+  vm.runInContext({init_danmaku_src!r}, ctx);
+
+  const video = new MockEl("video");
+  video.dataset = {{ danmakuUrl: "/res/danmaku/s/test/BV1sync:0" }};
+  video.duration = 60;
+  video.paused = false;
+  const container = new MockEl("div");
+  const controller = new MockEl("div", {{ rect: {{ width: 640, height: 360, left: 0, top: 0 }} }});
+
+  ctx.initDanmaku(video, container, controller);
+  return new Promise((resolve) => setTimeout(resolve, 25)).then(() => ({{ win, ctx, publishedCalls: [...publishedCalls] }}));
+}}
+
+(async () => {{
+  // 1. Mounted VOD: storage event with keyword, type filter, and reset updates published list & heatmap
+  const vod = await runScenario({{ isLive: false, mounted: true }});
+  assert.ok(vod.win.dm, "VOD danmaku must be mounted");
+  assert.strictEqual(publishedCalls.length, 1, "initial mount publishes danmaku data once");
+  assert.strictEqual(publishedCalls[0].comments.length, 3);
+
+  // Storage event: keyword block
+  settingsListener({{ enabled: true, opacity: 0.9, speed: "1", area: 1, hideTop: false, blockedKeywords: ["spoiler"] }}, "storage");
+  assert.strictEqual(publishedCalls.length, 2, "storage sync with keyword filter must publish danmaku data");
+  assert.strictEqual(publishedCalls[1].comments.length, 2);
+  assert.ok(Array.isArray(publishedCalls[1].histogram) && publishedCalls[1].histogram.length > 0);
+
+  // Storage event: type filter (hideTop)
+  settingsListener({{ enabled: true, opacity: 0.9, speed: "1", area: 1, hideTop: true, blockedKeywords: [] }}, "storage");
+  assert.strictEqual(publishedCalls.length, 3, "storage sync with hideTop must publish danmaku data");
+  assert.strictEqual(publishedCalls[2].comments.length, 2);
+
+  // Storage event: reset (all filters cleared)
+  settingsListener({{ enabled: true, opacity: 1, speed: "1", area: 1, hideTop: false, blockedKeywords: [] }}, "storage");
+  assert.strictEqual(publishedCalls.length, 4, "storage sync reset must restore all 3 comments");
+  assert.strictEqual(publishedCalls[3].comments.length, 3);
+
+  // 2. Unmounted danmaku: storage event with enabled=false must not publish
+  const unmounted = await runScenario({{ isLive: false, mounted: false }});
+  assert.strictEqual(unmounted.win.dm, null);
+  assert.strictEqual(publishedCalls.length, 0);
+  settingsListener({{ enabled: false, opacity: 0.8, speed: "1", area: 1, hideTop: true, blockedKeywords: ["spoiler"] }}, "storage");
+  assert.strictEqual(publishedCalls.length, 0, "unmounted danmaku must not publish on storage sync");
+
+  // 3. Live stream: storage event must not publish VOD list/heatmap
+  const live = await runScenario({{ isLive: true, mounted: true }});
+  const liveBefore = publishedCalls.length;
+  settingsListener({{ enabled: true, opacity: 0.8, speed: "1", area: 1, hideTop: true, blockedKeywords: ["spoiler"] }}, "storage");
+  assert.strictEqual(publishedCalls.length, liveBefore, "live stream must not publish VOD danmaku list/heatmap");
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, test_script)

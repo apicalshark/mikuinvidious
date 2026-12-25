@@ -1629,6 +1629,102 @@ drawerCtrl.restoreContent();
 """
         assert_node_script(self, script)
 
+    def test_danmaku_list_36px_stride_and_untracked_placeholder_pruning(self):
+        script = f"""
+const assert = require("assert");
+const fs = require("fs");
+const vm = require("vm");
+const {{ MockEl, createMockFragment }} = require({str(Path("tests/js/dom_mock.js").resolve())!r});
+
+const body = new MockEl("body");
+const card = new MockEl("div"); card.id = "danmaku-list-card";
+const toggle = new MockEl("button"); toggle.id = "danmaku-list-toggle"; card.appendChild(toggle);
+const bodyEl = new MockEl("div"); bodyEl.id = "danmaku-list-body"; bodyEl.classList.add("hidden"); card.appendChild(bodyEl);
+const countEl = new MockEl("span"); countEl.id = "danmaku-list-count"; card.appendChild(countEl);
+const searchEl = new MockEl("input"); searchEl.id = "danmaku-list-search"; bodyEl.appendChild(searchEl);
+const viewport = new MockEl("div"); viewport.id = "danmaku-list-viewport"; viewport.clientHeight = 288; viewport.scrollTop = 0; bodyEl.appendChild(viewport);
+const spacer = new MockEl("div"); spacer.id = "danmaku-list-spacer"; viewport.appendChild(spacer);
+const items = new MockEl("div"); items.id = "danmaku-list-items"; spacer.appendChild(items);
+
+// Initial server-rendered placeholder inside #danmaku-list-items
+const placeholder = new MockEl("p");
+placeholder.textContent = "No danmaku loaded";
+items.appendChild(placeholder);
+body.appendChild(card);
+
+const doc = Object.assign(new EventTarget(), {{
+  body,
+  createElement: (tag) => new MockEl(tag),
+  createDocumentFragment: () => createMockFragment(),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  Element: MockEl,
+  Event,
+  AbortController,
+  I18n: {{ t: (k) => k }},
+  helpers: {{ formatDuration: (s) => String(s) }},
+  requestAnimationFrame: (cb) => {{ cb(Date.now()); return 1; }},
+  cancelAnimationFrame: () => {{}},
+  setTimeout,
+  clearTimeout,
+}});
+win.window = win;
+win.globalThis = win;
+
+const ctx = vm.createContext(win);
+vm.runInContext(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"), ctx);
+
+const video = {{ currentTime: 0, duration: 600 }};
+const ctrl = win.MikuPlayerUIPanels.createDanmakuListController({{
+  video,
+  signal: new AbortController().signal,
+  isLive: false,
+  isAudio: false,
+  canSeek: () => true,
+  formatTime: (s) => String(s),
+  updateScrubberVisual() {{}},
+  copyText() {{}},
+  showHud() {{}},
+  blockKeyword() {{}},
+}});
+ctrl.init();
+
+// 1. Expand on empty dataset: server-rendered placeholder must be pruned, only emptyEl remains, spacer=0px
+ctrl.toggleDesktop();
+assert.strictEqual(spacer.style.height, "0px");
+assert.strictEqual(items.children.length, 1, "stray placeholder must be pruned on empty render");
+assert.strictEqual(items.children[0].textContent, "No matching danmaku");
+
+// 2. Re-inject a stray placeholder and populate 50 comments: placeholder pruned, spacer = 50*36 - 4 = 1796px
+const stray = new MockEl("p");
+stray.textContent = "No danmaku loaded";
+items.appendChild(stray);
+const comments = Array.from({{ length: 50 }}, (_, i) => ({{ time: i * 5, text: "dm " + i, mode: "rtl" }}));
+ctrl.setComments(comments);
+assert.strictEqual(spacer.style.height, "1796px", "spacer height must be total * 36 - 4");
+assert.strictEqual(
+  items.children.some((el) => el.textContent === "No danmaku loaded"),
+  false,
+  "stray placeholder must be pruned on populated render"
+);
+
+// 3. Scroll down to y=720 (row 20 with 36px stride; start = 20 - 6 = 14 -> translateY(504px))
+viewport.scrollTop = 720;
+ctrl.renderWindow();
+assert.strictEqual(items.style.transform, "translateY(504px)");
+
+// 4. syncFollow at t=100 (idx=20) positions scrollTop to 20*36 - 2*36 = 648
+viewport.scrollTop = 0;
+ctrl.syncFollow(100);
+assert.strictEqual(viewport.scrollTop, 648, "syncFollow must use 36px stride");
+"""
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()

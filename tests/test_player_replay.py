@@ -3954,6 +3954,202 @@ assert.strictEqual(capturedSettings.streaming.utcSynchronization.enabled, false)
 """
         assert_node_script(self, test_script)
 
+    def test_autonext_part_navigation_does_not_mutate_window_idx_before_pagehide_and_bfcache(self):
+        player_js = PLAYER_JS.read_text(encoding="utf-8")
+        start = player_js.index("function setupAutoNext(")
+        end = player_js.index("\nfunction teardownMikuPlayerForBfcache(")
+        snippet = player_js[start:end]
+
+        test_script = f"""
+const assert = require("assert");
+const vm = require("vm");
+
+let endedHandler = null;
+const video = {{
+  loop: false,
+  currentTime: 95,
+  duration: 100,
+  addEventListener(type, fn) {{
+    if (type === "ended") endedHandler = fn;
+  }},
+  removeEventListener() {{}},
+  play: () => Promise.resolve(),
+}};
+
+const savedHistory = [];
+const sandbox = {{
+  Number,
+  String,
+  Boolean,
+  document: {{
+    getElementById: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  }},
+  window: {{
+    current_vid: "BV1partTest01",
+    idx: 0,
+    total_pages: 3,
+    ato: true,
+    is_live: false,
+    is_audio: false,
+    location: {{ href: "https://miku.example/video/BV1partTest01:0" }},
+    helpers: {{
+      buildWatchUrl: (vid, opts) => `/video/${{vid}}:${{opts.idx}}?ato=1`,
+    }},
+    MikuPlayerUI: {{
+      consumeSleepTimerEnd: () => false,
+      hasAbLoop: () => false,
+      showUpNext: (target, cbs) => {{
+        cbs.onPlayNow();
+        return true;
+      }},
+    }},
+  }},
+}};
+sandbox.globalThis = sandbox;
+vm.runInNewContext({snippet!r} + "\\nsetupAutoNext(video);", Object.assign(sandbox, {{ video }}));
+assert.strictEqual(typeof endedHandler, "function");
+
+// Auto-next triggers navigation to part 1
+endedHandler({{ type: "ended" }});
+assert.strictEqual(sandbox.window.location.href, "/video/BV1partTest01:1?ato=1");
+assert.strictEqual(sandbox.window.idx, 0, "window.idx must remain 0 before pagehide");
+
+// Simulate pagehide saving watch history for the departing page
+savedHistory.push({{ bvid: sandbox.window.current_vid, idx: sandbox.window.idx, time: video.currentTime }});
+assert.deepStrictEqual(savedHistory[0], {{ bvid: "BV1partTest01", idx: 0, time: 95 }});
+
+// Simulate persisted pageshow bfcache restore: idx is still 0
+const pageshowEvent = {{ persisted: true }};
+assert.strictEqual(pageshowEvent.persisted, true);
+assert.strictEqual(sandbox.window.idx, 0, "window.idx must still be 0 on bfcache restore");
+"""
+        assert_node_script(self, test_script)
+
+    def test_real_dash_min_js_makes_zero_dom_storage_calls_on_init_and_reset(self):
+        player_js = PLAYER_JS.read_text(encoding="utf-8")
+        dash_min_js = Path("static/vjs/dash.min.js").resolve()
+        start = player_js.index("class DashPlayerManager {")
+        end = player_js.index("\nclass ", start + 1)
+        slice_code = player_js[start:end]
+
+        test_script = f"""
+const assert = require("assert");
+const fs = require("fs");
+const vm = require("vm");
+
+const storageCalls = [];
+const makeStorageSpy = (name) => ({{
+  getItem(k) {{ storageCalls.push([name, "getItem", k]); return null; }},
+  setItem(k, v) {{ storageCalls.push([name, "setItem", k, v]); }},
+  removeItem(k) {{ storageCalls.push([name, "removeItem", k]); }},
+  clear() {{ storageCalls.push([name, "clear"]); }},
+  key() {{ storageCalls.push([name, "key"]); return null; }},
+  get length() {{ storageCalls.push([name, "length"]); return 0; }},
+}});
+
+const lsSpy = makeStorageSpy("localStorage");
+const ssSpy = makeStorageSpy("sessionStorage");
+
+const noop = () => {{}};
+const fakeDoc = {{
+  createElement: () => ({{
+    canPlayType: () => "probably",
+    addEventListener: noop,
+    removeEventListener: noop,
+    style: {{}},
+    setAttribute: noop,
+    removeAttribute: noop,
+  }}),
+  getElementById: () => null,
+  addEventListener: noop,
+  removeEventListener: noop,
+  hidden: false,
+}};
+
+const fakeWin = {{
+  localStorage: lsSpy,
+  sessionStorage: ssSpy,
+  document: fakeDoc,
+  location: {{ href: "https://miku.example/video/BV1dash01", protocol: "https:" }},
+  navigator: {{ userAgent: "Mozilla/5.0 Chrome/120.0.0.0", languages: ["en-US"] }},
+  MediaSource: Object.assign(function MediaSource() {{}}, {{ isTypeSupported: () => true }}),
+  performance: {{ now: () => 0 }},
+  getComputedStyle: () => ({{}}),
+  addEventListener: noop,
+  removeEventListener: noop,
+  setTimeout: () => 1,
+  clearTimeout: noop,
+  setInterval: () => 1,
+  clearInterval: noop,
+  XMLHttpRequest: function XMLHttpRequest() {{
+    this.open = noop;
+    this.send = noop;
+    this.abort = noop;
+    this.setRequestHeader = noop;
+    this.addEventListener = noop;
+  }},
+  URL,
+  Blob,
+  console: {{ log: noop, warn: noop, error: noop, info: noop, debug: noop }},
+  current_vid: "BV1dash01",
+  idx: 0,
+  helpers: {{
+    codecPriorityOrder: () => ["avc"],
+    getPreferredCodec: () => "auto",
+    readClientBoolPref: () => false,
+  }},
+}};
+fakeWin.window = fakeWin;
+fakeWin.self = fakeWin;
+fakeWin.globalThis = fakeWin;
+
+const ctx = vm.createContext(Object.assign(fakeWin, {{
+  StreamRecoveryController: class {{
+    constructor() {{ this.maxAttempts = 5; }}
+    cancel() {{}}
+    destroy() {{}}
+    recordSuccess() {{}}
+  }},
+  getBilibiliFallbackUrl: () => "",
+  getSavedQualityQn: () => null,
+}}));
+
+vm.runInContext(fs.readFileSync({str(dash_min_js)!r}, "utf8"), ctx);
+assert.ok(ctx.dashjs && typeof ctx.dashjs.MediaPlayer === "function", "real dash.min.js must load");
+
+const sliceCode = {slice_code!r};
+const DashPlayerManager = vm.runInContext(sliceCode + "\\nDashPlayerManager;", ctx);
+const videoEl = {{
+  id: "player",
+  nodeName: "VIDEO",
+  tagName: "VIDEO",
+  currentTime: 0,
+  paused: true,
+  readyState: 0,
+  src: "",
+  textTracks: [],
+  addEventListener: noop,
+  removeEventListener: noop,
+  removeAttribute: noop,
+  load: noop,
+  play: () => Promise.resolve(),
+  pause: noop,
+}};
+
+const mgr = new DashPlayerManager(videoEl, "/dash/test.mpd", null);
+mgr.init();
+mgr.destroy(true);
+
+assert.deepStrictEqual(
+  storageCalls,
+  [],
+  "real dash.min.js must make zero localStorage/sessionStorage calls across init() and reset()"
+);
+"""
+        assert_node_script(self, test_script)
+
 
 if __name__ == "__main__":
     unittest.main()

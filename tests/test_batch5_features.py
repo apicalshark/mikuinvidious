@@ -989,6 +989,170 @@ win.MikuPlayerUI.destroy();
 """
         assert_node_script(self, script)
 
+    def test_has_ab_loop_and_secondary_caption_preserved_across_toggles(self):
+        helpers_js = Path("static/themes/modern/js/_helpers.js").resolve()
+        player_ui_js = Path("static/themes/modern/js/player_ui.js").resolve()
+        player_ui_menus_js = Path("static/themes/modern/js/player_ui_menus.js").resolve()
+
+        script = f"""
+const assert = require("assert");
+const fs = require("fs");
+const vm = require("vm");
+const {{ MockEl, createMockFragment }} = require({str(Path("tests/js/dom_mock.js").resolve())!r});
+
+const storage = new Map();
+const body = new MockEl("body");
+const root = new MockEl("div", {{ rect: {{ left: 0, top: 0, width: 800, height: 450 }} }});
+root.setAttribute("data-player-ui", "");
+
+const video = new MockEl("video");
+video.paused = false;
+video.duration = 120;
+video.currentTime = 10;
+video.volume = 1;
+video.muted = false;
+video.buffered = {{ length: 0 }};
+
+const trackZh = {{ kind: "subtitles", label: "Chinese", language: "zh-CN", mode: "disabled", cues: [] }};
+const trackEn = {{ kind: "subtitles", label: "English", language: "en-US", mode: "disabled", cues: [] }};
+const trackJa = {{ kind: "subtitles", label: "Japanese", language: "ja-JP", mode: "disabled", cues: [] }};
+for (const tr of [trackZh, trackEn, trackJa]) {{
+  const el = new MockEl("track");
+  el.setAttribute("kind", "subtitles");
+  el.setAttribute("srclang", tr.language);
+  el.setAttribute("label", tr.label);
+  el.track = tr;
+  video.appendChild(el);
+}}
+video.textTracks = [trackZh, trackEn, trackJa];
+root.appendChild(video);
+
+const gestureLayer = new MockEl("div"); gestureLayer.setAttribute("data-player-gesture-layer", ""); root.appendChild(gestureLayer);
+const captionStage = new MockEl("div"); captionStage.id = "miku-caption-stage"; root.appendChild(captionStage);
+const contextMenuEl = new MockEl("div"); contextMenuEl.id = "miku-player-context-menu"; contextMenuEl.classList.add("hidden"); contextMenuEl.hidden = true; root.appendChild(contextMenuEl);
+const captionsBtn = new MockEl("button"); captionsBtn.id = "captions-btn"; root.appendChild(captionsBtn);
+const captionsSelect = new MockEl("select"); captionsSelect.setAttribute("data-captions-select", ""); root.appendChild(captionsSelect);
+body.appendChild(root);
+
+const doc = Object.assign(new EventTarget(), {{
+  body,
+  documentElement: new MockEl("html"),
+  activeElement: body,
+  createElement: (tag) => new MockEl(tag),
+  createDocumentFragment: () => createMockFragment(),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  Element: MockEl,
+  Event,
+  CustomEvent,
+  AbortController,
+  innerWidth: 1280,
+  innerHeight: 800,
+  matchMedia: () => ({{ matches: false, addEventListener() {{}}, removeEventListener() {{}} }}),
+  I18n: {{ t: (k) => k }},
+  localStorage: {{
+    getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+    setItem: (k, v) => storage.set(k, String(v)),
+    removeItem: (k) => storage.delete(k),
+  }},
+  requestAnimationFrame: (cb) => {{ cb(Date.now()); return 1; }},
+  cancelAnimationFrame: () => {{}},
+  setTimeout,
+  clearTimeout,
+  setInterval,
+  clearInterval,
+  performance: {{ now: () => 0 }},
+}});
+win.window = win;
+win.globalThis = win;
+
+const ctx = vm.createContext(win);
+vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("modal_overlay.js"))!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(player_ui_menus_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(player_ui_js)!r}, "utf8"), ctx);
+
+// 1. hasAbLoop() on VOD controller and MikuPlayerUI
+const ui = win.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+assert.strictEqual(ui.hasAbLoop(), false);
+assert.strictEqual(win.MikuPlayerUI.hasAbLoop(), false);
+
+const cmEvt = new Event("contextmenu", {{ bubbles: true, cancelable: true }});
+cmEvt.clientX = 20;
+cmEvt.clientY = 20;
+gestureLayer.dispatchEvent(cmEvt);
+const abSetA = contextMenuEl.querySelector('[data-context-action="ab-set-a"]');
+const abSetB = contextMenuEl.querySelector('[data-context-action="ab-set-b"]');
+
+video.currentTime = 10;
+abSetA.dispatchEvent(new Event("click", {{ bubbles: true }}));
+assert.strictEqual(win.MikuPlayerUI.hasAbLoop(), false, "only point A set is not an active A-B range");
+
+video.currentTime = 30;
+abSetB.dispatchEvent(new Event("click", {{ bubbles: true }}));
+assert.strictEqual(ui.hasAbLoop(), true);
+assert.strictEqual(win.MikuPlayerUI.hasAbLoop(), true);
+
+gestureLayer.dispatchEvent(cmEvt);
+const abClear = contextMenuEl.querySelector('[data-context-action="ab-clear"]');
+assert.ok(abClear, "ab-clear action should be present when A-B range is active");
+abClear.dispatchEvent(new Event("click", {{ bubbles: true }}));
+assert.strictEqual(win.MikuPlayerUI.hasAbLoop(), false);
+
+// 2. Preserve secondary caption track across caption toggles
+const pressC = () => {{
+  const e = new Event("keydown", {{ cancelable: true }});
+  e.key = "c";
+  Object.defineProperty(e, "target", {{ value: body }});
+  doc.dispatchEvent(e);
+}};
+
+// Turn captions ON (selects zh-CN), then select en-US as secondary
+pressC();
+ui.selectSecondarySubtitleTrack(trackEn, true);
+assert.strictEqual(trackZh.mode, "hidden");
+assert.strictEqual(trackEn.mode, "hidden");
+
+// Toggle captions OFF -> both disabled
+pressC();
+assert.strictEqual(trackZh.mode, "disabled");
+assert.strictEqual(trackEn.mode, "disabled");
+
+// Toggle captions back ON -> both primary (zh-CN) and secondary (en-US) restored
+pressC();
+assert.strictEqual(trackZh.mode, "hidden", "primary track restored on toggle");
+assert.strictEqual(trackEn.mode, "hidden", "secondary track must be preserved across caption toggle");
+
+// Explicit "Secondary: Off" clears lastSecondaryCaptionTrack so subsequent off->on does not resurrect it
+ui.selectSecondarySubtitleTrack(null, true);
+assert.strictEqual(trackEn.mode, "disabled");
+pressC();
+pressC();
+assert.strictEqual(trackZh.mode, "hidden");
+assert.strictEqual(trackEn.mode, "disabled", "explicit Secondary: Off must stay off across caption toggles");
+
+win.MikuPlayerUI.destroy();
+
+// 3. Fresh mount with captions disabled in storage but secondary lang saved restores secondary on toggle-on
+storage.set("miku_player_captions_enabled", "0");
+storage.set("miku_player_captions_lang", "zh-CN");
+storage.set("miku_player_captions_secondary_lang", "en-US");
+const ui2 = win.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+assert.strictEqual(trackZh.mode, "disabled");
+assert.strictEqual(trackEn.mode, "disabled");
+pressC();
+assert.strictEqual(trackZh.mode, "hidden");
+assert.strictEqual(trackEn.mode, "hidden", "saved secondary lang must restore when captions are toggled on");
+win.MikuPlayerUI.destroy();
+"""
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()

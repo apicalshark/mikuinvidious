@@ -491,7 +491,7 @@ audio#player {
   color: var(--md-sys-color-on-surface);
 }
 
-[data-player-drawer] [data-playlist-content] {
+[data-player-drawer] [data-playlist-content]:not(.hidden) {
   display: flex;
   flex-direction: column;
   height: 100%;

@@ -67,6 +67,7 @@
   var pinchStartDist = 0;
   var pinchStartScale = 1;
   var lastTapTime = 0;
+  var lastTouchZoomTime = 0;
   var loadSeq = 0;
   var previousFocus = null;
   var inertEls = [];
@@ -339,6 +340,8 @@
     cancelActiveDrag(true);
     pinchActive = false;
     touchSwipeDismissing = false;
+    lastTapTime = 0;
+    lastTouchZoomTime = 0;
     invalidateGeometry();
     currentIdx = ((idx % items.length) + items.length) % items.length;
     setZoom("fit");
@@ -610,6 +613,7 @@
 
     imgEl.addEventListener("dblclick", function (ev) {
       ev.preventDefault();
+      if (Date.now() - lastTouchZoomTime < 500) return;
       toggleDoubleTapZoom();
     });
 
@@ -725,6 +729,7 @@
           var now = Date.now();
           if (now - lastTapTime < 300) {
             lastTapTime = 0;
+            lastTouchZoomTime = now;
             toggleDoubleTapZoom();
             return;
           }
@@ -735,6 +740,22 @@
         if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.4 && items.length > 1) {
           showIndex(dx < 0 ? currentIdx + 1 : currentIdx - 1);
         }
+      },
+      { passive: true }
+    );
+    stage.addEventListener(
+      "touchcancel",
+      function () {
+        pinchActive = false;
+        pinchStartDist = 0;
+        touchSwipeDismissing = false;
+        lastTapTime = 0;
+        cancelActiveDrag(true);
+        if (stage) {
+          stage.style.transform = "";
+          stage.style.opacity = "";
+        }
+        applyZoomTransform();
       },
       { passive: true }
     );
@@ -793,6 +814,8 @@
     invalidateGeometry();
     pinchActive = false;
     touchSwipeDismissing = false;
+    lastTapTime = 0;
+    lastTouchZoomTime = 0;
     loadSeq++;
     overlay.classList.add("hidden");
     overlay.classList.remove("flex");
