@@ -4,66 +4,57 @@
   const CURRENT_SCRIPT_EL = typeof document !== "undefined" ? document.currentScript || null : null;
   const SCRIPT_PANELS_SRC = CURRENT_SCRIPT_EL?.dataset?.playerUiPanelsSrc || "";
   const SCRIPT_MENUS_SRC = CURRENT_SCRIPT_EL?.dataset?.playerUiMenusSrc || "";
-  let panelsModulePromise = null;
-  let menusModulePromise = null;
-
   function resolveLazyScriptSrc(rootEl, dataKey, fallbackSrc) {
-    if (rootEl?.dataset?.[dataKey]) return rootEl.dataset[dataKey];
-    const scriptEl =
-      typeof document !== "undefined" ? document.getElementById("miku-player-ui-script") : null;
-    if (scriptEl?.dataset?.[dataKey]) return scriptEl.dataset[dataKey];
-    return fallbackSrc || "";
+    return (
+      rootEl?.dataset?.[dataKey] ||
+      (typeof document !== "undefined"
+        ? document.getElementById("miku-player-ui-script")?.dataset?.[dataKey]
+        : "") ||
+      fallbackSrc ||
+      ""
+    );
   }
 
-  function ensurePanelsModule(rootEl) {
-    if (window.MikuPlayerUIPanels) return Promise.resolve(window.MikuPlayerUIPanels);
-    if (panelsModulePromise) return panelsModulePromise;
-    const src = resolveLazyScriptSrc(rootEl, "playerUiPanelsSrc", SCRIPT_PANELS_SRC);
-    if (!src || !window.helpers || typeof window.helpers.loadScript !== "function") {
-      return Promise.resolve(null);
-    }
-    const p = window.helpers
-      .loadScript("miku-player-ui-panels", src, {
-        defer: true,
-        isReady: () => Boolean(window.MikuPlayerUIPanels),
-        getResult: () => window.MikuPlayerUIPanels,
-      })
-      .then((mod) => {
-        if (panelsModulePromise === p) panelsModulePromise = null;
-        return mod || window.MikuPlayerUIPanels || null;
-      })
-      .catch(() => {
-        if (panelsModulePromise === p) panelsModulePromise = null;
-        return null;
-      });
-    panelsModulePromise = p;
-    return p;
+  function createLazyModuleLoader(globalKey, scriptId, dataKey, fallbackSrc) {
+    let pending = null;
+    return (rootEl) => {
+      if (window[globalKey]) return Promise.resolve(window[globalKey]);
+      if (pending) return pending;
+      const src = resolveLazyScriptSrc(rootEl, dataKey, fallbackSrc);
+      if (!src || typeof window.helpers?.loadScript !== "function") {
+        return Promise.resolve(null);
+      }
+      const p = window.helpers
+        .loadScript(scriptId, src, {
+          defer: true,
+          isReady: () => Boolean(window[globalKey]),
+          getResult: () => window[globalKey],
+        })
+        .then((mod) => {
+          if (pending === p) pending = null;
+          return mod || window[globalKey] || null;
+        })
+        .catch(() => {
+          if (pending === p) pending = null;
+          return null;
+        });
+      pending = p;
+      return p;
+    };
   }
 
-  function ensureMenusModule(rootEl) {
-    if (window.MikuPlayerUIMenus) return Promise.resolve(window.MikuPlayerUIMenus);
-    if (menusModulePromise) return menusModulePromise;
-    const src = resolveLazyScriptSrc(rootEl, "playerUiMenusSrc", SCRIPT_MENUS_SRC);
-    if (!src || !window.helpers || typeof window.helpers.loadScript !== "function") {
-      return Promise.resolve(null);
-    }
-    const p = window.helpers
-      .loadScript("miku-player-ui-menus", src, {
-        defer: true,
-        isReady: () => Boolean(window.MikuPlayerUIMenus),
-        getResult: () => window.MikuPlayerUIMenus,
-      })
-      .then((mod) => {
-        if (menusModulePromise === p) menusModulePromise = null;
-        return mod || window.MikuPlayerUIMenus || null;
-      })
-      .catch(() => {
-        if (menusModulePromise === p) menusModulePromise = null;
-        return null;
-      });
-    menusModulePromise = p;
-    return p;
-  }
+  const ensurePanelsModule = createLazyModuleLoader(
+    "MikuPlayerUIPanels",
+    "miku-player-ui-panels",
+    "playerUiPanelsSrc",
+    SCRIPT_PANELS_SRC
+  );
+  const ensureMenusModule = createLazyModuleLoader(
+    "MikuPlayerUIMenus",
+    "miku-player-ui-menus",
+    "playerUiMenusSrc",
+    SCRIPT_MENUS_SRC
+  );
 
   const IDLE_MS = 2500;
   const STALL_DELAY_MS = 400;
@@ -157,50 +148,64 @@
     return I18n.t("Medium");
   }
 
+  const mkHudIcon = (body) =>
+    `<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  const mkMenuIcon = (body, cls = "text-white/75", sw = 2) =>
+    `<svg class="size-4 shrink-0 ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  const ICON_PATHS = {
+    volume:
+      '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
+    danmaku:
+      '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/>',
+    speed: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
+    loop: '<polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>',
+    sleep: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
+  };
+
   const HUD_ICONS = {
     play: '<svg class="size-5 fill-current" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>',
     pause:
       '<svg class="size-5 fill-current" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>',
-    seekBack:
-      '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
-    seekForward:
-      '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>',
-    volume:
-      '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>',
-    muted:
-      '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>',
-    captions:
-      '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/></svg>',
-    danmaku:
-      '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/></svg>',
-    speed:
-      '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>',
-    repeat:
-      '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>',
-    loop: '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>',
-    brightness:
-      '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>',
-    lock: '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
-    unlock:
-      '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>',
-    chapterPrev:
-      '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="19 20 9 12 19 4 19 20" fill="currentColor" stroke="none"/><line x1="5" y1="5" x2="5" y2="19"/></svg>',
-    chapterNext:
-      '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 4 15 12 5 20 5 4" fill="currentColor" stroke="none"/><line x1="19" y1="5" x2="19" y2="19"/></svg>',
-    sleep:
-      '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
-    boost:
-      '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>',
-    copy: '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+    seekBack: mkHudIcon('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>'),
+    seekForward: mkHudIcon('<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>'),
+    volume: mkHudIcon(ICON_PATHS.volume),
+    muted: mkHudIcon(
+      '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/>'
+    ),
+    captions: mkHudIcon(
+      '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/>'
+    ),
+    danmaku: mkHudIcon(ICON_PATHS.danmaku),
+    speed: mkHudIcon(ICON_PATHS.speed),
+    repeat: mkHudIcon(ICON_PATHS.loop),
+    loop: mkHudIcon(ICON_PATHS.loop),
+    brightness: mkHudIcon(
+      '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>'
+    ),
+    lock: mkHudIcon(
+      '<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>'
+    ),
+    unlock: mkHudIcon(
+      '<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/>'
+    ),
+    chapterPrev: mkHudIcon(
+      '<polygon points="19 20 9 12 19 4 19 20" fill="currentColor" stroke="none"/><line x1="5" y1="5" x2="5" y2="19"/>'
+    ),
+    chapterNext: mkHudIcon(
+      '<polygon points="5 4 15 12 5 20 5 4" fill="currentColor" stroke="none"/><line x1="19" y1="5" x2="19" y2="19"/>'
+    ),
+    sleep: mkHudIcon(ICON_PATHS.sleep),
+    boost: mkHudIcon(ICON_PATHS.volume),
+    copy: mkHudIcon(
+      '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>'
+    ),
   };
 
   const PART_NAV_ICONS = {
-    prev: '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="19 20 9 12 19 4 19 20" fill="currentColor" stroke="none"/><line x1="5" y1="5" x2="5" y2="19"/></svg>',
-    next: '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 4 15 12 5 20 5 4" fill="currentColor" stroke="none"/><line x1="19" y1="5" x2="19" y2="19"/></svg>',
+    prev: HUD_ICONS.chapterPrev,
+    next: HUD_ICONS.chapterNext,
   };
 
-  const mkMenuIcon = (body, cls = "text-white/75", sw = 2) =>
-    `<svg class="size-4 shrink-0 ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
   const MENU_ICONS = {
     resolution: mkMenuIcon(
       '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>'
@@ -208,18 +213,12 @@
     audio: mkMenuIcon(
       '<path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/><path d="M22 10v3"/>'
     ),
-    speed: mkMenuIcon('<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>'),
-    danmaku: mkMenuIcon(
-      '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/>'
-    ),
-    loop: mkMenuIcon(
-      '<polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>'
-    ),
+    speed: mkMenuIcon(ICON_PATHS.speed),
+    danmaku: mkMenuIcon(ICON_PATHS.danmaku),
+    loop: mkMenuIcon(ICON_PATHS.loop),
     stats: mkMenuIcon('<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>'),
-    sleep: mkMenuIcon('<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>'),
-    boost: mkMenuIcon(
-      '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>'
-    ),
+    sleep: mkMenuIcon(ICON_PATHS.sleep),
+    boost: mkMenuIcon(ICON_PATHS.volume),
     chevronRight: mkMenuIcon('<path d="m9 18 6-6-6-6"/>', ""),
     chevronLeft: mkMenuIcon('<path d="m15 18-6-6 6-6"/>', ""),
     check: mkMenuIcon(
@@ -815,57 +814,40 @@
     let contextMenuCtrl = null;
     let statsCtrl = null;
 
-    function withPanels(fn) {
-      if (window.MikuPlayerUIPanels) {
-        fn(window.MikuPlayerUIPanels);
+    function withLazyModule(globalKey, ensureFn, fn) {
+      if (window[globalKey]) {
+        fn(window[globalKey]);
         return;
       }
-      ensurePanelsModule(root).then((mod) => {
+      ensureFn(root).then((mod) => {
         if (destroyed || !mod) return;
         fn(mod);
       });
     }
+    const withPanels = (fn) => withLazyModule("MikuPlayerUIPanels", ensurePanelsModule, fn);
+    const withMenus = (fn) => withLazyModule("MikuPlayerUIMenus", ensureMenusModule, fn);
+    const mobileCaptionsTracks = qd("mobile-captions-tracks");
+    const mobileCaptionSettingsRow = qd("mobile-caption-settings-row");
+    const mobileCaptionSettingsChevron = qd("mobile-caption-settings-chevron");
+    const mobileCaptionSettingsPanel = qd("mobile-caption-settings-panel");
+    const mobileChaptersSection = qd("mobile-chapters-section");
+    const mobileChaptersRow = qd("mobile-chapters-row");
+    const mobileChaptersValue = qd("mobile-chapters-value");
+    const mobileChaptersChevron = qd("mobile-chapters-chevron");
+    const mobileChaptersList = qd("mobile-chapters-list");
 
-    function withMenus(fn) {
-      if (window.MikuPlayerUIMenus) {
-        fn(window.MikuPlayerUIMenus);
-        return;
-      }
-      ensureMenusModule(root).then((mod) => {
-        if (destroyed || !mod) return;
-        fn(mod);
-      });
-    }
-    const mobileCaptionsTracks = root.querySelector("[data-mobile-captions-tracks]");
-    const mobileCaptionSettingsRow = root.querySelector("[data-mobile-caption-settings-row]");
-    const mobileCaptionSettingsChevron = root.querySelector(
-      "[data-mobile-caption-settings-chevron]"
-    );
-    const mobileCaptionSettingsPanel = root.querySelector("[data-mobile-caption-settings-panel]");
-    const mobileChaptersSection = root.querySelector("[data-mobile-chapters-section]");
-    const mobileChaptersRow = root.querySelector("[data-mobile-chapters-row]");
-    const mobileChaptersValue = root.querySelector("[data-mobile-chapters-value]");
-    const mobileChaptersChevron = root.querySelector("[data-mobile-chapters-chevron]");
-    const mobileChaptersList = root.querySelector("[data-mobile-chapters-list]");
-
-    const upNextOverlay = root.querySelector("[data-up-next-overlay]");
-    const upNextLabel = upNextOverlay ? upNextOverlay.querySelector("[data-up-next-label]") : null;
-    const upNextBar = upNextOverlay ? upNextOverlay.querySelector("[data-up-next-bar]") : null;
-    const upNextThumb = upNextOverlay ? upNextOverlay.querySelector("[data-up-next-thumb]") : null;
-    const upNextDuration = upNextOverlay
-      ? upNextOverlay.querySelector("[data-up-next-duration]")
-      : null;
-    const upNextTitle = upNextOverlay ? upNextOverlay.querySelector("[data-up-next-title]") : null;
-    const upNextAuthor = upNextOverlay
-      ? upNextOverlay.querySelector("[data-up-next-author]")
-      : null;
-    const upNextPlayBtn = upNextOverlay ? upNextOverlay.querySelector("[data-up-next-play]") : null;
-    const upNextCancelBtn = upNextOverlay
-      ? upNextOverlay.querySelector("[data-up-next-cancel]")
-      : null;
-    const upNextReplayBtn = upNextOverlay
-      ? upNextOverlay.querySelector("[data-up-next-replay]")
-      : null;
+    const upNextOverlay = qd("up-next-overlay");
+    const qu = (name) =>
+      upNextOverlay ? upNextOverlay.querySelector(`[data-up-next-${name}]`) : null;
+    const upNextLabel = qu("label");
+    const upNextBar = qu("bar");
+    const upNextThumb = qu("thumb");
+    const upNextDuration = qu("duration");
+    const upNextTitle = qu("title");
+    const upNextAuthor = qu("author");
+    const upNextPlayBtn = qu("play");
+    const upNextCancelBtn = qu("cancel");
+    const upNextReplayBtn = qu("replay");
 
     let idleTimer = null;
     let stallTimer = null;
@@ -919,6 +901,7 @@
     let captionsOpen = false;
     let captionsMenuInvoker = null;
     let lastActiveTrack = null;
+    let lastSecondaryCaptionTrack = null;
     let userChangedCaptions = false;
     let captionStyle = loadCaptionStyle();
     let lastSeekAt = 0;
@@ -1138,6 +1121,11 @@
       syncLockState();
       if (screenLocked) {
         closeSettings();
+        if (captionsOpen) closeCaptions();
+        if (chaptersOpen) closeChapters(false);
+        if (shortcutsOpen) closeShortcuts(false);
+        closeDrawer(false);
+        closeContextMenu(false);
         if (bottomBar) bottomBar.removeAttribute("data-visible");
         showLockButtonBriefly();
         showHud("lock", I18n.t("Screen locked"));
@@ -2397,8 +2385,15 @@
       renderCaptionStage();
     }
 
+    function getSavedSecondaryTrack() {
+      const lang = storageGet(CAPTIONS_SECONDARY_LANG_STORAGE_KEY);
+      return lang && lang !== "off" ? findTrackByLang(lang) : null;
+    }
+
     function selectSubtitleTrack(track, persist) {
+      const wasOff = !primaryCaptionTrack;
       if (track) lastActiveTrack = track;
+      else if (secondaryCaptionTrack) lastSecondaryCaptionTrack = secondaryCaptionTrack;
       if (persist) {
         userChangedCaptions = true;
         storageSet(CAPTIONS_ENABLED_STORAGE_KEY, track ? "1" : "0");
@@ -2410,12 +2405,24 @@
           storageSet(CAPTION_LANG_STORAGE_KEY, "off");
         }
       }
-      const nextSecondary = track ? secondaryCaptionTrack : null;
+      let nextSecondary = null;
+      if (track) {
+        const candidate =
+          secondaryCaptionTrack ||
+          (wasOff
+            ? (lastSecondaryCaptionTrack &&
+                renderedSubtitles.includes(lastSecondaryCaptionTrack) &&
+                lastSecondaryCaptionTrack) ||
+              getSavedSecondaryTrack()
+            : null);
+        nextSecondary = candidate && candidate !== track ? candidate : null;
+      }
       applySubtitleTracks(track, nextSecondary);
     }
 
     function selectSecondarySubtitleTrack(track, persist) {
       const nextSecondary = track && track !== primaryCaptionTrack ? track : null;
+      lastSecondaryCaptionTrack = nextSecondary;
       if (persist) {
         const lang = getTrackLang(nextSecondary);
         storageSet(CAPTIONS_SECONDARY_LANG_STORAGE_KEY, nextSecondary && lang ? lang : "off");
@@ -2425,11 +2432,8 @@
 
     function restoreSavedCaptions() {
       if (userChangedCaptions || renderedSubtitles.length === 0) return false;
-      const savedSecondaryLang = storageGet(CAPTIONS_SECONDARY_LANG_STORAGE_KEY);
-      const restoredSecondary =
-        savedSecondaryLang && savedSecondaryLang !== "off"
-          ? findTrackByLang(savedSecondaryLang)
-          : null;
+      const restoredSecondary = getSavedSecondaryTrack();
+      lastSecondaryCaptionTrack = restoredSecondary;
       const enabled = storageGet(CAPTIONS_ENABLED_STORAGE_KEY);
       if (enabled === "1") {
         const savedTrack = findTrackByLang(
@@ -3405,6 +3409,10 @@
       return Boolean(playbackExtrasCtrl?.consumeSleepTimerEnd(event));
     }
 
+    function hasAbLoop() {
+      return !isLive && Boolean(playbackExtrasCtrl?.hasAbRange());
+    }
+
     function syncBoostUI() {
       const ctrl = getExtrasCtrl();
       if (ctrl) {
@@ -4377,6 +4385,7 @@
       if (shortcutsOpen) return;
       shortcutsOpen = true;
       if (settingsOpen) closeSettings();
+      if (captionsOpen) closeCaptions();
       if (chaptersOpen) closeChapters(false);
       closeContextMenu(false);
       shortcutsInvoker = document.activeElement instanceof Element ? document.activeElement : null;
@@ -6667,6 +6676,7 @@
       syncLiveQuality,
       setStatsProvider,
       consumeSleepTimerEnd,
+      hasAbLoop,
       setSleepTimer,
       setVolumeBoost,
       applyCaptionOffset,
@@ -6674,7 +6684,7 @@
     };
   }
 
-  window.MikuPlayerUI = {
+  const api = {
     mount(rootEl, videoEl, opts) {
       if (activeInstance) {
         activeInstance.destroy();
@@ -6689,18 +6699,6 @@
         activeInstance.destroy();
         activeInstance = null;
       }
-    },
-    openSettings() {
-      activeInstance?.openSettings();
-    },
-    closeSettings() {
-      activeInstance?.closeSettings();
-    },
-    setTimelineData(data) {
-      activeInstance?.setTimelineData(data);
-    },
-    setDanmakuData(comments, histogram) {
-      activeInstance?.setDanmakuData?.(comments, histogram);
     },
     getDanmakuSettings,
     getDanmakuPrefs,
@@ -6718,9 +6716,6 @@
       danmakuListeners.add(fn);
       return () => danmakuListeners.delete(fn);
     },
-    setDanmakuActive(enabled) {
-      activeInstance?.setDanmakuActive(enabled);
-    },
     setDanmakuEnabled(enabled, applyToEngine) {
       if (activeInstance) {
         activeInstance.setDanmakuEnabled(enabled, applyToEngine);
@@ -6731,42 +6726,6 @@
         updateDanmakuSettings({ enabled: next }, "enabled");
       }
     },
-    setLoop(enabled, withHud) {
-      activeInstance?.setLoop(enabled, withHud);
-    },
-    showResumeToast(positionSeconds, onRestart) {
-      activeInstance?.showResumeToast(positionSeconds, onRestart);
-    },
-    showUpNext(target, callbacks) {
-      return Boolean(activeInstance?.showUpNext(target, callbacks));
-    },
-    setupVodMenu(options) {
-      activeInstance?.setupVodMenu(options);
-    },
-    setVideoCodecs(codecs, currentId, onSelectCodec) {
-      activeInstance?.setVideoCodecs(codecs, currentId, onSelectCodec);
-    },
-    syncVideoCodec(currentId) {
-      activeInstance?.syncVideoCodec(currentId);
-    },
-    setVideoTracks(tracks, currentId, onSelectVideo) {
-      activeInstance?.setVideoTracks(tracks, currentId, onSelectVideo);
-    },
-    setAudioTracks(tracks, currentId, onSelectAudio) {
-      activeInstance?.setAudioTracks(tracks, currentId, onSelectAudio);
-    },
-    syncAudioTrack(currentId) {
-      activeInstance?.syncAudioTrack(currentId);
-    },
-    syncVideoQuality(qn, labelText, repId) {
-      activeInstance?.syncVideoQuality(qn, labelText, repId);
-    },
-    setupLiveMenu(options) {
-      activeInstance?.setupLiveMenu(options);
-    },
-    syncLiveQuality(labelText) {
-      activeInstance?.syncLiveQuality(labelText);
-    },
     setStatsProvider(fn) {
       statsProvider = typeof fn === "function" ? fn : null;
       activeInstance?.setStatsProvider(statsProvider);
@@ -6774,16 +6733,34 @@
     applyDanmakuScale(dm) {
       return applyDanmakuScaleToInstance(dm);
     },
-    consumeSleepTimerEnd(event) {
-      return Boolean(activeInstance?.consumeSleepTimerEnd?.(event));
-    },
-    setSleepTimer(mode, withHud) {
-      activeInstance?.setSleepTimer?.(mode, withHud);
-    },
-    setVolumeBoost(level, withHud) {
-      return Boolean(activeInstance?.setVolumeBoost?.(level, withHud));
-    },
   };
+  for (const name of [
+    "openSettings",
+    "closeSettings",
+    "setTimelineData",
+    "setDanmakuData",
+    "setDanmakuActive",
+    "setLoop",
+    "showResumeToast",
+    "setupVodMenu",
+    "setVideoCodecs",
+    "syncVideoCodec",
+    "setVideoTracks",
+    "setAudioTracks",
+    "syncAudioTrack",
+    "syncVideoQuality",
+    "setupLiveMenu",
+    "syncLiveQuality",
+    "setSleepTimer",
+  ]) {
+    api[name] = (...args) => {
+      activeInstance?.[name]?.(...args);
+    };
+  }
+  for (const name of ["showUpNext", "consumeSleepTimerEnd", "hasAbLoop", "setVolumeBoost"]) {
+    api[name] = (...args) => Boolean(activeInstance?.[name]?.(...args));
+  }
+  window.MikuPlayerUI = api;
 
   document.addEventListener("DOMContentLoaded", () => {
     document.querySelectorAll("[data-playlist-tabs]").forEach((root) => {
@@ -6821,6 +6798,21 @@
       });
     });
 
+    const applyDescExpand = (btn, desc, expanded, labelEl, iconEl, includeMaxH40) => {
+      if (includeMaxH40) desc.classList.toggle("max-h-40", !expanded);
+      desc.classList.toggle("max-h-36", !expanded);
+      desc.classList.toggle("overflow-hidden", !expanded);
+      desc.classList.toggle("max-h-[50vh]", expanded);
+      desc.classList.toggle("overflow-y-auto", expanded);
+      btn.setAttribute("aria-expanded", expanded ? "true" : "false");
+      if (labelEl) {
+        labelEl.textContent = expanded
+          ? btn.dataset.labelLess || I18n.t("Show less")
+          : btn.dataset.labelMore || I18n.t("Show more");
+      }
+      if (iconEl) iconEl.classList.toggle("rotate-180", expanded);
+    };
+
     document.querySelectorAll("[data-description-toggle]").forEach((btn) => {
       const targetId = btn.getAttribute("aria-controls");
       const desc = targetId ? document.getElementById(targetId) : null;
@@ -6843,20 +6835,7 @@
       };
 
       const applyState = () => {
-        desc.classList.toggle("max-h-40", !expanded);
-        desc.classList.toggle("max-h-36", !expanded);
-        desc.classList.toggle("overflow-hidden", !expanded);
-        desc.classList.toggle("max-h-[50vh]", expanded);
-        desc.classList.toggle("overflow-y-auto", expanded);
-        btn.setAttribute("aria-expanded", expanded ? "true" : "false");
-        if (labelEl) {
-          labelEl.textContent = expanded
-            ? btn.dataset.labelLess || I18n.t("Show less")
-            : btn.dataset.labelMore || I18n.t("Show more");
-        }
-        if (iconEl) {
-          iconEl.classList.toggle("rotate-180", expanded);
-        }
+        applyDescExpand(btn, desc, expanded, labelEl, iconEl, true);
         syncVisibility();
       };
 
@@ -6883,21 +6862,15 @@
         const targetId = btn.getAttribute("aria-controls");
         const content = targetId ? document.getElementById(targetId) : null;
         if (!content) return;
-        const expanded = btn.getAttribute("aria-expanded") === "true";
-        const next = !expanded;
-        btn.setAttribute("aria-expanded", next ? "true" : "false");
-        content.classList.toggle("max-h-36", !next);
-        content.classList.toggle("overflow-hidden", !next);
-        content.classList.toggle("max-h-[50vh]", next);
-        content.classList.toggle("overflow-y-auto", next);
-        const labelEl = btn.querySelector("[data-desc-toggle-label]");
-        if (labelEl) {
-          labelEl.textContent = next
-            ? btn.dataset.labelLess || I18n.t("Show less")
-            : btn.dataset.labelMore || I18n.t("Show more");
-        }
-        const chevron = btn.querySelector("[data-desc-chevron]");
-        if (chevron) chevron.classList.toggle("rotate-180", next);
+        const next = btn.getAttribute("aria-expanded") !== "true";
+        applyDescExpand(
+          btn,
+          content,
+          next,
+          btn.querySelector("[data-desc-toggle-label]"),
+          btn.querySelector("[data-desc-chevron]"),
+          false
+        );
       });
     });
 

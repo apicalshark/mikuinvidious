@@ -854,6 +854,7 @@ async def author_view(mid):
             cache_hit = isinstance(uinfo, dict) and bool(uinfo) and isinstance(uarticles, dict)
             if not cache_hit:
                 uinfo = uarticles = None
+    upstream_failed = False
     if not cache_hit:
 
         async def _load_author():
@@ -938,11 +939,18 @@ async def author_view(mid):
             return loaded_uinfo, loaded_uarticles, False
 
         sf_key = f"{mid}:{pn}" if sort == "publish_time" else f"{mid}:{pn}:{sort}"
-        uinfo, uarticles, cache_hit = await _author_sf.do(sf_key, _load_author)
+        try:
+            uinfo, uarticles, cache_hit = await _author_sf.do(sf_key, _load_author)
+        except Exception:
+            uinfo = None
+            uarticles = None
+            cache_hit = False
+            upstream_failed = True
     stale = False
     degraded = False
     if not cache_hit:
-        uinfo = await _ensure_valid_creator_profile(mid, uinfo)
+        if not upstream_failed:
+            uinfo = await _ensure_valid_creator_profile(mid, uinfo)
         if uinfo is None and use_cache:
             stale_data, is_stale = await cache_get_stale(cache_key, cache_ttl)
             if is_stale and isinstance(stale_data, dict):
@@ -1182,6 +1190,7 @@ async def _scrape_article_outcome(
             if want_format is None:
                 return {"redirect_opus_id": mapped_opus}
             resolved_opus_id = mapped_opus
+            is_opus = True
             url = f"https://www.bilibili.com/opus/{mapped_opus}"
             cache_key = f"read:data:v2:{mapped_opus}:opus"
             neg_key = f"opus:{mapped_opus}"
@@ -1210,6 +1219,7 @@ async def _scrape_article_outcome(
             if want_format is None:
                 return {"redirect_opus_id": dyn_id}
             resolved_opus_id = dyn_id
+            is_opus = True
             url = f"https://www.bilibili.com/opus/{dyn_id}"
             cache_key = f"read:data:v2:{dyn_id}:opus"
             neg_key = f"opus:{dyn_id}"
@@ -1240,6 +1250,17 @@ async def _scrape_article_outcome(
                 if attempt < max_attempts - 1:
                     await asyncio.sleep(0.6 * (attempt + 1))
                 continue
+            if not is_opus:
+                if m_opus := re.search(r"/opus/(\d+)", str(getattr(req, "url", ""))):
+                    resolved_opus_id = m_opus.group(1)
+                    is_opus = True
+                    url = f"https://www.bilibili.com/opus/{resolved_opus_id}"
+                    cache_key = f"read:data:v2:{resolved_opus_id}:opus"
+                    neg_key = f"opus:{resolved_opus_id}"
+                    if cache_ttl > 0:
+                        await cache_set(opus_map_key, {"opus_id": resolved_opus_id}, cache_ttl)
+                    if want_format is None:
+                        return {"redirect_opus_id": resolved_opus_id}
             try:
                 parsed = await asyncio.to_thread(article_to_html, body)
             except Exception as e:
@@ -1248,13 +1269,6 @@ async def _scrape_article_outcome(
                 print(f"[Article] Attempt {attempts_made}/{max_attempts} for {cid} parse failed: {e}")
             if "Failed to parse article content" not in parsed:
                 text, content = body, parsed
-                if not is_opus:
-                    if m_opus := re.search(r"/opus/(\d+)", str(getattr(req, "url", ""))):
-                        resolved_opus_id = m_opus.group(1)
-                        if cache_ttl > 0:
-                            await cache_set(opus_map_key, {"opus_id": resolved_opus_id}, cache_ttl)
-                        if want_format is None:
-                            return {"redirect_opus_id": resolved_opus_id}
                 break
             last_error = "Content module missing or unparseable"
             print(
@@ -1266,9 +1280,10 @@ async def _scrape_article_outcome(
         if attempt < max_attempts - 1:
             await asyncio.sleep(0.6 * (attempt + 1))
 
-    if text is None and is_opus and last_status != 404:
+    opus_target_id = str(resolved_opus_id or cvid)
+    if text is None and is_opus and last_status != 404 and opus_target_id.isascii() and opus_target_id.isdigit():
         try:
-            o = opus.Opus(int(cvid), credential=appcred)
+            o = opus.Opus(int(opus_target_id), credential=appcred)
             api_info = await o.get_info()
             item = api_info.get("item") if isinstance(api_info, dict) else None
             if isinstance(item, dict):
@@ -1301,9 +1316,10 @@ async def _scrape_article_outcome(
             arinfo = get_article_info(text)
             try:
                 if is_opus:
-                    o = opus.Opus(int(cvid), credential=appcred)
-                    api_info = await o.get_info()
-                    merge_opus_modules_info(arinfo, api_info.get("item", {}).get("modules", []))
+                    if opus_target_id.isascii() and opus_target_id.isdigit():
+                        o = opus.Opus(int(opus_target_id), credential=appcred)
+                        api_info = await o.get_info()
+                        merge_opus_modules_info(arinfo, api_info.get("item", {}).get("modules", []))
                 else:
                     ar = article.Article(int(cvid))
                     api_info = await ar.get_info()
@@ -1478,11 +1494,14 @@ async def read_view(cid):
         scrape_headers["Cookie"] = _build_cookie_header(cookie_parts)
 
         async def _run_scrape():
+            scrape_cid = resolved_opus_id or cid
+            scrape_cvid = resolved_opus_id or cvid
+            scrape_is_opus = is_opus or bool(resolved_opus_id)
             return await _scrape_article_outcome(
-                cid,
-                cvid,
+                scrape_cid,
+                scrape_cvid,
                 url,
-                is_opus,
+                scrape_is_opus,
                 want_format,
                 use_cache,
                 cache_ttl,

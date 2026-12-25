@@ -1488,6 +1488,18 @@ class DashPlayerManager {
     console.log("[DashManager] Initializing DASH:", this.mpdUrl);
     const absoluteUrl = new URL(this.mpdUrl, window.location.href).href;
     this.player = dashjs.MediaPlayer().create();
+    if (typeof this.player.extend === "function") {
+      this.player.extend(
+        "DOMStorage",
+        () => ({
+          getSavedBitrateSettings: () => NaN,
+          setSavedBitrateSettings: () => {},
+          getSavedMediaSettings: () => null,
+          setSavedMediaSettings: () => {},
+        }),
+        false
+      );
+    }
     if (typeof this.player.setCustomInitialTrackSelectionFunction === "function") {
       this.player.setCustomInitialTrackSelectionFunction((tracks) => {
         if (!Array.isArray(tracks) || !tracks.length || tracks[0]?.type !== "video") {
@@ -4363,6 +4375,8 @@ function updateLiveQualityMenu(video, hls, isHls) {
   }
 }
 
+const pendingVodQualityLoadedHandlers = new WeakMap();
+
 function setupVodQuality(video) {
   if (!window.supported_src) return;
   const menuSources = window.is_dash
@@ -4376,6 +4390,11 @@ function setupVodQuality(video) {
       if (window.is_dash) {
         window.dashManager?.setQuality(src);
         return;
+      }
+      const prevOnLoaded = pendingVodQualityLoadedHandlers.get(video);
+      if (prevOnLoaded) {
+        video.removeEventListener("loadedmetadata", prevOnLoaded);
+        pendingVodQualityLoadedHandlers.delete(video);
       }
       const chosenQn = parseInt(src?.quality, 10);
       if (Number.isFinite(chosenQn) && chosenQn > 0) {
@@ -4407,10 +4426,14 @@ function setupVodQuality(video) {
         attachNativeErrorRecovery(video);
       }
       const onLoaded = () => {
+        if (pendingVodQualityLoadedHandlers.get(video) === onLoaded) {
+          pendingVodQualityLoadedHandlers.delete(video);
+        }
+        video.removeEventListener("loadedmetadata", onLoaded);
         video.currentTime = time;
         if (!paused) video.play().catch(() => {});
-        video.removeEventListener("loadedmetadata", onLoaded);
       };
+      pendingVodQualityLoadedHandlers.set(video, onLoaded);
       video.addEventListener("loadedmetadata", onLoaded);
     },
   });
@@ -4911,6 +4934,9 @@ function setupAutoNext(video) {
       if (window.MikuPlayerUI?.consumeSleepTimerEnd?.(event)) {
         return;
       }
+      if (window.MikuPlayerUI?.hasAbLoop?.()) {
+        return;
+      }
       if (video.loop) {
         video.currentTime = 0;
         const p = video.play();
@@ -4928,9 +4954,6 @@ function setupAutoNext(video) {
           typeof window.MikuWatchQueue.consume === "function"
         ) {
           window.MikuWatchQueue.consume(target.bvid);
-        }
-        if (target.source === "part") {
-          window.idx += 1;
         }
         window.location.href = target.url;
       };

@@ -580,6 +580,45 @@ class UserApiRiskCooldownTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("X-Degraded", after_headers[mid])
             self.assertNotIn("X-Degraded", before_headers[mid])
 
+    async def test_filtered_valid_empty_primary_preserved_when_cursor_fallback_fails(self):
+        tlist = {"3": {"tid": 3, "count": 0, "name": "Music"}}
+        primary_payload = {
+            "list": {"vlist": [], "tlist": tlist},
+            "page": {"count": 0, "pn": 1, "ps": 30},
+        }
+
+        async def handler(url, params, kwargs):
+            if "arc/search" in url:
+                return primary_payload
+            if "archive/cursor" in url:
+                raise RuntimeError("cursor network error")
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        with patch.object(user, "Api", _make_api_router(handler)):
+            u = user.User(uid=12345)
+            result = await u.get_videos(pn=1, ps=30, order="click")
+
+        self.assertEqual(result, primary_payload)
+        self.assertEqual(result["list"]["tlist"], tlist)
+        self.assertFalse(u._videos_load_failed)
+        self.assertFalse(u._videos_degraded)
+
+    async def test_filtered_dual_failure_keeps_videos_load_failed_and_returns_bare_empty(self):
+        async def handler(url, params, kwargs):
+            if "arc/search" in url:
+                raise RuntimeError("primary network error")
+            if "archive/cursor" in url:
+                raise RuntimeError("cursor network error")
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        with patch.object(user, "Api", _make_api_router(handler)):
+            u = user.User(uid=12345)
+            result = await u.get_videos(pn=1, ps=30, order="click")
+
+        self.assertEqual(result, {"list": {"vlist": []}, "page": {"count": 0, "pn": 1, "ps": 30}})
+        self.assertNotIn("tlist", result["list"])
+        self.assertTrue(u._videos_load_failed)
+
 
 if __name__ == "__main__":
     unittest.main()

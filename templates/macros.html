@@ -97,7 +97,7 @@
                     <span>{{ _("Watch on Bilibili") }}</span>
                 </a>
             </div>
-        {% elif not supported_src and not is_live %}
+        {% elif not supported_src and not is_dash and not is_live %}
             <div class="absolute inset-0 flex flex-col items-center justify-center gap-4 z-50 bg-black/80 rounded-[inherit]"
                  role="status">
                 {{ m3_spinner() }}
@@ -1484,7 +1484,7 @@
             </div>
             <div id="autoplay-overlay"
                  inert
-                 class="hidden absolute inset-0 z-40 items-center justify-center bg-black/40 rounded-[inherit] opacity-0 pointer-events-none transition-opacity duration-300">
+                 class="hidden absolute inset-0 z-40 items-center justify-center {{ 'bg-surface/65 dark:bg-black/60' if is_audio else 'bg-black/40' }} rounded-[inherit] opacity-0 pointer-events-none transition-opacity duration-300">
                 <button type="button"
                         id="autoplay-unlock-btn"
                         class="md3-button md3-button-filled h-14! px-8! rounded-2xl! shadow-2xl">

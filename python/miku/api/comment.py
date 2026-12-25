@@ -247,7 +247,8 @@ async def get_comments(
             extra_params=locale_params or None,
         )
 
-    cursor = data.get("cursor") or {}
+    raw_cursor = data.get("cursor")
+    cursor = raw_cursor if isinstance(raw_cursor, dict) else {}
     retry_budget = deadline - time.monotonic() if deadline is not None else None
     raw_top_for_check = data.get("top_replies")
     top_count = len(raw_top_for_check) if isinstance(raw_top_for_check, list) else 0
@@ -255,7 +256,7 @@ async def get_comments(
         not next_offset
         and mode == 3
         and not (data.get("replies") or [])
-        and (cursor.get("all_count") or 0) > top_count
+        and clamp_int(cursor.get("all_count"), 0, min_value=0) > top_count
         and (retry_budget is None or retry_budget > 0.05)
     ):
         try:
@@ -275,7 +276,8 @@ async def get_comments(
                 )
             if guest_data.get("replies"):
                 data = guest_data
-                cursor = data.get("cursor") or {}
+                raw_guest_cursor = data.get("cursor")
+                cursor = raw_guest_cursor if isinstance(raw_guest_cursor, dict) else {}
         except Exception:
             pass
 
@@ -287,23 +289,29 @@ async def get_comments(
     for t in top:
         t["isTop"] = True
     merged = []
-    seen_rpids = set()
+    seen_rpids: set[int | str] = set()
     for reply in top + replies:
         rpid = reply.get("rpid")
-        if rpid in seen_rpids:
-            continue
-        seen_rpids.add(rpid)
+        valid_rpid = (
+            rpid if (isinstance(rpid, int) and not isinstance(rpid, bool)) or (isinstance(rpid, str) and rpid) else None
+        )
+        if valid_rpid is not None:
+            if valid_rpid in seen_rpids:
+                continue
+            seen_rpids.add(valid_rpid)
         if locale_params:
             _apply_translated_comment(reply)
         merged.append(reply)
 
     # Extract next cursor for pagination
-    pagination = cursor.get("pagination_reply") or {}
-    new_next_offset = pagination.get("next_offset", "")
+    raw_pagination = cursor.get("pagination_reply")
+    pagination = raw_pagination if isinstance(raw_pagination, dict) else {}
+    raw_next_offset = pagination.get("next_offset", "")
+    new_next_offset = raw_next_offset if isinstance(raw_next_offset, str) else ""
 
     return {
         "page": {
-            "count": cursor.get("all_count", 0),
+            "count": clamp_int(cursor.get("all_count"), 0, min_value=0),
             "num": page_index,
             "size": 20,
         },

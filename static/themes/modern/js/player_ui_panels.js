@@ -3,6 +3,8 @@
 (function () {
   const SEARCH_DEBOUNCE_MS = 130;
   const DANMAKU_ROW_HEIGHT = 32;
+  const DANMAKU_ROW_GAP = 4;
+  const DANMAKU_ROW_STRIDE = DANMAKU_ROW_HEIGHT + DANMAKU_ROW_GAP;
   const TRANSCRIPT_ROW_HEIGHT = 40;
   const TRANSCRIPT_ROW_GAP = 4;
   const TRANSCRIPT_OVERSCAN = 8;
@@ -1198,11 +1200,12 @@
       const scrollTop = els.viewport.scrollTop || 0;
       const viewH = els.viewport.clientHeight || 288;
       const overscan = 6;
-      const start = Math.max(0, Math.floor(scrollTop / DANMAKU_ROW_HEIGHT) - overscan);
-      const end = Math.min(total, Math.ceil((scrollTop + viewH) / DANMAKU_ROW_HEIGHT) + overscan);
+      const start = Math.max(0, Math.floor(scrollTop / DANMAKU_ROW_STRIDE) - overscan);
+      const end = Math.min(total, Math.ceil((scrollTop + viewH) / DANMAKU_ROW_STRIDE) + overscan);
 
       if (total !== lastSpacerTotal) {
-        els.spacer.style.height = total * DANMAKU_ROW_HEIGHT + "px";
+        els.spacer.style.height =
+          (total > 0 ? total * DANMAKU_ROW_STRIDE - DANMAKU_ROW_GAP : 0) + "px";
         lastSpacerTotal = total;
       }
 
@@ -1215,7 +1218,7 @@
       lastRenderedStart = start;
       lastRenderedEnd = end;
 
-      els.items.style.transform = `translateY(${start * DANMAKU_ROW_HEIGHT}px)`;
+      els.items.style.transform = `translateY(${start * DANMAKU_ROW_STRIDE}px)`;
       if (total === 0) {
         for (const row of rowMap.values()) {
           if (row.parentNode === els.items) {
@@ -1230,6 +1233,14 @@
         }
         if (emptyEl.parentNode !== els.items) {
           els.items.appendChild(emptyEl);
+        }
+        if (els.items.children && els.items.children.length > 1) {
+          for (let c = els.items.children.length - 1; c >= 0; c--) {
+            const child = els.items.children[c];
+            if (child !== emptyEl) {
+              els.items.removeChild(child);
+            }
+          }
         }
         return;
       }
@@ -1252,6 +1263,15 @@
               els.items.removeChild(row);
             }
             rowMap.delete(idx);
+          }
+        }
+      }
+      if (els.items.children && els.items.children.length > rowMap.size) {
+        const keepNodes = new Set(rowMap.values());
+        for (let c = els.items.children.length - 1; c >= 0; c--) {
+          const child = els.items.children[c];
+          if (!keepNodes.has(child)) {
+            els.items.removeChild(child);
           }
         }
       }
@@ -1329,8 +1349,8 @@
           hi = mid - 1;
         }
       }
-      const targetTop = Math.max(0, idx * DANMAKU_ROW_HEIGHT - DANMAKU_ROW_HEIGHT * 2);
-      if (Math.abs(els.viewport.scrollTop - targetTop) > DANMAKU_ROW_HEIGHT) {
+      const targetTop = Math.max(0, idx * DANMAKU_ROW_STRIDE - DANMAKU_ROW_STRIDE * 2);
+      if (Math.abs(els.viewport.scrollTop - targetTop) > DANMAKU_ROW_STRIDE) {
         els.viewport.scrollTop = targetTop;
         scheduleRender();
       }

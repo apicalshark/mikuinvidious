@@ -111,8 +111,38 @@ audio#player {
 }
 
 #autoplay-unlock-btn {
-  background-color: var(--player-primary, var(--md-sys-color-primary, #ff97b5)) !important;
-  color: var(--player-on-primary, var(--md-sys-color-on-primary, #000)) !important;
+  background-color: var(--player-primary, var(--md-sys-color-primary, #ff97b5));
+  color: var(--player-on-primary, var(--md-sys-color-on-primary, #000));
+}
+
+#autoplay-unlock-btn:hover {
+  background-color: color-mix(
+    in srgb,
+    var(--player-primary, var(--md-sys-color-primary, #ff97b5)),
+    white 10%
+  );
+}
+
+[data-audio-mode="true"] #autoplay-unlock-btn {
+  background-color: var(--md-sys-color-primary, #a85383);
+  color: var(--md-sys-color-on-primary, #ffffff);
+}
+
+[data-audio-mode="true"] #autoplay-unlock-btn:hover {
+  background-color: color-mix(in srgb, var(--md-sys-color-primary, #a85383), white 10%);
+}
+
+.dark [data-audio-mode="true"] #autoplay-unlock-btn {
+  background-color: var(--player-primary, var(--md-sys-color-primary, #ff97b5));
+  color: var(--player-on-primary, var(--md-sys-color-on-primary, #000));
+}
+
+.dark [data-audio-mode="true"] #autoplay-unlock-btn:hover {
+  background-color: color-mix(
+    in srgb,
+    var(--player-primary, var(--md-sys-color-primary, #ff97b5)),
+    white 10%
+  );
 }
 
 .miku-bar-btn[aria-pressed="true"] {
@@ -491,7 +521,7 @@ audio#player {
   color: var(--md-sys-color-on-surface);
 }
 
-[data-player-drawer] [data-playlist-content] {
+[data-player-drawer] [data-playlist-content]:not(.hidden) {
   display: flex;
   flex-direction: column;
   height: 100%;

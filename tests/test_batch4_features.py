@@ -1066,6 +1066,111 @@ assert.strictEqual(overlay.classList.contains("hidden"), true);
 """
         assert_node_script(self, script)
 
+    def test_lightbox_double_tap_dedup_and_touchcancel_cleanup(self):
+        lightbox_js = pathlib.Path("static/themes/modern/js/lightbox.js").resolve()
+        script = f"""
+const assert = require("assert");
+const fs = require("fs");
+const vm = require("vm");
+const {{ MockEl, createMockFragment }} = require({str(DOM_MOCK_PATH)!r});
+
+let fakeNow = 10000;
+const body = new MockEl("body");
+const doc = Object.assign(new EventTarget(), {{
+  body,
+  documentElement: new MockEl("html"),
+  activeElement: body,
+  createElement: (tag) => new MockEl(tag),
+  createDocumentFragment: () => createMockFragment(),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  Element: MockEl,
+  Event,
+  innerWidth: 390,
+  innerHeight: 844,
+  matchMedia: () => ({{ matches: false }}),
+  I18n: {{ t: (k) => k }},
+  helpers: {{ registerOverlay() {{}}, unregisterOverlay() {{}}, announce() {{}} }},
+  requestAnimationFrame: (cb) => {{ cb(fakeNow); return 1; }},
+  cancelAnimationFrame: () => {{}},
+  Date: Object.assign(function (...a) {{ return new Date(...a); }}, {{ now: () => fakeNow }}),
+}});
+win.window = win;
+win.globalThis = win;
+
+const ctx = vm.createContext(win);
+vm.runInContext(fs.readFileSync({str(lightbox_js)!r}, "utf8"), ctx);
+
+win.MikuLightbox.open(
+  [
+    {{ src: "/proxy/pic/a.jpg", alt: "A" }},
+    {{ src: "/proxy/pic/b.jpg", alt: "B" }},
+  ],
+  0
+);
+
+const overlay = doc.getElementById("miku-lightbox");
+const img = overlay.querySelector("img");
+const stage = img.parentNode;
+img.naturalWidth = 1200;
+img.naturalHeight = 800;
+
+const fireTap = (x, y) => {{
+  const ts = new Event("touchstart");
+  ts.touches = [{{ clientX: x, clientY: y }}];
+  stage.dispatchEvent(ts);
+  const te = new Event("touchend");
+  te.touches = [];
+  te.changedTouches = [{{ clientX: x, clientY: y }}];
+  stage.dispatchEvent(te);
+}};
+
+// 1. Touch double-tap zooms to 2x; immediate synthetic dblclick within 500ms must be ignored
+fireTap(195, 400);
+fakeNow += 120;
+fireTap(195, 400);
+assert.ok(img.style.transform.includes("scale(2"), "double-tap must zoom to 2x: " + img.style.transform);
+
+fakeNow += 50;
+const syntheticDbl = new Event("dblclick", {{ cancelable: true }});
+img.dispatchEvent(syntheticDbl);
+assert.ok(img.style.transform.includes("scale(2"), "synthetic dblclick within 500ms must not revert zoom");
+
+// 2. Desktop dblclick after >= 500ms toggles back to fit
+fakeNow += 600;
+img.dispatchEvent(new Event("dblclick", {{ cancelable: true }}));
+assert.strictEqual(img.style.transform, "", "desktop dblclick after 500ms should reset zoom to fit");
+
+// 3. Stage touchcancel resets pinch, swipe-dismiss transform/opacity, drag, and lastTapTime
+const swipeStart = new Event("touchstart");
+swipeStart.touches = [{{ clientX: 195, clientY: 200 }}];
+stage.dispatchEvent(swipeStart);
+const swipeMove = new Event("touchmove");
+swipeMove.touches = [{{ clientX: 195, clientY: 260 }}];
+stage.dispatchEvent(swipeMove);
+assert.ok(stage.style.transform.includes("translateY"), "swipe move should set stage transform");
+assert.ok(stage.style.opacity !== "", "swipe move should set stage opacity");
+
+const cancelEvt = new Event("touchcancel");
+stage.dispatchEvent(cancelEvt);
+assert.strictEqual(stage.style.transform, "", "touchcancel must clear stage transform");
+assert.strictEqual(stage.style.opacity, "", "touchcancel must clear stage opacity");
+
+// Verify a single tap after touchcancel does not accidentally double-tap zoom
+fakeNow += 50;
+fireTap(195, 400);
+assert.strictEqual(img.style.transform, "", "single tap after touchcancel must not trigger double-tap zoom");
+
+win.MikuLightbox.close();
+assert.strictEqual(overlay.classList.contains("hidden"), true);
+"""
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()

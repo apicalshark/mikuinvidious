@@ -226,6 +226,44 @@ class TestLiveDanmakuPrefiltering(unittest.IsolatedAsyncioTestCase):
             await asyncio.gather(*list(ld_all._tasks))
         self.assertEqual(all_events, ["INTERACT_WORD", "DANMU_MSG"])
 
+    async def test_prefilter_anchors_top_level_cmd_and_falls_back_for_nested_cmd(self):
+        ld = LiveDanmaku(123456)
+        received = []
+
+        @ld.on("DANMU_MSG")
+        async def _on_danmu(event):
+            received.append(event["data"]["info"])
+
+        nested_before_danmu = b'{"info":[{"cmd":"IGNORED_NESTED"}],"cmd":"DANMU_MSG"}'
+        quoted_cmd_in_content = b'{"info":["hello \\"cmd\\":\\"IGNORED\\""],"cmd":"DANMU_MSG"}'
+        nested_danmu_in_unsubscribed = b'{"info":[{"cmd":"DANMU_MSG"}],"cmd":"INTERACT_WORD"}'
+        leading_unsubscribed = b'{"cmd":"WATCHED_CHANGE","data":{"num":42}}'
+
+        frame = self._make_brotli_notice_frame(
+            nested_before_danmu,
+            quoted_cmd_in_content,
+            nested_danmu_in_unsubscribed,
+            leading_unsubscribed,
+        )
+
+        with patch("miku.api.live.json.loads", wraps=json.loads) as mock_loads:
+            await ld._handle_data(frame)
+        if ld._tasks:
+            await asyncio.gather(*list(ld._tasks))
+
+        self.assertEqual(mock_loads.call_count, 3)
+        self.assertEqual(
+            received,
+            [[{"cmd": "IGNORED_NESTED"}], ['hello "cmd":"IGNORED"']],
+        )
+
+        nested_only_frame = self._make_brotli_notice_frame(nested_before_danmu)
+        filtered = ld._unpack(nested_only_frame, allowed_events=frozenset({"DANMU_MSG"}))
+        unfiltered = ld._unpack(nested_only_frame)
+        self.assertEqual(filtered, unfiltered)
+        self.assertEqual(len(filtered), 1)
+        self.assertEqual(filtered[0]["data"]["cmd"], "DANMU_MSG")
+
 
 class TestLiveRoutes(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
