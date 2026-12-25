@@ -964,3 +964,198 @@ assert.strictEqual(menu.style.overflowY, "");
 assert.strictEqual(menu.style.overscrollBehavior, "");
 """
         assert_node_script(self, script)
+
+    def test_deferred_m3_dropdown_self_init_after_themes_on_search_toolbar(self):
+        themes_js = MODERN_JS / "themes.js"
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const body = new MockEl("body");
+const htmlEl = new MockEl("html");
+
+function buildNavDropdown(id, items) {{
+  const root = new MockEl("div", {{ id }});
+  root.setAttribute("data-m3-dropdown", "1");
+  root.setAttribute("data-m3-dropdown-auto", "1");
+  root.setAttribute("data-m3-dropdown-nav", "1");
+  root.dataset.m3DropdownNav = "1";
+
+  const btn = new MockEl("button", {{ id: id + "_btn" }});
+  btn.setAttribute("data-m3-dropdown-trigger", "");
+  btn.setAttribute("aria-haspopup", "listbox");
+  btn.setAttribute("aria-expanded", "false");
+  const lbl = new MockEl("span", {{ id: id + "_label" }});
+  lbl.setAttribute("data-m3-dropdown-label", "");
+  lbl.textContent = items[0][1];
+  btn.appendChild(lbl);
+  root.appendChild(btn);
+
+  const menu = new MockEl("div", {{ id: id + "_menu", classes: ["hidden", "top-full", "mt-2"] }});
+  menu.setAttribute("data-m3-dropdown-menu", "");
+  menu.setAttribute("role", "listbox");
+  const opts = items.map(([val, text], idx) => {{
+    const opt = new MockEl("button", {{ id: id + "_menu-opt-" + idx }});
+    opt.setAttribute("role", "option");
+    opt.setAttribute("aria-selected", idx === 0 ? "true" : "false");
+    opt.setAttribute("data-m3-option-value", val);
+    const span = new MockEl("span");
+    span.setAttribute("data-m3-option-label", "");
+    span.textContent = text;
+    opt.appendChild(span);
+    menu.appendChild(opt);
+    return opt;
+  }});
+  root.appendChild(menu);
+  return {{ root, btn, lbl, menu, opts }};
+}}
+
+const sortDd = buildNavDropdown("search-sort-dropdown", [
+  ["/search?q=miku&t=video&sort=rank", "Comprehensive"],
+  ["/search?q=miku&t=video&sort=pubdate", "Newest"],
+]);
+body.appendChild(sortDd.root);
+
+const filterBtn = new MockEl("button", {{ id: "search-filters-toggle" }});
+filterBtn.setAttribute("data-collapse-toggle", "search-filters-drawer");
+filterBtn.setAttribute("aria-expanded", "false");
+filterBtn.setAttribute("aria-controls", "search-filters-drawer");
+body.appendChild(filterBtn);
+
+const filterDrawer = new MockEl("div", {{ id: "search-filters-drawer", classes: ["hidden"] }});
+const durDd = buildNavDropdown("search-filter-duration", [
+  ["/search?q=miku&t=video", "All durations"],
+  ["/search?q=miku&t=video&duration=1", "Under 10 min"],
+]);
+filterDrawer.appendChild(durDd.root);
+body.appendChild(filterDrawer);
+
+const doc = Object.assign(new EventTarget(), {{
+  readyState: "interactive",
+  body,
+  documentElement: htmlEl,
+  cookie: "",
+  activeElement: null,
+  createElement: (t) => new MockEl(t),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+MockEl.prototype.focus = function () {{ doc.activeElement = this; }};
+
+const assigned = [];
+const loc = {{
+  protocol: "http:",
+  href: "http://localhost/search?q=miku&t=video",
+  assign(url) {{ assigned.push(url); }},
+}};
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  location: loc,
+  Element: MockEl,
+  Event,
+  CSS: {{ supports: () => true }},
+  matchMedia: () => ({{ matches: false, addEventListener: () => {{}} }}),
+  localStorage: {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }},
+  innerWidth: 1280,
+  innerHeight: 800,
+  requestAnimationFrame: (cb) => cb(),
+}});
+win.addEventListener = win.addEventListener.bind(win);
+win.removeEventListener = win.removeEventListener.bind(win);
+win.window = win;
+win.globalThis = win;
+
+const ctx = vm.createContext(win);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(themes_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS.with_name("m3_dropdown.js"))!r}, "utf8"), ctx);
+
+sortDd.btn.dispatchEvent(new Event("click"));
+assert.strictEqual(sortDd.menu.classList.contains("hidden"), false, "Sort by dropdown should open on click");
+assert.strictEqual(sortDd.btn.getAttribute("aria-expanded"), "true");
+
+const optClick = new Event("click", {{ bubbles: true }});
+Object.defineProperty(optClick, "target", {{ value: sortDd.opts[1] }});
+sortDd.menu.dispatchEvent(optClick);
+assert.strictEqual(sortDd.menu.classList.contains("hidden"), true, "Sort by dropdown should close after selection");
+assert.strictEqual(sortDd.lbl.textContent, "Newest");
+assert.deepStrictEqual(assigned, ["/search?q=miku&t=video&sort=pubdate"]);
+
+filterBtn.dispatchEvent(new Event("click"));
+assert.strictEqual(filterDrawer.classList.contains("hidden"), false, "Filters button should open drawer");
+assert.strictEqual(filterBtn.getAttribute("aria-expanded"), "true");
+
+durDd.btn.dispatchEvent(new Event("click"));
+assert.strictEqual(durDd.menu.classList.contains("hidden"), false, "Duration filter dropdown should open");
+const durClick = new Event("click", {{ bubbles: true }});
+Object.defineProperty(durClick, "target", {{ value: durDd.opts[1] }});
+durDd.menu.dispatchEvent(durClick);
+assert.deepStrictEqual(assigned, [
+  "/search?q=miku&t=video&sort=pubdate",
+  "/search?q=miku&t=video&duration=1",
+]);
+
+filterBtn.dispatchEvent(new Event("click"));
+assert.strictEqual(filterDrawer.classList.contains("hidden"), true, "Filters button should close drawer on second click");
+assert.strictEqual(filterBtn.getAttribute("aria-expanded"), "false");
+"""
+        assert_node_script(self, script)
+
+    def test_deferred_playlist_toolbar_self_init_after_m3_dropdown(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const body = new MockEl("body");
+const pl = new MockEl("div");
+pl.setAttribute("data-playlist-content", "");
+const reverseBtn = new MockEl("button");
+reverseBtn.setAttribute("data-playlist-reverse", "");
+reverseBtn.setAttribute("aria-pressed", "false");
+const list = new MockEl("div");
+list.setAttribute("data-playlist-list", "");
+const item1 = new MockEl("a", {{ id: "p1" }});
+item1.setAttribute("data-playlist-item", "");
+const item2 = new MockEl("a", {{ id: "p2" }});
+item2.setAttribute("data-playlist-item", "");
+list.appendChild(item1);
+list.appendChild(item2);
+pl.appendChild(reverseBtn);
+pl.appendChild(list);
+body.appendChild(pl);
+
+const doc = Object.assign(new EventTarget(), {{
+  readyState: "interactive",
+  body,
+  documentElement: new MockEl("html"),
+  createElement: (t) => new MockEl(t),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  Element: MockEl,
+  Event,
+  innerWidth: 1280,
+  innerHeight: 800,
+}});
+win.window = win;
+win.globalThis = win;
+
+const ctx = vm.createContext(win);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS.with_name("m3_dropdown.js"))!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS.with_name("playlist_toolbar.js"))!r}, "utf8"), ctx);
+
+reverseBtn.dispatchEvent(new Event("click"));
+assert.strictEqual(reverseBtn.getAttribute("aria-pressed"), "true");
+assert.deepStrictEqual(list.children.map((c) => c.id), ["p2", "p1"]);
+"""
+        assert_node_script(self, script)
