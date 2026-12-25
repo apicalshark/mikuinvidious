@@ -21,6 +21,7 @@ only UI chrome goes through ``_()``.
 
 import functools
 import json
+import math
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -270,19 +271,32 @@ def parse_accept_language(header: str | None) -> str | None:
         part = part.strip()
         if not part:
             continue
-        lang = part.split(";")[0].strip()
+        segments = part.split(";")
+        lang = segments[0].strip()
         q = 1.0
-        if ";q=" in part or "; q=" in part:
+        invalid_q = False
+        for param in segments[1:]:
+            if "=" not in param:
+                continue
+            key, value = param.split("=", 1)
+            if key.strip().lower() != "q":
+                continue
             try:
-                q = float(part.split("q=")[-1].split(";")[0].strip())
+                q = float(value.strip())
             except ValueError:
-                q = 0.0
+                invalid_q = True
+                break
+            if not math.isfinite(q) or not (0.0 < q <= 1.0):
+                invalid_q = True
+                break
+        if invalid_q:
+            continue
         norm = normalize_supported(lang)
         if norm is not None:
             candidates.append((q, norm))
     if not candidates:
         return None
-    candidates.sort(reverse=True)
+    candidates.sort(key=lambda item: item[0], reverse=True)
     return candidates[0][1]
 
 

@@ -12,11 +12,17 @@ from quart import Response, g, request
 
 from miku.api import comment, user, video
 from miku.api.bvid import av2bv
+from miku.api.exceptions import ArgsException
 from miku.core.bili_locale import get_request_bili_locale
 from miku.core.coercion import clamp_int
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
 from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
-from miku.core.url_signing import build_signed_pic_url, resign_pic_url, sign_dash_manifest_url
+from miku.core.url_signing import (
+    build_signed_pic_url,
+    get_signing_key_fingerprint,
+    resign_pic_url,
+    sign_dash_manifest_url,
+)
 from miku.dash.common import _is_valid_vid
 from miku.services.comments import (
     empty_comments_payload,
@@ -96,7 +102,7 @@ async def _fetch_owner_meta(vinfo: dict) -> dict:
 
 # Comment routes are also reached from video_listen.html, which serves audio
 # pages too (au/am ids, or bare digits) — accept those shapes as well.
-_COMMENT_OID_RE = re.compile(r"^(BV[A-Za-z0-9]{10}|(?:av|au|am)?\d{1,20})$")
+_COMMENT_NUMERIC_OID_RE = re.compile(r"(?:au|am)?([0-9]{1,20})")
 _CSP_NONCE_RE = re.compile(r"^[A-Za-z0-9_-]{16,40}$")
 
 
@@ -107,7 +113,12 @@ def _apply_passed_csp_nonce() -> None:
 
 
 def _is_valid_comment_oid(vid: str) -> bool:
-    return bool(vid) and bool(_COMMENT_OID_RE.match(vid))
+    if not isinstance(vid, str) or not vid:
+        return False
+    if vid.startswith(("BV", "av")):
+        return _is_valid_vid(vid)
+    match = _COMMENT_NUMERIC_OID_RE.fullmatch(vid)
+    return bool(match and int(match.group(1)) > 0)
 
 
 _ALLOWED_COMMENT_TYPES = frozenset(t.value for t in comment.CommentResourceType)
@@ -546,11 +557,15 @@ async def api_component_timeline(vid, idx):
         if audio_only and not _is_fresh_timeline_cache(cached, empty_ttl):
             cached = await cache_get(audio_cache_key, ttl)
     if _is_fresh_timeline_cache(cached, empty_ttl):
-        response_payload = (
-            {"storyboard": None, "chapters": cached.get("chapters") or []}
-            if audio_only
-            else _resign_timeline_payload(cached)
-        )
+        if audio_only:
+            response_payload = {"storyboard": None, "chapters": cached.get("chapters") or []}
+        elif cached.get("sig_key_fp") == get_signing_key_fingerprint():
+            response_payload = {
+                "storyboard": cached.get("storyboard"),
+                "chapters": cached.get("chapters") or [],
+            }
+        else:
+            response_payload = _resign_timeline_payload(cached)
         body = pydantic_core.to_json(response_payload)
         return Response(
             body,
@@ -597,14 +612,15 @@ async def api_component_timeline(vid, idx):
             "chapters": _normalize_chapters(raw_points),
         }
         has_data = payload["storyboard"] is not None or bool(payload["chapters"])
+        cache_payload = {**payload, "sig_key_fp": get_signing_key_fingerprint()}
         if has_data:
             try:
-                await cache_set(cache_key, payload, ttl)
+                await cache_set(cache_key, cache_payload, ttl)
             except Exception:
                 pass
         elif (raw_points is not None) if audio_only else (raw_shot is not None and raw_points is not None):
             try:
-                await cache_set(cache_key, payload, empty_ttl)
+                await cache_set(cache_key, cache_payload, empty_ttl)
             except Exception:
                 pass
         return payload, True
@@ -697,6 +713,8 @@ async def api_component_meta_more(vid, idx):
             bili_locale=bili_locale,
         )
         raw = res.data
+    except ArgsException:
+        return _bad_vid_response()
     except Exception:
         raw = None
     failed = not isinstance(raw, dict)
@@ -767,6 +785,8 @@ async def api_component_sub_comments(vid, rpid):
             timeout=4.0,
             bili_locale=bili_locale,
         )
+    except ArgsException:
+        return _bad_vid_response()
     except Exception:
         result = None
     if not isinstance(result, dict):

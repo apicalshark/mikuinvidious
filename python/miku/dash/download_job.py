@@ -700,6 +700,14 @@ def _evict_jobs_locked() -> list[str]:
             _evict(jid)
         elif job.state in ("queued", "resolving", "downloading", "muxing") and age > _JOB_STALL_TIMEOUT:
             job.cancel_event.set()
+            proc = job.ffmpeg_proc
+            if proc is not None and proc.returncode is None:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+            if job.task is not None and not job.task.done():
+                job.task.cancel()
             if job.task is not None and job.task.done():
                 _evict(jid)
 
@@ -813,6 +821,8 @@ async def cancel_download_job(job_id: str) -> dict | None:
                 proc.kill()
             except Exception:
                 pass
+        if job.task is not None and not job.task.done():
+            job.task.cancel()
     return job.to_status()
 
 
@@ -1401,7 +1411,14 @@ async def _run_download_job(job: _DownloadJob):
         job.touch()
         await _sweep_jobs()
         print(f"[DashProxy] download job {job.job_id} ready: {job.filename}")
-    except _JobCancelled:
+    except _JobCancelled, asyncio.CancelledError:
+        job.cancel_event.set()
+        proc = job.ffmpeg_proc
+        if proc is not None and proc.returncode is None:
+            try:
+                proc.kill()
+            except Exception:
+                pass
         job.state = "cancelled"
         job.touch()
         print(f"[DashProxy] download job {job.job_id} cancelled")
@@ -1414,7 +1431,7 @@ async def _run_download_job(job: _DownloadJob):
         if acquired:
             _job_slots.release()
         if job.state in ("error", "cancelled"):
-            await asyncio.to_thread(_remove_job_tmpdir, job)
+            await asyncio.shield(asyncio.to_thread(_remove_job_tmpdir, job))
         job.touch()
 
 

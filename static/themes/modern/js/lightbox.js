@@ -288,6 +288,7 @@
     overlay.id = "miku-lightbox";
     overlay.setAttribute("role", "dialog");
     overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("tabindex", "-1");
     overlay.setAttribute("aria-label", t("Image viewer"));
     overlay.className =
       "fixed inset-0 z-50 hidden flex-col items-center justify-center bg-black/92 p-4";
@@ -430,7 +431,25 @@
       loadCurrentImage();
     });
     overlay.addEventListener("click", function (ev) {
-      if (ev.target === overlay || ev.target === stage) close();
+      if (ev.target === overlay || ev.target === stage) {
+        close();
+      } else if (
+        typeof overlay.focus === "function" &&
+        (ev.target === imgEl ||
+          (typeof overlay.contains === "function" && !overlay.contains(document.activeElement)))
+      ) {
+        try {
+          overlay.focus({ preventScroll: true });
+        } catch {
+          overlay.focus();
+        }
+      }
+    });
+    overlay.addEventListener("keydown", function (ev) {
+      if (!overlay || overlay.classList.contains("hidden")) return;
+      if (typeof ev.stopPropagation === "function") {
+        ev.stopPropagation();
+      }
     });
 
     imgEl.addEventListener("dblclick", function (ev) {
@@ -558,26 +577,33 @@
       if (!overlay || overlay.classList.contains("hidden")) return;
       if (ev.key === "Escape") {
         ev.preventDefault();
+        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
         close();
       } else if (ev.key === "ArrowLeft" && items.length > 1) {
         ev.preventDefault();
+        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
         showIndex(currentIdx - 1);
       } else if (ev.key === "ArrowRight" && items.length > 1) {
         ev.preventDefault();
+        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
         showIndex(currentIdx + 1);
       } else if (ev.key === "+" || ev.key === "=") {
         ev.preventDefault();
+        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
         var s = getScale();
         setZoom(s < 1.5 ? "1.5" : "2");
       } else if (ev.key === "-") {
         ev.preventDefault();
+        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
         var cur = getScale();
         setZoom(cur > 1.5 ? "1.5" : "fit");
       } else if (ev.key === "0") {
         ev.preventDefault();
+        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
         setZoom("fit");
       } else if (ev.key === "Tab") {
         ev.preventDefault();
+        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
         var focusables = getFocusableControls();
         if (!focusables.length) return;
         var idx = focusables.indexOf(document.activeElement);
@@ -624,6 +650,7 @@
 
     overlay.classList.remove("hidden");
     overlay.classList.add("flex");
+    window.helpers?.registerOverlay?.(overlay);
     showIndex(Number(startIndex) || 0);
     if (closeBtn) closeBtn.focus();
   }
@@ -633,6 +660,7 @@
     loadSeq++;
     overlay.classList.add("hidden");
     overlay.classList.remove("flex");
+    window.helpers?.unregisterOverlay?.(overlay);
     if (stage) {
       stage.style.transform = "";
       stage.style.opacity = "";

@@ -1000,9 +1000,10 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
         dash_fetch._durl_mem_put(mem_name, mem_url)
         self.addCleanup(dash_fetch._durl_mem_delete, mem_name)
 
-        # 1. Redis error + _durl_mem hit serves stream instead of 503
+        # 1. _durl_mem L1 hit serves stream without calling Redis
+        redis_get_l1 = AsyncMock(return_value=proxy._REDIS_GET_ERROR)
         with (
-            patch.object(proxy, "_safe_redis_get", AsyncMock(return_value=proxy._REDIS_GET_ERROR)),
+            patch.object(proxy, "_safe_redis_get", redis_get_l1),
             patch.object(
                 proxy,
                 "_resolve_safe_proxy_ips",
@@ -1021,6 +1022,7 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
                 async with resp.response as body:
                     data = b"".join([c async for c in aiter(body)])
                 self.assertEqual(data, b"MEMOK")
+        redis_get_l1.assert_not_awaited()
 
         # 2. Redis error + _durl_mem miss still returns 503
         dash_fetch._durl_mem_delete(mem_name)
@@ -1029,12 +1031,40 @@ class TestProgressiveProxyPoolAndDnsCache(unittest.IsolatedAsyncioTestCase):
                 resp_503 = await proxy.proxy_main("video/BV1memTest01_0_64")
         self.assertEqual(resp_503.status_code, 503)
 
-        # 3. Healthy Redis miss still returns 404 even if _durl_mem has an entry
-        dash_fetch._durl_mem_put(mem_name, mem_url)
+        # 3. _durl_mem miss + healthy Redis miss returns 404
         with patch.object(proxy, "_safe_redis_get", AsyncMock(return_value=None)):
             async with app.test_request_context("/proxy/video/BV1memTest01_0_64", headers={"X-Real-IP": "10.2.0.16"}):
                 resp_404 = await proxy.proxy_main("video/BV1memTest01_0_64")
         self.assertEqual(resp_404.status_code, 404)
+
+        # 3b. _durl_mem miss + Redis hit populates _durl_mem and skips mirror synthesis when primary is healthy
+        synth_spy = MagicMock(side_effect=proxy._synthesize_progressive_mirrors)
+        with (
+            patch.object(proxy, "_safe_redis_get", AsyncMock(return_value=mem_url.encode())),
+            patch.object(
+                proxy,
+                "_resolve_safe_proxy_ips",
+                AsyncMock(return_value=(True, "upos-sz-mirrorcos.bilivideo.com", ("1.2.3.4",))),
+            ),
+            patch.object(proxy.TicketManager, "attach_cdn_headers", AsyncMock()),
+            patch.object(
+                proxy,
+                "_pooled_cdn_handshake",
+                AsyncMock(return_value=(_LocalConn([b"REDISOK"]), make_cdn_response(200, {"content-length": "7"}))),
+            ),
+            patch.object(proxy, "_synthesize_progressive_mirrors", synth_spy),
+        ):
+            async with app.test_request_context("/proxy/video/BV1memTest01_0_64", headers={"X-Real-IP": "10.2.0.16"}):
+                resp_redis = await proxy.proxy_main("video/BV1memTest01_0_64")
+                self.assertEqual(resp_redis.status_code, 200)
+                async with resp_redis.response as body:
+                    data = b"".join([c async for c in aiter(body)])
+                self.assertEqual(data, b"REDISOK")
+        self.assertEqual(dash_fetch._durl_mem_get(mem_name), mem_url)
+        synth_spy.assert_not_called()
+        self.assertTrue(proxy._has_progressive_mirrors(mem_url))
+        self.assertFalse(proxy._has_progressive_mirrors("https://xy1x2x3x4.mcdn.bilivideo.cn/upgcxcode/64.mp4"))
+        self.assertFalse(proxy._has_progressive_mirrors("https://upos-hz-mirrorakam.akamaized.net/upgcxcode/64.mp4"))
 
         # 4. should_delete_primary evicts _durl_mem entry too
         with (

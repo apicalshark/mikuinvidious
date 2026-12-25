@@ -18,6 +18,7 @@ from unittest.mock import AsyncMock, patch
 ROOT = Path(__file__).resolve().parent.parent
 BASE_HTML = ROOT / "templates" / "themes" / "modern" / "base.html"
 THEMES_JS = ROOT / "static" / "themes" / "modern" / "js" / "themes.js"
+PREFERENCES_JS = ROOT / "static" / "themes" / "modern" / "js" / "preferences.js"
 
 
 class ThemeTemplateTests(unittest.TestCase):
@@ -55,12 +56,20 @@ class ThemeTemplateTests(unittest.TestCase):
 
     def test_prose_css_split_from_main_css(self):
         main_css = (ROOT / "static" / "themes" / "modern" / "css" / "main.css").read_text(encoding="utf-8")
-        prose_css = (ROOT / "static" / "themes" / "modern" / "css" / "prose.css").read_text(encoding="utf-8")
+        prose_css_path = ROOT / "static" / "themes" / "modern" / "css" / "prose.css"
+        prose_css = prose_css_path.read_text(encoding="utf-8")
+        tailwind_theme_css = (ROOT / "static" / "themes" / "modern" / "css" / "tailwind-theme.css").read_text(
+            encoding="utf-8"
+        )
         read_html = (ROOT / "templates" / "themes" / "modern" / "read.html").read_text(encoding="utf-8")
         bangumi_html = (ROOT / "templates" / "themes" / "modern" / "bangumi_view.html").read_text(encoding="utf-8")
 
         self.assertNotIn(".prose", main_css)
         self.assertIn(".prose", prose_css)
+        self.assertLess(prose_css_path.stat().st_size, 45 * 1024)
+        self.assertNotIn("@keyframes", prose_css)
+        self.assertNotIn("@source", tailwind_theme_css)
+        self.assertNotIn("@layer", tailwind_theme_css)
         self.assertIn("/static/themes/modern/css/prose.css?v={{ asset_version }}", read_html)
         self.assertNotIn("prose", bangumi_html)
 
@@ -107,7 +116,7 @@ class ThemesJsTests(unittest.TestCase):
 
     def test_init_prefers_localstorage(self):
         src = THEMES_JS.read_text()
-        m = re.search(r"function initPreferences\(\) \{(.*?)\n  function initOpenccConvert", src, re.S)
+        m = re.search(r"function initPreferences\(\) \{(.*?)\n  if \(window\.helpers", src, re.S)
         self.assertIsNotNone(m)
         self.assertIn("readThemePreference()", m.group(1))
         self.assertIn('document.documentElement.classList.contains("dark")', m.group(1))
@@ -434,6 +443,7 @@ function makeEnv() {{
   globalThis.helpers = win.helpers;
   globalThis.I18n = win.I18n;
   eval(fs.readFileSync({str(THEMES_JS)!r}, "utf8"));
+  eval(fs.readFileSync({str(PREFERENCES_JS)!r}, "utf8"));
   doc.dispatchEvent(new Event("DOMContentLoaded"));
   return btn;
 }}
@@ -551,6 +561,7 @@ vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), ctx);
 ctx.helpers = win.helpers;
 ctx.I18n = win.I18n;
 vm.runInContext(fs.readFileSync({str(THEMES_JS)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(PREFERENCES_JS)!r}, "utf8"), ctx);
 doc.dispatchEvent(new Event("DOMContentLoaded"));
 win.dispatchEvent(new Event("DOMContentLoaded"));
 

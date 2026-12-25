@@ -53,7 +53,11 @@ class TestM3Video(unittest.TestCase):
         )
         self.assertRegex(
             html,
-            r'data-live-chat-home\s+class="bg-surface-container-low\b',
+            r'data-live-chat-home\s+class="bg-surface-container-low\b[^"]*\bsticky\b[^"]*\btop-20\b',
+        )
+        self.assertNotRegex(
+            html,
+            r'data-live-chat-home\s+class="[^"]*\btop-6\b',
         )
         self.assertRegex(
             html,
@@ -106,6 +110,8 @@ class TestM3Video(unittest.TestCase):
         self.assertEqual(_jinja2_filter_intsep(None), "0")
         self.assertEqual(_jinja2_filter_intsep(Undefined(name="missing")), "0")
         self.assertEqual(_jinja2_filter_intsep("not-a-number"), "0")
+        self.assertEqual(_jinja2_filter_intsep(float("inf")), "0")
+        self.assertEqual(_jinja2_filter_intsep(float("-inf")), "0")
         self.assertEqual(_jinja2_filter_intsep(12345), "12,345")
 
         self.env.filters["intsep"] = _jinja2_filter_intsep
@@ -306,7 +312,7 @@ class TestM3Video(unittest.TestCase):
 
         live_flv_ctx = dict(base_ctx, is_audio=False, is_live=True, live_format="flv")
         rendered_live_flv = template.render(**live_flv_ctx)
-        self.assertIn("mpegts.js", rendered_live_flv)
+        self.assertNotIn("mpegts.js", rendered_live_flv)
         self.assertNotIn("hls.min.js", rendered_live_flv)
         self.assertNotIn("download.min.js", rendered_live_flv)
         self.assertNotIn("comments.min.js", rendered_live_flv)
@@ -1851,6 +1857,10 @@ class VideoMetadataValidationTests(unittest.IsolatedAsyncioTestCase):
         secdur = getattr(ui_filters, "__jinja2_filter_secdur")
         self.assertEqual(secdur(None), "0:00:00")
         self.assertEqual(secdur(Undefined(name="duration")), "0:00:00")
+        self.assertEqual(secdur(float("inf")), "0:00:00")
+        self.assertEqual(secdur(float("-inf")), "0:00:00")
+        self.assertEqual(secdur(10**15), "0:00:00")
+        self.assertEqual(secdur(-(10**15)), "0:00:00")
         self.assertEqual(secdur(95), "0:01:35")
 
         raw_related = [

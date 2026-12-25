@@ -10,6 +10,7 @@ from miku.api import ResponseCodeException, audio, comment
 from miku.core.bili_locale import get_request_bili_locale
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
 from miku.core.singleflight import SingleflightGroup
+from miku.dash.fetch import _durl_mem_delete, _durl_mem_put
 from miku.services.cache import run_with_breaker
 from miku.services.comments import get_comments_cached
 from miku.state import (
@@ -114,6 +115,7 @@ async def _ensure_single_audio_stream_url(
         url = _extract_audio_download_url(asrc)
         if url:
             await run_with_breaker(appredis, lambda: appredis.setex(proxy_key, stream_ttl, url))
+            _durl_mem_put(proxy_key, url)
 
     await _audio_stream_sf.do(proxy_key, _ensure)
 
@@ -153,11 +155,13 @@ async def _ensure_playlist_audio_stream_url(
                 appredis,
                 lambda: appredis.eval(_AUDIO_PAIR_SET, 2, proxy_key, song_key, url, expected_song),
             )
+            _durl_mem_put(proxy_key, url)
         elif exists:
             await run_with_breaker(
                 appredis,
                 lambda: appredis.eval(_AUDIO_PAIR_DELETE, 2, proxy_key, song_key, cached_url, raw_song or ""),
             )
+            _durl_mem_delete(proxy_key)
 
     await _audio_stream_sf.do(f"{proxy_key}:{expected_song}", _ensure)
 

@@ -316,33 +316,35 @@ video.currentTime = 12;
 ctrl.syncActiveCue(12);
 assert.strictEqual(trList.children.length, 0);
 
-// 2. Expanding renders the 40 cues and highlights active cue at t=12 (index 2: 10..14)
+// 2. Expanding renders a bounded virtual window and highlights active cue at t=12 (index 2: 10..14)
 ctrl.toggleDesktop();
-assert.strictEqual(trList.children.length, 40);
-assert.strictEqual(trList.children[2].getAttribute("aria-current"), "true");
+const renderedAfterExpand = trList.querySelectorAll("button[data-transcript-cue]");
+assert.ok(renderedAfterExpand.length > 0 && renderedAfterExpand.length < 40, "Expected bounded virtual window, got " + renderedAfterExpand.length);
+assert.strictEqual(trList.querySelector('button[data-transcript-cue="2"]').getAttribute("aria-current"), "true");
 
-// 3. Fast-path next cue (t=16 -> index 3) and binary search jump (t=126 -> index 25)
+// 3. Fast-path next cue (t=16 -> index 3) and binary search jump (t=126 -> index 25, off-screen auto-scroll)
 video.currentTime = 16;
 ctrl.syncActiveCue(16);
-assert.strictEqual(trList.children[2].getAttribute("aria-current"), "false");
-assert.strictEqual(trList.children[3].getAttribute("aria-current"), "true");
+assert.strictEqual(trList.querySelector('button[data-transcript-cue="2"]').getAttribute("aria-current"), "false");
+assert.strictEqual(trList.querySelector('button[data-transcript-cue="3"]').getAttribute("aria-current"), "true");
 
 video.currentTime = 126;
 ctrl.syncActiveCue(126);
-assert.strictEqual(trList.children[3].getAttribute("aria-current"), "false");
-assert.strictEqual(trList.children[25].getAttribute("aria-current"), "true");
+const cue25 = trList.querySelector('button[data-transcript-cue="25"]');
+assert.ok(cue25, "Off-screen active cue 25 must be scrolled into virtual window");
+assert.strictEqual(cue25.getAttribute("aria-current"), "true");
 
 // 4. Delegated click on cue button seeks video
-const targetBtn = trList.children[10];
+const targetBtn = trList.querySelector('button[data-transcript-cue="25"]');
 const clickEvt = new Event("click");
 Object.defineProperty(clickEvt, "target", {{ value: targetBtn }});
 trList.dispatchEvent(clickEvt);
-assert.strictEqual(video.currentTime, 50, "Delegated cue click must seek to cue start time");
+assert.strictEqual(video.currentTime, 125, "Delegated cue click must seek to cue start time");
 
 // 5. Search input is debounced and timer is cleared on destroy()
 trSearch.value = "special target";
 trSearch.dispatchEvent(new Event("input"));
-assert.strictEqual(trList.children.length, 40, "Search should be debounced, not immediate");
+assert.ok(trList.querySelectorAll("button[data-transcript-cue]").length > 1, "Search should be debounced, not immediate");
 assert.strictEqual(timers.size, 1, "Expected 1 pending debounce timer");
 
 // Flush debounce timer -> filters to 1 matching cue
@@ -350,7 +352,7 @@ for (const [id, t] of [...timers.entries()]) {{
   timers.delete(id);
   t.fn();
 }}
-assert.strictEqual(trList.children.length, 1, "Debounced search must filter to matching cue");
+assert.strictEqual(trList.querySelectorAll("button[data-transcript-cue]").length, 1, "Debounced search must filter to matching cue");
 
 // Pending search timer is canceled on destroy()
 trSearch.value = "line 1";
@@ -359,6 +361,157 @@ assert.strictEqual(timers.size, 1);
 ctrl.destroy();
 assert.strictEqual(timers.size, 0, "destroy() must clear pending search debounce timer");
 assert.ok(clearedTimers.length >= 1);
+"""
+        assert_node_script(self, script)
+
+    def test_transcript_virtualization_2000_cues_cached_timestamps_and_raf_cleanup(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+const {{ MockEl, createMockFragment }} = require({str(DOM_MOCK_PATH)!r});
+
+const trCard = new MockEl("div");
+trCard.id = "transcript-card";
+const trToggle = new MockEl("button");
+trToggle.id = "transcript-toggle";
+trToggle.setAttribute("aria-expanded", "false");
+const trBody = new MockEl("div");
+trBody.id = "transcript-body";
+trBody.classList.add("hidden");
+const trList = new MockEl("div");
+trList.id = "transcript-list";
+trList.scrollTop = 0;
+trList.clientHeight = 320;
+const trSearch = new MockEl("input");
+trSearch.id = "transcript-search";
+trBody.appendChild(trSearch);
+trBody.appendChild(trList);
+trCard.appendChild(trToggle);
+trCard.appendChild(trBody);
+
+const mobileSection = new MockEl("div");
+const mobilePanel = new MockEl("div");
+const body = new MockEl("body");
+body.appendChild(trCard);
+body.appendChild(mobileSection);
+body.appendChild(mobilePanel);
+
+const doc = Object.assign(new EventTarget(), {{
+  body,
+  createElement: (tag) => new MockEl(tag),
+  createDocumentFragment: () => createMockFragment(),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+
+const rafs = new Map();
+let nextRafId = 1;
+const cancelledRafs = [];
+let formatCalls = 0;
+
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  Element: MockEl,
+  Event,
+  AbortController,
+  I18n: {{ t: (k) => k }},
+  helpers: {{
+    formatDuration: (s) => {{
+      formatCalls += 1;
+      return "t:" + Math.floor(s);
+    }},
+  }},
+  requestAnimationFrame: (cb) => {{
+    const id = nextRafId++;
+    rafs.set(id, cb);
+    return id;
+  }},
+  cancelAnimationFrame: (id) => {{
+    if (rafs.delete(id)) cancelledRafs.push(id);
+  }},
+  setTimeout,
+  clearTimeout,
+}});
+win.window = win;
+win.globalThis = win;
+
+const ctx = vm.createContext(win);
+vm.runInContext(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"), ctx);
+
+const cues = Array.from({{ length: 2000 }}, (_, i) => ({{
+  startTime: i * 2,
+  endTime: i * 2 + 1.8,
+  text: "Transcript line " + i,
+}}));
+const track = {{ label: "English", language: "en", cues }};
+const video = {{ currentTime: 0, duration: 4000, paused: false }};
+let mobileOpen = false;
+const ac = new AbortController();
+
+const ctrl = win.MikuPlayerUIPanels.createTranscriptController({{
+  video,
+  signal: ac.signal,
+  subtitleEntries: [{{ track, label: "English", lang: "en" }}],
+  getPrimaryCaptionTrack: () => track,
+  getOriginalCueTiming: (cue) => ({{ startTime: cue.startTime, endTime: cue.endTime }}),
+  stripCueFormatting: (text) => String(text || ""),
+  canSeek: () => true,
+  updateScrubberVisual: () => {{}},
+  isMobileSheetOpen: () => mobileOpen,
+  getMobileSheetMode: () => "captions",
+  closeMobileSheet: () => {{ mobileOpen = false; }},
+  isFullscreen: () => false,
+  openDrawer: () => {{}},
+  isDrawerTranscriptActive: () => false,
+  mobileTranscriptSection: mobileSection,
+  mobileTranscriptPanel: mobilePanel,
+}});
+
+ctrl.toggleDesktop();
+assert.strictEqual(formatCalls, 2000, "formatDuration should run once per cue in buildCueItems");
+const desktopBtns = trList.querySelectorAll("button[data-transcript-cue]");
+assert.ok(desktopBtns.length > 0 && desktopBtns.length < 40, "Desktop rendered DOM must stay bounded, got " + desktopBtns.length);
+
+// Multiple scroll events coalesce into a single rAF and do not re-call formatDuration
+trList.scrollTop = 4000;
+trList.dispatchEvent(new Event("scroll"));
+trList.scrollTop = 8000;
+trList.dispatchEvent(new Event("scroll"));
+assert.strictEqual(rafs.size, 1, "Scroll events must coalesce into one rAF");
+for (const [id, cb] of [...rafs.entries()]) {{
+  rafs.delete(id);
+  cb(16);
+}}
+assert.strictEqual(formatCalls, 2000, "Scrolling must reuse cached formattedTime without calling formatDuration");
+const scrolledBtns = trList.querySelectorAll("button[data-transcript-cue]");
+assert.ok(scrolledBtns.length > 0 && scrolledBtns.length < 40);
+assert.ok(Number(scrolledBtns[0].dataset.transcriptCue) > 150, "Window should advance on scroll");
+
+// Off-screen active cue jump auto-scrolls and renders the active cue
+video.currentTime = 3000.5;
+ctrl.syncActiveCue(3000.5);
+const active1500 = trList.querySelector('button[data-transcript-cue="1500"]');
+assert.ok(active1500, "Off-screen cue 1500 must be brought into view and rendered");
+assert.strictEqual(active1500.getAttribute("aria-current"), "true");
+assert.strictEqual(formatCalls, 2000, "Auto-scroll render must not re-call formatDuration");
+
+// Mobile transcript list is also virtualized with bounded DOM
+mobileOpen = true;
+ctrl.onMobileExpand();
+const mobileList = mobilePanel.querySelector("[data-mobile-transcript-list]");
+assert.ok(mobileList, "Mobile transcript list container must exist");
+const mobileBtns = mobileList.querySelectorAll("button[data-transcript-cue]");
+assert.ok(mobileBtns.length > 0 && mobileBtns.length < 40, "Mobile rendered DOM must stay bounded, got " + mobileBtns.length);
+
+// Pending rAFs are cancelled in destroy()
+trList.scrollTop = 12000;
+trList.dispatchEvent(new Event("scroll"));
+assert.strictEqual(rafs.size, 1);
+ctrl.destroy();
+assert.strictEqual(rafs.size, 0, "destroy() must cancel pending virtual render rAF");
+assert.ok(cancelledRafs.length >= 1);
 """
         assert_node_script(self, script)
 
@@ -770,6 +923,262 @@ Promise.resolve()
         self.assertIn("--md-sys-color-on-surface:", overlay_block)
         self.assertIn("--md-sys-color-on-surface-variant:", overlay_block)
         self.assertIn("--md-sys-color-outline-variant:", overlay_block)
+
+    def test_batch4_transcript_container_local_scroll_and_reduced_motion(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+const {{ MockEl, createMockFragment }} = require({str(DOM_MOCK_PATH)!r});
+
+const body = new MockEl("body");
+const trCard = new MockEl("div"); trCard.id = "transcript-card";
+const trToggle = new MockEl("button"); trToggle.id = "transcript-toggle";
+const trBody = new MockEl("div"); trBody.id = "transcript-body"; trBody.classList.add("hidden");
+const trAuto = new MockEl("button"); trAuto.id = "transcript-autoscroll"; trAuto.setAttribute("aria-pressed", "true");
+const trList = new MockEl("div"); trList.id = "transcript-list";
+trCard.appendChild(trToggle);
+trCard.appendChild(trBody);
+trBody.appendChild(trAuto);
+trBody.appendChild(trList);
+body.appendChild(trCard);
+
+const doc = Object.assign(new EventTarget(), {{
+  body,
+  createElement: (tag) => new MockEl(tag),
+  createDocumentFragment: () => createMockFragment(),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+
+let reducedMotion = false;
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  Element: MockEl,
+  Event,
+  AbortController,
+  I18n: {{ t: (k) => k }},
+  helpers: {{ formatDuration: (s) => String(Math.floor(s)) }},
+  matchMedia: (q) => ({{ matches: q.includes("prefers-reduced-motion") ? reducedMotion : false }}),
+}});
+win.window = win;
+win.globalThis = win;
+
+const ctx = vm.createContext(win);
+vm.runInContext(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"), ctx);
+
+const video = {{ currentTime: 0, paused: false }};
+const cues = Array.from({{ length: 40 }}, (_, i) => ({{
+  startTime: i * 5,
+  endTime: i * 5 + 4,
+  text: "Line " + i,
+}}));
+const track = {{ label: "English", language: "en", cues }};
+const ac = new AbortController();
+
+const ctrl = win.MikuPlayerUIPanels.createTranscriptController({{
+  video,
+  signal: ac.signal,
+  subtitleEntries: [{{ track, label: "English", lang: "en" }}],
+  getPrimaryCaptionTrack: () => track,
+  getOriginalCueTiming: (cue) => ({{ startTime: cue.startTime, endTime: cue.endTime }}),
+  stripCueFormatting: (text) => String(text || ""),
+  canSeek: () => true,
+  updateScrubberVisual: () => {{}},
+  isMobileSheetOpen: () => false,
+  getMobileSheetMode: () => "settings",
+  closeMobileSheet: () => {{}},
+  isFullscreen: () => false,
+  openDrawer: () => {{}},
+  isDrawerTranscriptActive: () => false,
+  mobileTranscriptSection: null,
+  mobileTranscriptPanel: null,
+}});
+
+const scrollCalls = [];
+trList.clientHeight = 200;
+trList.scrollHeight = 1440;
+trList.scrollTop = 0;
+trList.getBoundingClientRect = () => ({{ top: 100, bottom: 300, height: 200 }});
+trList.scrollTo = (opts) => {{
+  scrollCalls.push(opts);
+  trList.scrollTop = opts.top;
+}};
+
+let cardScrollCalls = 0;
+trCard.scrollIntoView = () => {{ cardScrollCalls += 1; }};
+
+// 1. openPanel preserves explicit card.scrollIntoView
+ctrl.openPanel();
+assert.strictEqual(cardScrollCalls, 1, "openPanel must preserve els.card.scrollIntoView");
+
+// 2. In-window cue outside visible viewport scrolls container smoothly, never cue.scrollIntoView
+const cue3 = trList.querySelector('button[data-transcript-cue="3"]');
+assert.ok(cue3);
+let cueScrollIntoViewCalled = false;
+cue3.scrollIntoView = () => {{ cueScrollIntoViewCalled = true; }};
+cue3.getBoundingClientRect = () => ({{ top: 320, bottom: 356, height: 36 }});
+scrollCalls.length = 0;
+video.currentTime = 16;
+ctrl.syncActiveCue(16);
+assert.strictEqual(cueScrollIntoViewCalled, false, "syncActiveCue must never call nextBtn.scrollIntoView");
+assert.strictEqual(scrollCalls.length, 1);
+assert.strictEqual(scrollCalls[0].top, 56);
+assert.strictEqual(scrollCalls[0].behavior, "smooth");
+
+// 3. Reduced motion uses behavior: "auto"
+reducedMotion = true;
+const cue4 = trList.querySelector('button[data-transcript-cue="4"]');
+cue4.getBoundingClientRect = () => ({{ top: 340, bottom: 376, height: 36 }});
+scrollCalls.length = 0;
+video.currentTime = 21;
+ctrl.syncActiveCue(21);
+assert.strictEqual(scrollCalls.length, 1);
+assert.strictEqual(scrollCalls[0].behavior, "auto", "prefers-reduced-motion must use auto behavior");
+
+// 4. Zero-height container skips scrolling completely
+trList.clientHeight = 0;
+scrollCalls.length = 0;
+video.currentTime = 126;
+ctrl.syncActiveCue(126);
+assert.strictEqual(scrollCalls.length, 0, "Zero-height transcript list must skip scrolling");
+
+ctrl.destroy();
+"""
+        assert_node_script(self, script)
+
+    def test_batch4_settings_submenu_reposition_and_lazy_hydration_race(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+const {{ MockEl, createMockFragment }} = require({str(DOM_MOCK_PATH)!r});
+
+const body = new MockEl("body");
+const root = new MockEl("div");
+root.dataset.playerUiMenusSrc = "/menus.js";
+root.getBoundingClientRect = () => ({{ left: 0, top: 0, right: 640, bottom: 360, width: 640, height: 360 }});
+root.clientWidth = 640;
+root.clientHeight = 360;
+const video = new MockEl("video");
+video.duration = 120;
+video.currentTime = 0;
+video.volume = 1;
+video.playbackRate = 1;
+video.paused = true;
+video.play = () => Promise.resolve();
+video.pause = () => {{}};
+
+const settingsBtn = new MockEl("button");
+settingsBtn.id = "quality-btn";
+settingsBtn.getBoundingClientRect = () => ({{ left: 580, top: 320, right: 620, bottom: 350, width: 40, height: 30 }});
+const settingsMenu = new MockEl("div");
+settingsMenu.id = "quality-menu";
+settingsMenu.classList.add("opacity-0", "pointer-events-none");
+const settingsList = new MockEl("div");
+settingsList.id = "quality-list";
+settingsMenu.appendChild(settingsList);
+root.appendChild(video);
+root.appendChild(settingsBtn);
+root.appendChild(settingsMenu);
+body.appendChild(root);
+
+let pendingLoadResolve = null;
+const doc = Object.assign(new EventTarget(), {{
+  body,
+  documentElement: new MockEl("html"),
+  activeElement: null,
+  fullscreenElement: null,
+  createElement: (tag) => new MockEl(tag),
+  createDocumentFragment: () => createMockFragment(),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+
+const origFocus = MockEl.prototype.focus;
+MockEl.prototype.focus = function () {{
+  doc.activeElement = this;
+  return origFocus ? origFocus.call(this) : undefined;
+}};
+MockEl.prototype.replaceWith = function (next) {{
+  const p = this.parentNode;
+  if (!p) return;
+  const idx = p.children.indexOf(this);
+  if (idx >= 0) {{
+    p.children[idx] = next;
+    next.parentNode = p;
+    next.parentElement = p;
+    this.parentNode = null;
+    this.parentElement = null;
+  }}
+}};
+
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  Element: MockEl,
+  Event,
+  AbortController,
+  innerWidth: 1280,
+  innerHeight: 720,
+  matchMedia: () => ({{ matches: false }}),
+  getComputedStyle: () => ({{ paddingLeft: "0", paddingRight: "0", paddingTop: "0", paddingBottom: "0" }}),
+  I18n: {{ t: (k) => k }},
+  localStorage: {{ getItem: () => null, setItem: () => {{}} }},
+}});
+win.window = win;
+win.globalThis = win;
+
+const ctx = vm.createContext(win);
+vm.runInContext(fs.readFileSync({str(ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js")!r}, "utf8"), ctx);
+win.helpers.loadScript = () => new Promise((resolve) => {{ pendingLoadResolve = resolve; }});
+vm.runInContext(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"), ctx);
+
+const ui = win.MikuPlayerUI.mount(root, video, {{ isLive: false, isAudio: false, menusScriptSrc: "/menus.js" }});
+win.MikuPlayerUI.setupVodMenu({{
+  sources: [{{ quality: 80, new_description: "1080P" }}],
+  isDash: false,
+}});
+
+// Open settings menu
+settingsBtn.dispatchEvent(new Event("click"));
+const mainView = settingsList.querySelector('[data-menu-view="main"]');
+assert.strictEqual(mainView.hidden, false);
+
+// Click Sleep Timer (empty lazy placeholder -> defers switch until hydration completes)
+const sleepNav = Array.from(mainView.querySelectorAll("button")).find((b) =>
+  b.querySelector("[data-sleep-value]")
+);
+assert.ok(sleepNav, "Expected sleep timer nav row");
+sleepNav.dispatchEvent(new Event("click"));
+assert.strictEqual(mainView.hidden, false, "Empty lazy placeholder must stay on main view until hydrated");
+assert.ok(typeof pendingLoadResolve === "function", "Expected lazy loadScript promise");
+
+// Close settings before hydration resolves -> stale transition must be ignored
+settingsBtn.dispatchEvent(new Event("click"));
+vm.runInContext(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"), ctx);
+pendingLoadResolve(win.MikuPlayerUIMenus);
+
+Promise.resolve().then(() => new Promise((r) => setTimeout(r, 10))).then(() => {{
+  const sleepView = settingsList.querySelector('[data-menu-view="sleep"]');
+  assert.ok(sleepView && sleepView.hidden === true, "Stale lazy hydration after closeSettings must not reveal submenu");
+
+  // Reopen settings and switch to Sleep Timer now that it is hydrated -> positions & focuses
+  settingsBtn.dispatchEvent(new Event("click"));
+  const sleepNav2 = Array.from(
+    settingsList.querySelector('[data-menu-view="main"]').querySelectorAll("button")
+  ).find((b) => b.querySelector("[data-sleep-value]"));
+  sleepNav2.dispatchEvent(new Event("click"));
+  assert.strictEqual(sleepView.hidden, false, "Hydrated submenu must become visible");
+  assert.ok(sleepView.contains(doc.activeElement), "Focus must move into opened submenu");
+  ui.destroy();
+}}).catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)
 
 
 if __name__ == "__main__":

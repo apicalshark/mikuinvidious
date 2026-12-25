@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, quote, urlparse
 from quart import Blueprint
 
 from miku import state as shared
+from miku.api.bvid import is_valid_vid
 from miku.core.coercion import clamp_int
 from miku.core.config import parse_bool
 from miku.core.dns_cache import (
@@ -590,11 +591,8 @@ async def _resolve_safe_dash_ips(
 # params allow `"`, `;`, CR/LF-encoded chars that would break out of the
 # quoted filename and inject response headers (CWE-113). Validate strictly
 # and sanitize defensively at emission.
-_VID_RE = re.compile(r"^(BV[a-zA-Z0-9]{10}|av\d{1,20})$")
-
-
 def _is_valid_vid(vid: str) -> bool:
-    return bool(vid) and bool(_VID_RE.match(vid))
+    return is_valid_vid(vid)
 
 
 def _safe_vid(vid: str) -> str:

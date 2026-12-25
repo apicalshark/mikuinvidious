@@ -106,6 +106,85 @@ class TestLive(unittest.TestCase):
         self.assertEqual(proto_rel["face"], "")
 
 
+class TestLiveDanmakuPrefiltering(unittest.IsolatedAsyncioTestCase):
+    @staticmethod
+    def _make_brotli_notice_frame(*payload_bytes: bytes) -> bytes:
+        inner = b"".join(struct.pack(">IHHII", 16 + len(p), 16, 0, 5, 1) + p for p in payload_bytes)
+        compressed = brotli.compress(inner)
+        return struct.pack(">IHHII", 16 + len(compressed), 16, 3, 5, 1) + compressed
+
+    async def test_handle_data_early_returns_when_no_handlers_registered(self):
+        ld = LiveDanmaku(123456)
+        frame = self._make_brotli_notice_frame(b'{"cmd":"DANMU_MSG","info":["hi"]}')
+        with patch.object(ld, "_unpack", side_effect=AssertionError("should not unpack without handlers")):
+            await ld._handle_data(frame)
+
+    async def test_handle_data_skips_json_loads_for_unsubscribed_notices_and_normalizes_danmu_cmd(self):
+        ld = LiveDanmaku(123456)
+        received = []
+
+        @ld.on("DANMU_MSG")
+        async def _on_danmu(event):
+            received.append(event)
+
+        frame = self._make_brotli_notice_frame(
+            b'{"cmd":"INTERACT_WORD","data":{"uname":"u1"}}',
+            b'{"cmd":"WATCHED_CHANGE","data":{"num":999}}',
+            b'{"cmd":"DANMU_MSG","info":["plain"]}',
+            b'{"cmd":"DANMU_MSG:4:0:2:2:2:0","info":["suffixed"]}',
+        )
+
+        with patch("miku.api.live.json.loads", wraps=json.loads) as mock_loads:
+            await ld._handle_data(frame)
+        if ld._tasks:
+            await asyncio.gather(*list(ld._tasks))
+
+        # Only the two DANMU_MSG packets should have been parsed with json.loads
+        self.assertEqual(mock_loads.call_count, 2)
+        self.assertEqual(len(received), 2)
+        self.assertEqual(received[0]["data"]["info"], ["plain"])
+        self.assertEqual(received[1]["data"]["info"], ["suffixed"])
+
+    async def test_handle_data_falls_back_on_escaped_or_missing_cmd_and_preserves_all_and_direct_unpack(self):
+        ld = LiveDanmaku(123456)
+        received = []
+
+        @ld.on("DANMU_MSG")
+        async def _on_danmu(event):
+            received.append(event["data"]["info"])
+
+        escaped_cmd = b'{"cmd":"\\u0044ANMU_MSG","info":["escaped"]}'
+        missing_cmd = b'{"other":1}'
+        frame = self._make_brotli_notice_frame(escaped_cmd, missing_cmd)
+        await ld._handle_data(frame)
+        if ld._tasks:
+            await asyncio.gather(*list(ld._tasks))
+        self.assertEqual(received, [["escaped"]])
+
+        # Direct _unpack(data) without allowed_events still decodes all packets
+        direct = ld._unpack(frame)
+        self.assertEqual(len(direct), 2)
+        self.assertEqual(direct[0]["data"]["cmd"], "DANMU_MSG")
+        self.assertEqual(direct[1]["data"], {"other": 1})
+
+        # ALL handler receives every notice including unsubscribed ones
+        ld_all = LiveDanmaku(123456)
+        all_events = []
+
+        @ld_all.on("ALL")
+        async def _on_all(event):
+            all_events.append(event["data"]["cmd"])
+
+        all_frame = self._make_brotli_notice_frame(
+            b'{"cmd":"INTERACT_WORD","data":{}}',
+            b'{"cmd":"DANMU_MSG","info":["ok"]}',
+        )
+        await ld_all._handle_data(all_frame)
+        if ld_all._tasks:
+            await asyncio.gather(*list(ld_all._tasks))
+        self.assertEqual(all_events, ["INTERACT_WORD", "DANMU_MSG"])
+
+
 class TestLiveRoutes(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         from miku.app import app

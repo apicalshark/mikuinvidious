@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
@@ -16,6 +17,34 @@ _EPISODE_FIELDS = ("id", "bvid", "cid", "title", "long_title", "cover", "duratio
 _STAT_FIELDS = ("views", "likes", "coins", "favorites", "share")
 
 _pgc_season_sf: SingleflightGroup[PgcSeasonResult] = SingleflightGroup()
+_EP_SEASON_INDEX_MAX = 8192
+_ep_season_index: OrderedDict[int, int] = OrderedDict()
+
+
+def _ep_index_get(ep_id: int) -> int | None:
+    season_id = _ep_season_index.get(ep_id)
+    if season_id is not None:
+        _ep_season_index.move_to_end(ep_id)
+    return season_id
+
+
+def _ep_index_put(ep_id: int, season_id: int) -> None:
+    _ep_season_index[ep_id] = season_id
+    _ep_season_index.move_to_end(ep_id)
+    while len(_ep_season_index) > _EP_SEASON_INDEX_MAX:
+        _ep_season_index.popitem(last=False)
+
+
+def _ep_index_record_season(season: dict[str, Any]) -> None:
+    season_id = season.get("season_id")
+    if not isinstance(season_id, int) or isinstance(season_id, bool):
+        return
+    for ep in iter_season_episodes(season):
+        if not isinstance(ep, dict):
+            continue
+        eid = ep.get("id")
+        if isinstance(eid, int) and not isinstance(eid, bool):
+            _ep_index_put(eid, season_id)
 
 
 @dataclass(slots=True)
@@ -227,6 +256,7 @@ async def _read_cached_season_by_id(
     season = _parse_cached_season(season_raw)
     if season is None:
         return None, False
+    _ep_index_record_season(season)
     return season, season_is_stale
 
 
@@ -236,6 +266,17 @@ async def _lookup_cached_season(
 ) -> tuple[PgcSeasonResult | None, PgcSeasonResult | None]:
     if ttl_seconds <= 0:
         return None, None
+    indexed_season_id = _ep_index_get(ep_id)
+    if indexed_season_id is not None:
+        season, season_is_stale = await _read_cached_season_by_id(indexed_season_id, ttl_seconds)
+        if season is not None:
+            episode = find_episode(season, ep_id)
+            if episode is not None:
+                result = PgcSeasonResult(season=season, episode=episode, from_cache=True, stale=season_is_stale)
+                if not season_is_stale:
+                    return result, None
+                return None, result
+        _ep_season_index.pop(ep_id, None)
     try:
         ep_entry, ep_is_stale = await shared.cache_get_stale(_ep_cache_key(ep_id), ttl_seconds)
     except Exception:
@@ -288,6 +329,7 @@ async def _write_season_and_episodes(season: dict[str, Any], ttl_seconds: int) -
             continue
         entries[_ep_cache_key(eid)] = build_ep_entry(season, ep)
     if entries:
+        _ep_index_record_season(season)
         try:
             await shared.cache_mset(entries, ttl_seconds)
         except Exception:
@@ -444,5 +486,6 @@ async def get_pgc_episode_meta(
 
 
 def clear_pgc_singleflight() -> None:
-    """Clear in-flight singleflight entries for PGC season fetches."""
+    """Clear in-flight singleflight entries and ep->season LRU index for PGC season fetches."""
     _pgc_season_sf.clear()
+    _ep_season_index.clear()

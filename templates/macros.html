@@ -840,7 +840,7 @@
                  role="dialog"
                  aria-modal="true"
                  aria-labelledby="shortcuts-modal-title"
-                 class="hidden {{ 'fixed inset-0 z-50' if is_audio else 'absolute inset-0 z-45' }} items-center justify-center p-4 bg-black/55 opacity-0 pointer-events-none transition-opacity duration-150 ease-out motion-reduce:transition-none">
+                 class="hidden fixed inset-0 z-[70] items-center justify-center p-4 bg-black/55 opacity-0 pointer-events-none transition-opacity duration-150 ease-out motion-reduce:transition-none">
                 <div data-shortcuts-panel
                      class="w-full max-w-[660px] max-h-full overflow-y-auto custom-scrollbar rounded-2xl ring-1 ring-white/15 dark:bg-black p-5 text-white">
                     <div class="flex items-start justify-between gap-4 mb-4">
@@ -1082,7 +1082,7 @@
                 <div data-mobile-sheet-backdrop
                      class="absolute inset-0 bg-black/60 transition-opacity duration-200"></div>
                 <div data-mobile-sheet-panel
-                     class="relative z-10 box-border flex max-h-[85dvh] w-full max-w-full flex-col gap-2.5 overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-2xl border-t border-white/10 dark:border-white/15 bg-[#18181b] dark:bg-black px-3.5 pt-2 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] text-white shadow-2xl transition-transform duration-200 ease-out motion-reduce:transition-none">
+                     class="relative z-10 box-border flex max-h-[85dvh] w-full max-w-full flex-col gap-2.5 overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-2xl border-t border-white/10 dark:border-white/15 bg-[#18181b] dark:bg-black pl-[calc(0.875rem+var(--safe-left))] pr-[calc(0.875rem+var(--safe-right))] pt-2 pb-[calc(1rem+var(--safe-bottom))] text-white shadow-2xl transition-transform duration-200 ease-out motion-reduce:transition-none">
                     <div data-mobile-sheet-handle
                          class="flex w-full shrink-0 cursor-grab touch-none justify-center py-0.5 active:cursor-grabbing">
                         <div class="h-1 w-8 rounded-full bg-white/25"></div>
@@ -1136,7 +1136,7 @@
                                         <button type="button"
                                                 data-mobile-boost-level="{{ boost_val }}"
                                                 aria-pressed="{{ 'true' if boost_val == '1' else 'false' }}"
-                                                class="h-7 min-w-0 rounded-md px-1 text-xs font-medium text-white/80 tabular-nums transition-colors hover:text-white active:scale-95">
+                                                class="h-7 min-w-0 rounded-md px-1 text-xs font-medium tabular-nums transition-colors hover:text-white active:scale-95 {{ 'bg-white text-black' if boost_val == '1' else 'bg-white/10 text-white/85' }}">
                                             {{ boost_lbl }}
                                         </button>
                                     {% endfor %}

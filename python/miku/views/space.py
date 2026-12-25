@@ -24,7 +24,7 @@ from miku.core.coercion import clamp_int
 from miku.core.fingerprints import CHROME_UA, get_article_scrape_headers
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
 from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
-from miku.core.url_signing import resign_pic_url, resign_pic_urls_in_html
+from miku.core.url_signing import get_signing_key_fingerprint, resign_pic_url, resign_pic_urls_in_html
 from miku.media.extra import (
     article_to_any,
     article_to_html,
@@ -76,8 +76,9 @@ def _space_data_key(mid, pn=1, bili_locale=None, order="pubdate", tid=0):
     return base
 
 
-def _is_good_space_data(uinfo, uvids):
-    """Only healthy payloads may be cached: valid profile + non-empty vlist.
+def _is_good_space_data(uinfo, uvids, *, allow_empty_with_tlist: bool = False):
+    """Only healthy payloads may be cached: valid profile + non-empty vlist
+    (or valid empty filtered payload with non-empty tlist).
 
     Transient upstream failures surface as exceptions (handled by callers) or
     as valid-looking but empty vlists; caching those would stick the channel
@@ -85,11 +86,18 @@ def _is_good_space_data(uinfo, uvids):
     """
     if not isinstance(uinfo, dict) or not (uinfo.get("name") or uinfo.get("face")):
         return False
-    if not isinstance(uvids, dict):
+    if not isinstance(uvids, dict) or uvids.get("v_voucher"):
         return False
     lst = uvids.get("list")
-    vlist = lst.get("vlist", []) if isinstance(lst, dict) else []
-    return isinstance(vlist, list) and any(isinstance(v, dict) for v in vlist)
+    if not isinstance(lst, dict):
+        return False
+    vlist = lst.get("vlist", [])
+    if isinstance(vlist, list) and any(isinstance(v, dict) for v in vlist):
+        return True
+    if allow_empty_with_tlist and isinstance(vlist, list) and not vlist:
+        tlist = lst.get("tlist")
+        return isinstance(tlist, dict) and bool(tlist)
+    return False
 
 
 def _max_space_ttl():
@@ -102,7 +110,7 @@ async def _read_space_data(mid, max_age_seconds, pn=1, bili_locale=None, order="
     if not isinstance(data, dict):
         return None, None
     uinfo, uvids = data.get("uinfo"), data.get("uvids")
-    if not _is_good_space_data(uinfo, uvids):
+    if not _is_good_space_data(uinfo, uvids, allow_empty_with_tlist=bool(tid) or order != "pubdate"):
         return None, None
     return uinfo, uvids
 
@@ -112,13 +120,13 @@ async def _read_space_data_stale(mid, max_age_seconds, pn=1, bili_locale=None, o
     if not isinstance(data, dict):
         return None, None, False
     uinfo, uvids = data.get("uinfo"), data.get("uvids")
-    if not _is_good_space_data(uinfo, uvids):
+    if not _is_good_space_data(uinfo, uvids, allow_empty_with_tlist=bool(tid) or order != "pubdate"):
         return None, None, False
     return uinfo, uvids, is_stale
 
 
 async def _write_space_data(mid, uinfo, uvids, pn=1, ttl=None, bili_locale=None, order="pubdate", tid=0):
-    if not _is_good_space_data(uinfo, uvids):
+    if not _is_good_space_data(uinfo, uvids, allow_empty_with_tlist=bool(tid) or order != "pubdate"):
         return
     if ttl is None:
         ttl = _max_space_ttl()
@@ -177,8 +185,8 @@ async def _fetch_space_upstream(
         cache_ttl > 0
         and isinstance(uinfo_res, dict)
         and isinstance(uvids_res, dict)
-        and not (is_filtered and local_degraded)
-        and _is_good_space_data(uinfo_res, uvids_res)
+        and not (is_filtered and (local_degraded or local_load_failed))
+        and _is_good_space_data(uinfo_res, uvids_res, allow_empty_with_tlist=is_filtered)
     ):
         await _write_space_data(mid, uinfo_res, uvids_res, pn, cache_ttl, bili_locale=bili_locale, order=order, tid=tid)
     return uinfo_res, uvids_res, local_degraded, local_load_failed
@@ -1029,11 +1037,13 @@ def _parse_cached_article(data, resolved_opus_id: str | None) -> dict | None:
         and data.get("content")
         and "Failed to parse article content" not in data.get("content")
     ):
+        sig_key_fp = data.get("sig_key_fp")
         return {
             "arinfo": data["arinfo"],
             "content": data["content"],
             "resolved_opus_id": resolved_opus_id,
             "cache_hit": True,
+            "sig_key_fp": sig_key_fp if isinstance(sig_key_fp, str) and sig_key_fp else None,
         }
     return None
 
@@ -1217,7 +1227,11 @@ async def _scrape_article_outcome(
             and content
             and "Failed to parse article content" not in content
         ):
-            await cache_set(cache_key, {"arinfo": arinfo, "content": content}, cache_ttl)
+            await cache_set(
+                cache_key,
+                {"arinfo": arinfo, "content": content, "sig_key_fp": get_signing_key_fingerprint()},
+                cache_ttl,
+            )
         return {
             "arinfo": arinfo,
             "content": content,
@@ -1380,7 +1394,7 @@ async def read_view(cid):
     arinfo_out = dict(outcome["arinfo"])
     article_html = outcome["content"]
     cache_hit = outcome.get("cache_hit", False)
-    if cache_hit:
+    if cache_hit and outcome.get("sig_key_fp") != get_signing_key_fingerprint():
         if isinstance(arinfo_out.get("covers"), list):
             arinfo_out["covers"] = [resign_pic_url(c) if isinstance(c, str) else c for c in arinfo_out["covers"]]
         article_html = resign_pic_urls_in_html(article_html)

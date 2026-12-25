@@ -250,11 +250,17 @@ class ImageCache:
         entries = []
         total_size = 0
 
-        for entry in os.scandir(self.cache_dir):
-            if entry.is_file() and entry.name.endswith(".cache"):
-                stat = entry.stat()
+        with os.scandir(self.cache_dir) as scan_it:
+            for entry in scan_it:
+                if not entry.name.endswith(".cache"):
+                    continue
+                try:
+                    if not entry.is_file():
+                        continue
+                    stat = entry.stat()
+                except OSError:
+                    continue
                 total_size += stat.st_size
-                # Use atime or mtime for LRU ordering
                 entries.append((stat.st_atime, stat.st_size, entry.path))
 
         if total_size <= self.max_size_bytes:
@@ -270,10 +276,12 @@ class ImageCache:
                 os.remove(file_path)
                 removed += 1
                 total_size -= size
-                if total_size <= target_size:
-                    break
+            except FileNotFoundError:
+                total_size -= size
             except OSError:
-                pass
+                continue
+            if total_size <= target_size:
+                break
         return removed
 
 

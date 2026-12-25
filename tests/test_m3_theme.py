@@ -103,7 +103,7 @@ class TestM3Theme(unittest.IsolatedAsyncioTestCase):
     def test_startup_deduplicates_token_application(self):
         themes_js = THEMES_JS.read_text(encoding="utf-8")
         init_prefs_match = re.search(
-            r"function initPreferences\(\)\s*\{.*?\n\s*const openccPref",
+            r"function initPreferences\(\)\s*\{.*?\n\s*initialHtmlLang\s*=",
             themes_js,
             re.DOTALL,
         )

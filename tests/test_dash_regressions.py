@@ -2951,6 +2951,135 @@ class DashIfRangeAndOversized200Tests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(case_retries, [0])
                 self.assertEqual([len(p) for p in case_pending], [2, 1])
 
+    async def test_extract_download_options_handles_malformed_dash_fields(self):
+        import miku.dash.download_track as dash_dl
+
+        self.assertEqual(dash_dl._safe_int(float("inf"), default=7), 7)
+        self.assertEqual(dash_dl._safe_int(float("-inf"), default=7), 7)
+
+        malformed = {
+            "support_formats": 123,
+            "dash": {
+                "duration": 60,
+                "video": [
+                    {
+                        "id": 80,
+                        "codecid": 7,
+                        "baseUrl": "https://upos-sz-mirrorcos.bilivideo.com/v1.m4s",
+                        "bandwidth": 1000000,
+                        "width": 1920,
+                        "height": 1080,
+                        "frameRate": "inf",
+                        "codecs": "avc1.640028",
+                    },
+                    {
+                        "id": 64,
+                        "codecid": 7,
+                        "baseUrl": "https://upos-sz-mirrorcos.bilivideo.com/v2.m4s",
+                        "bandwidth": 500000,
+                        "width": 1280,
+                        "height": 720,
+                        "frameRate": "nan",
+                        "codecs": "avc1.64001f",
+                    },
+                    {
+                        "id": 32,
+                        "codecid": 7,
+                        "baseUrl": "https://upos-sz-mirrorcos.bilivideo.com/v3.m4s",
+                        "bandwidth": 300000,
+                        "width": 0,
+                        "height": 0,
+                        "frameRate": "-30",
+                        "codecs": "avc1.64001e",
+                    },
+                ],
+                "audio": [
+                    {
+                        "id": 30280,
+                        "codecid": 0,
+                        "baseUrl": "https://upos-sz-mirrorcos.bilivideo.com/a1.m4s",
+                        "bandwidth": 192000,
+                        "codecs": "mp4a.40.2",
+                    }
+                ],
+                "dolby": "not-a-dict",
+                "flac": 42,
+            },
+        }
+        opts = dash_dl.extract_download_options(malformed)
+        self.assertEqual(len(opts["videos"]), 3)
+        self.assertTrue(all(v["fps"] == 0 for v in opts["videos"]))
+        qn32 = next(v for v in opts["videos"] if v["id"] == 32)
+        self.assertEqual(qn32["description"], "qn 32")
+        self.assertEqual(len(opts["audios"]), 1)
+
+    async def test_download_track_segmented_tolerates_zero_elapsed_time(self):
+        import miku.dash.download_track as dash_dl
+
+        class _FakeRespHdr:
+            def __init__(self, status_code, headers):
+                self.status_code = status_code
+                self.headers = headers
+
+        class _FakeSegConn:
+            def __init__(self, payload: bytes):
+                self._payload = payload
+
+            async def next_request(self, seg_headers, path=None):
+                rng = seg_headers.get("range", "")
+                start, end = [int(x) for x in rng.removeprefix("bytes=").split("-")]
+                self._payload = full_payload[start : end + 1]
+                return _FakeRespHdr(
+                    206,
+                    {
+                        "content-range": f"bytes {start}-{end}/{len(full_payload)}",
+                        "content-length": str(len(self._payload)),
+                    },
+                )
+
+            async def iter_chunks(self):
+                yield self._payload
+
+            async def close(self):
+                pass
+
+        mirror = "https://upos-sz-mirrorcos.bilivideo.com/seg.m4s"
+        full_payload = b"ABCD1234"
+
+        for seg_size in (len(full_payload), 4):
+            with self.subTest(seg_size=seg_size):
+
+                async def fake_failover(pending, seg_headers, *args, **kwargs):
+                    rng = seg_headers.get("range", "")
+                    start, end = [int(x) for x in rng.removeprefix("bytes=").split("-")]
+                    chunk = full_payload[start : end + 1]
+                    hdr = _FakeRespHdr(
+                        206,
+                        {
+                            "content-range": f"bytes {start}-{end}/{len(full_payload)}",
+                            "content-length": str(len(chunk)),
+                            "connection": "close",
+                        },
+                    )
+                    return _FakeSegConn(chunk), pending[0], hdr
+
+                with (
+                    tempfile.NamedTemporaryFile() as tmp,
+                    patch.object(dash_dl, "_DOWNLOAD_SEGMENT_SIZE", seg_size),
+                    patch.object(dash_dl, "_failover_dash_conn", side_effect=fake_failover),
+                    patch.object(dash_dl, "_pace_delay", return_value=0.0),
+                    patch.object(dash_dl, "_note_mirror_ok"),
+                    patch.object(dash_dl.time, "monotonic", return_value=100.0),
+                ):
+                    written = await dash_dl._download_track_segmented(
+                        [mirror], {}, None, tmp.name, len(full_payload), "zero-el-test"
+                    )
+                    tmp.seek(0)
+                    saved = tmp.read()
+
+                self.assertEqual(written, len(full_payload))
+                self.assertEqual(saved, full_payload)
+
 
 if __name__ == "__main__":
     unittest.main()

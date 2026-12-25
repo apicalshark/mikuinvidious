@@ -36,6 +36,7 @@ DNS_CACHE_TTL = 120.0
 # Only allowlisted Bilibili CDN domains reach this cache, so staleness is a
 # freshness question, not an SSRF one — but the window stays bounded.
 DNS_STALE_GRACE = 300.0
+DNS_CACHE_MAX_ENTRIES = 512
 ALLOWED_HTTP_SCHEMES = frozenset({"http", "https"})
 BILIBILI_AKAMAI_HOSTS = (
     "upos-hz-mirrorakam.akamaized.net",
@@ -53,6 +54,7 @@ ALLOWED_PROXY_DOMAINS = (
 UNSET_PROXY = object()
 
 _cache: dict[str, tuple[float, list]] = {}
+_validated_ips: dict[str, tuple[list, tuple[str, ...] | None]] = {}
 _dns_sf: Singleflight[list] = Singleflight()
 _refreshing: dict[str, asyncio.Task] = {}
 _pinned_host_ips: contextvars.ContextVar[dict[str, tuple[str, ...]] | None] = contextvars.ContextVar(
@@ -164,8 +166,10 @@ async def resolve_host(hostname: str, *, force_refresh: bool = False):
         if hit is not None:
             age = now - hit[0]
             if age < DNS_CACHE_TTL:
+                _cache[hostname] = _cache.pop(hostname)
                 return hit[1]
             if age < DNS_CACHE_TTL + DNS_STALE_GRACE:
+                _cache[hostname] = _cache.pop(hostname)
                 _schedule_refresh(hostname)
                 return hit[1]
 
@@ -206,7 +210,20 @@ async def _lookup(hostname: str, *, force_refresh: bool = False):
         return False, None
 
     def _store(infos: list) -> None:
-        _cache[hostname] = (time.monotonic(), infos)
+        now = time.monotonic()
+        _cache.pop(hostname, None)
+        _cache[hostname] = (now, infos)
+        _validated_ips.pop(hostname, None)
+        if len(_cache) > DNS_CACHE_MAX_ENTRIES:
+            max_age = DNS_CACHE_TTL + DNS_STALE_GRACE
+            expired = [k for k, entry in _cache.items() if now - entry[0] >= max_age]
+            for k in expired:
+                _cache.pop(k, None)
+                _validated_ips.pop(k, None)
+            while len(_cache) > DNS_CACHE_MAX_ENTRIES:
+                oldest = next(iter(_cache))
+                _cache.pop(oldest, None)
+                _validated_ips.pop(oldest, None)
 
     return await _dns_sf.execute(
         hostname,
@@ -214,6 +231,24 @@ async def _lookup(hostname: str, *, force_refresh: bool = False):
         precheck=None if force_refresh else _fresh_hit,
         on_result=_store,
     )
+
+
+def _extract_public_ips(addr_infos) -> tuple[str, ...] | None:
+    if not addr_infos:
+        return None
+    ips: list[str] = []
+    seen: set[str] = set()
+    for info in addr_infos:
+        sockaddr = info[4] if len(info) > 4 else None
+        if not sockaddr:
+            return None
+        ip = sockaddr[0]
+        if not is_public_ip(ip):
+            return None
+        if ip not in seen:
+            seen.add(ip)
+            ips.append(ip)
+    return tuple(ips) if ips else None
 
 
 async def resolve_safe_public_ips(
@@ -249,21 +284,18 @@ async def resolve_safe_public_ips(
         return None
     if not addr_infos:
         return None
-    ips: list[str] = []
-    seen: set[str] = set()
-    for info in addr_infos:
-        sockaddr = info[4] if len(info) > 4 else None
-        if not sockaddr:
-            return None
-        ip = sockaddr[0]
-        if not is_public_ip(ip):
-            return None
-        if ip not in seen:
-            seen.add(ip)
-            ips.append(ip)
-    if not ips:
+    if use_dns_cache:
+        cached_val = _validated_ips.get(host)
+        if cached_val is not None and cached_val[0] is addr_infos:
+            public_ips = cached_val[1]
+        else:
+            public_ips = _extract_public_ips(addr_infos)
+            _validated_ips[host] = (addr_infos, public_ips)
+    else:
+        public_ips = _extract_public_ips(addr_infos)
+    if not public_ips:
         return None
-    return host, tuple(ips)
+    return host, public_ips
 
 
 async def resolve_safe_url_ips(
@@ -315,6 +347,7 @@ async def is_safe_public_url(
 def clear_cache() -> None:
     """Drop all cached entries and settle pending in-flight lookups (tests/shutdown)."""
     _cache.clear()
+    _validated_ips.clear()
     for task in list(_refreshing.values()):
         task.cancel()
     _refreshing.clear()

@@ -3,6 +3,7 @@
 
 import asyncio
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
@@ -74,7 +75,12 @@ from miku.dash.fetch import (
     _refresh_dash_data,
     has_valid_dash_tracks,
 )
-from miku.dash.probe import _is_valid_extra_probe_url, _is_valid_probe_sample, maybe_schedule_dash_probe
+from miku.dash.probe import (
+    _is_valid_extra_probe_url,
+    _is_valid_probe_sample,
+    is_dash_probe_eligible,
+    maybe_schedule_dash_probe,
+)
 from miku.dash.warmup import dash_warmup_cache, schedule_next_segment_prefetch
 from miku.media.cdn import is_mcdn_url, is_rewritable_bilivideo_host
 from miku.media.stream import (
@@ -315,7 +321,8 @@ def _dash_conn_bankable(conn, resp_headers, served: int) -> bool:
     if isinstance(conn, _ResumedDashConn):
         return False
     headers = resp_headers.headers or {}
-    if str(headers.get("connection") or "").strip().lower() == "close":
+    conn_tokens = {tok.strip().lower() for tok in str(headers.get("connection") or "").split(",") if tok.strip()}
+    if "close" in conn_tokens:
         return False
     try:
         announced = int(str(headers.get("content-length") or "").strip())
@@ -348,7 +355,13 @@ async def _fetch_dash_attempt(url: str, headers: dict, proxy_url: str, timeout: 
             if resolved is None or not resolved[1]:
                 raise CdnConnectError("Unsafe DASH target URL")
             pinned_ips = resolved[1]
-    conn = CdnConnection(url, headers=headers, proxy_url=proxy_url, pinned_ips=pinned_ips)
+    conn = CdnConnection(
+        url,
+        headers=headers,
+        proxy_url=proxy_url,
+        connect_timeout=timeout,
+        pinned_ips=pinned_ips,
+    )
     try:
         async with asyncio.timeout(timeout):
             resp_headers = await _dash_handshake(conn)
@@ -379,9 +392,10 @@ class _DashUpstreamError(Exception):
     merely another mirror).
     """
 
-    def __init__(self, message="", *, forbidden=False):
+    def __init__(self, message="", *, forbidden=False, all_unsafe=False):
         super().__init__(message)
         self.forbidden = forbidden
+        self.all_unsafe = all_unsafe
 
 
 def _dash_response_lengths(resp_headers) -> tuple[str | None, str | None]:
@@ -1042,6 +1056,7 @@ def _pick_hedge_candidate(
     seen_403_hosts: set[str],
     hedged_urls: set[str],
     verified_safe_urls: set[str] | None,
+    url_hosts: Mapping[str, str] | None = None,
 ) -> str | None:
     primary_pool = _dash_host_pool(primary_host)
     for cand in remaining_urls:
@@ -1049,7 +1064,7 @@ def _pick_hedge_candidate(
             continue
         if verified_safe_urls is not None and cand not in verified_safe_urls:
             continue
-        cand_host = urlparse(cand).hostname or cand
+        cand_host = (url_hosts.get(cand) if url_hosts is not None else None) or urlparse(cand).hostname or cand
         if cand_host in seen_403_hosts or cand_host == primary_host:
             continue
         cand_pool = _dash_host_pool(cand_host)
@@ -1176,6 +1191,8 @@ async def _fetch_dash_track(
     verified_safe_urls: set[str] | None = None,
     hedge_delay: float = 0.0,
     allow_earlier_206_start: bool = False,
+    preordered: bool = False,
+    url_hosts: Mapping[str, str] | None = None,
 ):
     ticket_refreshed = False
     last_error: Exception | None = None
@@ -1187,14 +1204,24 @@ async def _fetch_dash_track(
     hedged_urls: set[str] = set()
     handshake_timeout = attempt_timeout or DASH_ATTEMPT_TIMEOUT
     started = time.monotonic()
-    urls = _order_urls_by_health(urls)
+
+    def _host_of(target_url: str) -> str:
+        if url_hosts is not None:
+            cached_host = url_hosts.get(target_url)
+            if cached_host is not None:
+                return cached_host
+        return urlparse(target_url).hostname or ""
+
     parsed_range = _parse_byte_range(headers.get("range"))
     want = parsed_range[0] if parsed_range is not None else None
-    if want is not None:
-        urls = [u for u in urls if not _mirror_range_shy_at(urlparse(u).hostname or "", want)] + [
-            u for u in urls if _mirror_range_shy_at(urlparse(u).hostname or "", want)
-        ]
+    if not preordered:
+        urls = _order_urls_by_health(urls)
+        if want is not None:
+            urls = [u for u in urls if not _mirror_range_shy_at(_host_of(u), want)] + [
+                u for u in urls if _mirror_range_shy_at(_host_of(u), want)
+            ]
     tried = 0
+    unsafe_rejected = 0
     deferred_eof_416: tuple | None = None
     try:
         for index, url in enumerate(urls):
@@ -1215,7 +1242,7 @@ async def _fetch_dash_track(
                     deferred_eof_416 = None
                     return eof_conn, eof_resp, eof_url, None, None
                 continue
-            host = urlparse(url).hostname or url
+            host = _host_of(url) or url
             if host in seen_403_hosts:
                 if failed_urls is not None:
                     failed_urls.add(url)
@@ -1228,6 +1255,7 @@ async def _fetch_dash_track(
                 break
             if verified_safe_urls is not None and url not in verified_safe_urls:
                 if not await _is_safe_dash_url_async(url):
+                    unsafe_rejected += 1
                     if failed_urls is not None:
                         failed_urls.add(url)
                     continue
@@ -1246,6 +1274,9 @@ async def _fetch_dash_track(
                         print(f"[DashProxy] {label} {host} kept-alive reuse failed ({reason}), reconnecting")
                         schedule_discarded_conn_close(asyncio.get_running_loop(), reused)
                         conn = resp_headers = None
+                    except BaseException:
+                        schedule_discarded_conn_close(asyncio.get_running_loop(), reused)
+                        raise
 
             outcomes: list[tuple] = []
             hedge_url = None
@@ -1262,7 +1293,26 @@ async def _fetch_dash_track(
                         seen_403_hosts,
                         hedged_urls,
                         verified_safe_urls,
+                        url_hosts=url_hosts,
                     )
+                    if hedge_url is None and verified_safe_urls is not None:
+                        cand_hedge = _pick_hedge_candidate(
+                            urls[index + 1 :],
+                            host,
+                            seen_403_hosts,
+                            hedged_urls,
+                            None,
+                            url_hosts=url_hosts,
+                        )
+                        if cand_hedge is not None:
+                            if await _is_safe_dash_url_async(cand_hedge):
+                                verified_safe_urls.add(cand_hedge)
+                                hedge_url = cand_hedge
+                            else:
+                                unsafe_rejected += 1
+                                if failed_urls is not None:
+                                    failed_urls.add(cand_hedge)
+                                hedged_urls.add(cand_hedge)
                 if hedge_url is not None:
                     outcomes, hedge_started = await _race_dash_pair(
                         url,
@@ -1276,7 +1326,7 @@ async def _fetch_dash_track(
                     if hedge_started:
                         hedge_index = urls.index(hedge_url, index + 1)
                         hedge_skipped_mirror = any(
-                            u not in hedged_urls and (urlparse(u).hostname or u) not in seen_403_hosts
+                            u not in hedged_urls and (_host_of(u) or u) not in seen_403_hosts
                             for u in urls[index + 1 : hedge_index]
                         )
                         hedged_used = True
@@ -1309,17 +1359,18 @@ async def _fetch_dash_track(
                         await quiet_close_conn(loser_conn)
 
                 for out_idx, (cand_url, cand_conn, cand_resp, cand_exc, fresh_handshake_ms) in enumerate(outcomes):
-                    cand_host = urlparse(cand_url).hostname or cand_url
+                    cand_hostname = _host_of(cand_url)
+                    cand_host = cand_hostname or cand_url
                     if cand_exc is not None:
                         if isinstance(cand_exc, TimeoutError):
                             last_error = cand_exc if str(cand_exc) else TimeoutError(f"{cand_host} stalled")
-                            _note_mirror_bad(urlparse(cand_url).hostname or "")
+                            _note_mirror_bad(cand_hostname)
                             if failed_urls is not None:
                                 failed_urls.add(cand_url)
                             print(f"[DashProxy] {label} {cand_host} stalled, trying next mirror")
                         else:
                             last_error = cand_exc
-                            _note_mirror_bad(urlparse(cand_url).hostname or "")
+                            _note_mirror_bad(cand_hostname)
                             if failed_urls is not None:
                                 failed_urls.add(cand_url)
                             print(f"[DashProxy] {label} {cand_host} failed ({cand_exc}), trying next mirror")
@@ -1347,8 +1398,7 @@ async def _fetch_dash_track(
                             cand_resp.status_code == 403 and upstream_urls is not None and cand_url not in upstream_urls
                         )
                         has_untried_candidates = any(
-                            u not in hedged_urls and (urlparse(u).hostname or u) not in seen_403_hosts
-                            for u in urls[index + 1 :]
+                            u not in hedged_urls and (_host_of(u) or u) not in seen_403_hosts for u in urls[index + 1 :]
                         )
                         skip_ticket_refresh = is_synthesized_403 and len(seen_403_pools) < 2 and has_untried_candidates
                         if not ticket_refreshed and not has_usable_outcome and not skip_ticket_refresh:
@@ -1371,7 +1421,7 @@ async def _fetch_dash_track(
                                 continue
                             return cand_conn, cand_resp, cand_url, None, None
                         if want is not None:
-                            _note_mirror_range_shy(urlparse(cand_url).hostname or "", want)
+                            _note_mirror_range_shy(cand_hostname, want)
                             print(
                                 f"[DashProxy] {label} {cand_host} lacks range at {want} (416, total={total}), trying next mirror"
                             )
@@ -1387,7 +1437,7 @@ async def _fetch_dash_track(
                         if _is_non_media_content_type(cand_resp.headers):
                             unclaimed_conns.pop(out_idx, None)
                             await _close_loser(cand_conn)
-                            _note_mirror_bad(urlparse(cand_url).hostname or "")
+                            _note_mirror_bad(cand_hostname)
                             if failed_urls is not None:
                                 failed_urls.add(cand_url)
                             last_error = RuntimeError("CDN returned non-media content-type")
@@ -1399,7 +1449,7 @@ async def _fetch_dash_track(
                         if content_length is None:
                             unclaimed_conns.pop(out_idx, None)
                             await _close_loser(cand_conn)
-                            _note_mirror_bad(urlparse(cand_url).hostname or "")
+                            _note_mirror_bad(cand_hostname)
                             if failed_urls is not None:
                                 failed_urls.add(cand_url)
                             last_error = RuntimeError("CDN response has no computable length")
@@ -1413,7 +1463,7 @@ async def _fetch_dash_track(
                         ):
                             unclaimed_conns.pop(out_idx, None)
                             await _close_loser(cand_conn)
-                            _note_mirror_bad(urlparse(cand_url).hostname or "")
+                            _note_mirror_bad(cand_hostname)
                             if failed_urls is not None:
                                 failed_urls.add(cand_url)
                             last_error = RuntimeError(
@@ -1432,7 +1482,7 @@ async def _fetch_dash_track(
                         ):
                             unclaimed_conns.pop(out_idx, None)
                             await _close_loser(cand_conn)
-                            _note_mirror_bad(urlparse(cand_url).hostname or "")
+                            _note_mirror_bad(cand_hostname)
                             if failed_urls is not None:
                                 failed_urls.add(cand_url)
                             last_error = RuntimeError(f"CDN returned mismatched 206 range ({content_range})")
@@ -1461,7 +1511,7 @@ async def _fetch_dash_track(
                     else:
                         unclaimed_conns.pop(out_idx, None)
                         await _close_loser(cand_conn)
-                        _note_mirror_bad(urlparse(cand_url).hostname or "")
+                        _note_mirror_bad(cand_hostname)
                         if failed_urls is not None:
                             failed_urls.add(cand_url)
                         last_error = RuntimeError(f"CDN returned {cand_resp.status_code}")
@@ -1483,7 +1533,7 @@ async def _fetch_dash_track(
                 and ticket_refreshed
                 and hedge_got_forbidden
             ):
-                hedge_host = urlparse(hedge_url).hostname or hedge_url
+                hedge_host = _host_of(hedge_url) or hedge_url
                 hedged_urls.discard(hedge_url)
                 if hedge_counted_in_tried:
                     tried = max(tried - 1, 0)
@@ -1503,6 +1553,12 @@ async def _fetch_dash_track(
     finally:
         if deferred_eof_416 is not None:
             schedule_discarded_conn_close(asyncio.get_running_loop(), deferred_eof_416[0])
+    if tried == 0 and unsafe_rejected > 0 and last_error is None:
+        raise _DashUpstreamError(
+            f"all mirrors failed SSRF validation for {label}",
+            forbidden=False,
+            all_unsafe=True,
+        )
     raise _DashUpstreamError(
         f"all mirrors failed for {label}: {last_error}",
         forbidden=forbidden_seen,
@@ -1716,15 +1772,30 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
                 else:
                     non_shy.append(u)
         urls = non_shy + shy
-        urls, verified_safe_urls = await _filter_eager_safe_dash_urls(urls, upstream_urls=upstream_urls)
-        if not urls:
-            return Response("Forbidden: Invalid proxy target", status=403)
-        safe_upstream_urls = upstream_urls.intersection(verified_safe_urls)
-        probe_sample = next(
-            (u for u in safe_upstream_urls if _is_valid_probe_sample(u)),
-            None,
-        )
-        probe_extra_urls = tuple(u for u in urls if u in safe_upstream_urls and _is_valid_extra_probe_url(u))
+        proxy_url = Network.get_media_proxy()
+        verified_safe_urls: set[str] = set()
+        probe_sample = None
+        probe_extra_urls: tuple[str, ...] = ()
+        if is_dash_probe_eligible(proxy_url=proxy_url):
+            raw_probe_sample = next((u for u in upstream_urls if _is_valid_probe_sample(u)), None)
+            raw_probe_extras = [u for u in urls if u in upstream_urls and _is_valid_extra_probe_url(u)]
+            probe_candidates: list[str] = []
+            if raw_probe_sample is not None:
+                probe_candidates.append(raw_probe_sample)
+            for u in raw_probe_extras:
+                if u not in probe_candidates:
+                    probe_candidates.append(u)
+            if probe_candidates:
+                verdicts = await asyncio.gather(*(_is_safe_dash_url_async(u) for u in probe_candidates))
+                rejected_probe = {u for u, ok in zip(probe_candidates, verdicts, strict=False) if not ok}
+                verified_safe_urls.update(u for u, ok in zip(probe_candidates, verdicts, strict=False) if ok)
+                if rejected_probe:
+                    urls = [u for u in urls if u not in rejected_probe]
+                    if not urls:
+                        return Response("Forbidden: Invalid proxy target", status=403)
+                if raw_probe_sample is not None and raw_probe_sample in verified_safe_urls:
+                    probe_sample = raw_probe_sample
+                probe_extra_urls = tuple(u for u in raw_probe_extras if u in verified_safe_urls)
 
         headers = await _build_dash_cdn_headers()
 
@@ -1732,7 +1803,6 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
 
         headers["range"] = f"bytes={parsed_range[0]}-{parsed_range[1]}"
 
-        proxy_url = Network.get_media_proxy()
         if probe_sample is not None or probe_extra_urls:
             if probe_extra_urls:
                 maybe_schedule_dash_probe(probe_sample, proxy_url=proxy_url, extra_urls=probe_extra_urls)
@@ -1753,8 +1823,12 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
                 upstream_urls=upstream_urls,
                 verified_safe_urls=verified_safe_urls,
                 hedge_delay=_get_dash_hedge_delay(),
+                preordered=True,
+                url_hosts=plan.url_hosts if plan is not None else None,
             )
         except _DashUpstreamError as exc:
+            if exc.all_unsafe:
+                return Response("Forbidden: Invalid proxy target", status=403)
             old_stamp = _playurl_url_expiry(urls[0]) if urls else None
             provably_expired = old_stamp is not None and time.time() > old_stamp
             if not exc.forbidden and not provably_expired:

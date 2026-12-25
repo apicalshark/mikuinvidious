@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import asyncio
+import math
 import re
 import shutil
 import time
@@ -35,6 +36,7 @@ from miku.dash.common import (
 from miku.dash.fetch import _normalize_track_urls, _playurl_url_expiry
 from miku.dash.stream import (
     _DASH_SALVAGE_MAX_DISCARD_BYTES,
+    _dash_conn_bankable,
     _DashUpstreamError,
     _failover_dash_conn,
     _has_safe_dash_candidate_url,
@@ -66,7 +68,7 @@ _DOWNLOAD_WRITE_BATCH = 1024 * 1024
 def _safe_int(val, default: int = 0) -> int:
     try:
         return int(val)
-    except TypeError, ValueError:
+    except TypeError, ValueError, OverflowError:
         return default
 
 
@@ -106,10 +108,12 @@ def _audio_codec_label(qn: int, codecs: str) -> tuple[str, str]:
 def _all_dash_audio_tracks(dash: dict) -> list[dict]:
     seen: set[tuple[int, int]] = set()
     tracks: list[dict] = []
+    dolby = dash.get("dolby")
+    flac = dash.get("flac")
     sources = (
         dash.get("audio"),
-        (dash.get("dolby") or {}).get("audio"),
-        (dash.get("flac") or {}).get("audio"),
+        dolby.get("audio") if isinstance(dolby, dict) else None,
+        flac.get("audio") if isinstance(flac, dict) else None,
     )
     for src in sources:
         for t in _normalize_track_urls(src):
@@ -138,7 +142,9 @@ def extract_download_options(dash_data: dict | None, *, max_video_qn: int = _FRE
         duration = _safe_int(dash_data.get("timelength")) // 1000
 
     fmt_map: dict[int, str] = {}
-    for fmt in dash_data.get("support_formats") or []:
+    raw_formats = dash_data.get("support_formats")
+    support_formats = raw_formats if isinstance(raw_formats, list) else []
+    for fmt in support_formats:
         if not isinstance(fmt, dict):
             continue
         fqn = _safe_int(fmt.get("quality"))
@@ -161,8 +167,9 @@ def extract_download_options(dash_data: dict | None, *, max_video_qn: int = _FRE
         height = max(_safe_int(t.get("height")), 0)
         fps_raw = t.get("frameRate") or t.get("frame_rate") or 0
         try:
-            fps = round(float(fps_raw))
-        except TypeError, ValueError:
+            fps_val = float(fps_raw)
+            fps = round(fps_val) if math.isfinite(fps_val) and fps_val >= 0 else 0
+        except TypeError, ValueError, OverflowError:
             fps = 0
         codecs = str(t.get("codecs") or "")
         size_bytes = int(bw * duration / 8) if bw > 0 and duration > 0 else 0
@@ -821,15 +828,39 @@ async def _download_track_segmented(
                     await asyncio.to_thread(file_obj.write, batch)
                 conn = used = resp_headers = None
                 if keepalive is not None:
-                    # Kept-alive connection from the previous segment: no
-                    # handshake, no slow-start restart. Only banked after an
-                    # exactly-consumed length-framed body, so the socket is
-                    # precisely at the next boundary. Any trouble falls back
-                    # to full mirror failover below.
                     ka_conn, ka_url = keepalive
                     keepalive = None
+                    if cancel_event is not None and cancel_event.is_set():
+                        try:
+                            await ka_conn.close()
+                        except Exception:
+                            pass
+                        return _DOWNLOAD_CANCELLED
                     try:
-                        resp_headers = await ka_conn.next_request(seg_headers)
+                        if cancel_event is None:
+                            async with asyncio.timeout(DASH_ATTEMPT_TIMEOUT):
+                                resp_headers = await ka_conn.next_request(seg_headers)
+                        else:
+                            req_task = asyncio.create_task(ka_conn.next_request(seg_headers))
+                            cancel_task = asyncio.create_task(cancel_event.wait())
+                            try:
+                                async with asyncio.timeout(DASH_ATTEMPT_TIMEOUT):
+                                    done, _ = await asyncio.wait(
+                                        {req_task, cancel_task},
+                                        return_when=asyncio.FIRST_COMPLETED,
+                                    )
+                            finally:
+                                for task in (req_task, cancel_task):
+                                    if not task.done():
+                                        task.cancel()
+                                await asyncio.gather(req_task, cancel_task, return_exceptions=True)
+                            if cancel_task in done and (req_task not in done or cancel_event.is_set()):
+                                try:
+                                    await ka_conn.close()
+                                except Exception:
+                                    pass
+                                return _DOWNLOAD_CANCELLED
+                            resp_headers = req_task.result()
                         conn, used = ka_conn, ka_url
                     except asyncio.CancelledError:
                         try:
@@ -989,6 +1020,7 @@ async def _download_track_segmented(
                     return _DOWNLOAD_CANCELLED if decision == "cancelled" else -1
                 win_t0 = None
                 win_bytes = 0
+                conn_bytes = 0
                 stream_complete = False
                 try:
                     try:
@@ -1001,6 +1033,7 @@ async def _download_track_segmented(
                             pending_writes.append(chunk)
                             pending_len += len(chunk)
                             seg_done += len(chunk)
+                            conn_bytes += len(chunk)
                             if progress_cb is not None:
                                 progress_cb(len(chunk))
                             now_w = time.monotonic()
@@ -1032,7 +1065,13 @@ async def _download_track_segmented(
                                 await asyncio.to_thread(file_obj.write, batch)
                         stream_complete = True
                     finally:
-                        if stream_complete and seg_done >= span and use_conn is conn and exact_206:
+                        if (
+                            stream_complete
+                            and seg_done >= span
+                            and use_conn is conn
+                            and exact_206
+                            and _dash_conn_bankable(conn, resp_headers, conn_bytes)
+                        ):
                             keepalive = (conn, used)
                         else:
                             schedule_discarded_conn_close(asyncio.get_running_loop(), use_conn)
@@ -1089,9 +1128,10 @@ async def _download_track_segmented(
                 if seg_clean and seg_attempt == 0 and slow_trips == 0 and seg_done / seg_el > _DOWNLOAD_GOOD_BPS:
                     slow_streak = 0
             _note_mirror_ok(seg_host)
+            rate_kbps = (seg_done / seg_el / 1024) if seg_el > 0 else 0.0
             print(
                 f"[DashProxy] {seg_label} done {seg_done}/{span} bytes in {seg_el:.1f}s "
-                f"({seg_done / seg_el / 1024:.0f} KB/s) via {seg_host}"
+                f"({rate_kbps:.0f} KB/s) via {seg_host}"
             )
             seg_index += 1
             if note_cb is not None:

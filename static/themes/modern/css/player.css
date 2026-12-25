@@ -509,6 +509,23 @@ audio#player {
   max-height: none;
 }
 
+[data-player-drawer] [data-transcript-content]:not(.hidden),
+[data-player-drawer] [data-danmaku-list-content]:not(.hidden) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  margin-top: 0;
+  padding: 0.75rem;
+}
+
+[data-player-drawer] #transcript-list,
+[data-player-drawer] #danmaku-list-viewport {
+  flex: 1 1 0%;
+  min-height: 0;
+  max-height: none;
+}
+
 [data-player-drawer] #live-chat-container {
   background: transparent;
   padding: 0.5rem 0.75rem;

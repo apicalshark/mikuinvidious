@@ -380,6 +380,43 @@ class TestTask8ReaderGalleryAndToolbar(unittest.IsolatedAsyncioTestCase):
         self.assertIn("reader.min.js", single_html)
         self.assertNotIn("comments.min.js", single_html)
 
+    async def test_read_gallery_thumbnails_use_resized_avatar_filter_and_preserve_full_stage_urls(self):
+        from miku.core.url_signing import build_signed_pic_url
+
+        c1_raw = "https://i0.hdslb.com/bfs/article/c1.jpg"
+        c2_raw = "https://i0.hdslb.com/bfs/article/c2.jpg"
+        c1_signed = build_signed_pic_url(c1_raw)
+        c2_signed = build_signed_pic_url(c2_raw)
+        c1_thumb = build_signed_pic_url(c1_raw + "@160w_160h_1c.webp")
+        c2_thumb = build_signed_pic_url(c2_raw + "@160w_160h_1c.webp")
+
+        arinfo = {
+            "title": "Gallery Resize Test",
+            "publish_time": 1700000000,
+            "author": {"mid": 39, "name": "MikuAuthor", "face": ""},
+            "stats": {"view": 100, "like": 10, "coin": 5, "favorite": 3, "share": 1},
+            "covers": [c1_signed, c2_signed],
+        }
+        async with miku.app.app.test_request_context("/read/cv456"):
+            html = await shared_state.render_template_with_theme(
+                "read.html",
+                cid="cv456",
+                is_opus=False,
+                arinfo=arinfo,
+                article_content="<p>Gallery</p>",
+            )
+
+        # Main stage image uses full unresized cover URL
+        self.assertIn(f'src="{c1_signed}"', html)
+        # Thumbnail buttons preserve full unresized data-full-src
+        self.assertIn(f'data-full-src="{c1_signed}"', html)
+        self.assertIn(f'data-full-src="{c2_signed}"', html)
+        # Thumbnail <img> tags use resized @160w_160h_1c.webp URLs and fetchpriority="low"
+        self.assertIn(f'src="{c1_thumb}"', html)
+        self.assertIn(f'src="{c2_thumb}"', html)
+        self.assertIn('fetchpriority="low"', html)
+        self.assertNotIn("/proxy/pic/s/" + c1_signed.split("/proxy/pic/s/", 1)[1] + "/proxy/pic/", html)
+
     def test_reader_js_librejs_markers_and_minified_output_exist(self):
         src = (ROOT / "static/themes/modern/js/reader.js").read_text(encoding="utf-8")
         self.assertIn("@license magnet:", src)
@@ -605,5 +642,377 @@ doc.dispatchEvent(new Event("DOMContentLoaded"));
   console.error(err);
   process.exit(1);
 }});
+"""
+        assert_node_script(self, script)
+
+    def test_bangumi_hub_sort_cache_pill_reuse_debounced_search_and_hydration(self):
+        from node_test_helpers import DOM_MOCK_PATH, assert_node_script
+
+        bangumi_js = ROOT / "static/themes/modern/js/bangumi.js"
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ MockEl, createMockFragment }} = require({str(DOM_MOCK_PATH)!r});
+if (!MockEl.prototype.append) {{
+  MockEl.prototype.append = function (...nodes) {{
+    for (const n of nodes) this.appendChild(n);
+  }};
+}}
+
+const body = new MockEl("body");
+const hub = new MockEl("div");
+hub.id = "bangumi-hub";
+
+const searchInput = new MockEl("input");
+searchInput.id = "bangumi-ep-search";
+const sortDropdown = new MockEl("div");
+sortDropdown.id = "bangumi-ep-sort";
+const rangeContainer = new MockEl("div");
+rangeContainer.setAttribute("data-bangumi-range-pills", "1");
+rangeContainer.classList.add("hidden");
+const emptyState = new MockEl("div");
+emptyState.id = "bangumi-ep-empty";
+emptyState.classList.add("hidden");
+const summaryEl = new MockEl("div");
+summaryEl.setAttribute("data-bangumi-progress-summary", "1");
+summaryEl.classList.add("hidden");
+
+let tabPaintCount = 0;
+const tab0 = new MockEl("button");
+tab0.setAttribute("data-section-tab", "main");
+const origSetAttr0 = tab0.setAttribute.bind(tab0);
+tab0.setAttribute = (k, v) => {{
+  if (k === "aria-selected") tabPaintCount += 1;
+  return origSetAttr0(k, v);
+}};
+const tab1 = new MockEl("button");
+tab1.setAttribute("data-section-tab", "extra");
+
+const panel0 = new MockEl("div");
+panel0.setAttribute("data-section-panel", "main");
+const grid0 = new MockEl("div");
+grid0.setAttribute("data-section-grid", "1");
+let grid0Appends = 0;
+let inGrid0Append = false;
+const origGrid0Append = grid0.appendChild.bind(grid0);
+grid0.appendChild = (node) => {{
+  if (!inGrid0Append) {{
+    grid0Appends += 1;
+    inGrid0Append = true;
+    try {{
+      return origGrid0Append(node);
+    }} finally {{
+      inGrid0Append = false;
+    }}
+  }}
+  return origGrid0Append(node);
+}};
+
+for (let i = 1; i <= 65; i++) {{
+  const card = new MockEl("div");
+  card.setAttribute("data-ep-card", "1");
+  card.dataset.epIndex = String(i);
+  card.dataset.epSearchText = "episode " + i + (i === 60 ? " finale" : "");
+  card.dataset.epId = String(1000 + i);
+  card.dataset.bvid = "BV1m" + i;
+  card.dataset.epTitle = String(i);
+  card.dataset.epIsMain = "1";
+  const meta = new MockEl("div");
+  meta.setAttribute("data-ep-meta", "1");
+  card.appendChild(meta);
+  origGrid0Append(card);
+}}
+panel0.appendChild(grid0);
+
+const panel1 = new MockEl("div");
+panel1.setAttribute("data-section-panel", "extra");
+panel1.classList.add("hidden");
+const grid1 = new MockEl("div");
+grid1.setAttribute("data-section-grid", "1");
+const pvCard = new MockEl("div");
+pvCard.setAttribute("data-ep-card", "1");
+pvCard.dataset.epIndex = "1";
+pvCard.dataset.epSearchText = "pv trailer";
+pvCard.dataset.epId = "9001";
+pvCard.dataset.bvid = "BV1pv";
+pvCard.dataset.epTitle = "PV";
+pvCard.dataset.epIsMain = "0";
+grid1.appendChild(pvCard);
+panel1.appendChild(grid1);
+
+let rangeReplaceCalls = 0;
+rangeContainer.replaceChildren = (...args) => {{
+  rangeReplaceCalls += 1;
+  rangeContainer.children.length = 0;
+  for (const n of args) rangeContainer.appendChild(n);
+}};
+
+[searchInput, sortDropdown, rangeContainer, emptyState, summaryEl, tab0, tab1, panel0, panel1].forEach((el) => hub.appendChild(el));
+body.appendChild(hub);
+
+const doc = Object.assign(new EventTarget(), {{
+  body,
+  readyState: "complete",
+  createElement: (tag) => new MockEl(tag),
+  createDocumentFragment: () => createMockFragment(),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+
+const timers = new Map();
+let nextTimerId = 1;
+let sortOnChange = null;
+
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  location: {{ href: "http://localhost/bangumi/view/1" }},
+  helpers: {{
+    initM3Dropdown: (opts) => {{ sortOnChange = opts.onChange; }},
+  }},
+  I18n: {{
+    t: (s, vars) => {{
+      let out = String(s);
+      if (vars) Object.keys(vars).forEach((k) => {{ out = out.split("%(" + k + ")s").join(String(vars[k])); }});
+      return out;
+    }},
+  }},
+  MikuWatchHistory: {{
+    isEnabled: () => true,
+    getEntriesByVids: async () =>
+      new Map([
+        ["BV1m1", {{ vid: "BV1m1", completed: true, progress: 100, watchedAt: 1000 }}],
+        ["BV1m2", {{ vid: "BV1m2", completed: true, progress: 100, watchedAt: 2000 }}],
+        ["BV1pv", {{ vid: "BV1pv", completed: true, progress: 100, watchedAt: 3000 }}],
+      ]),
+  }},
+}});
+
+const ctx = vm.createContext({{
+  console, Event, Promise, Map,
+  setTimeout: (fn, ms) => {{
+    const id = nextTimerId++;
+    timers.set(id, {{ fn, ms }});
+    return id;
+  }},
+  clearTimeout: (id) => {{
+    timers.delete(id);
+  }},
+  document: doc,
+  window: win,
+  I18n: win.I18n,
+}});
+ctx.globalThis = ctx;
+vm.runInContext(fs.readFileSync({str(bangumi_js)!r}, "utf8"), ctx);
+doc.dispatchEvent(new Event("DOMContentLoaded"));
+
+(async () => {{
+  await Promise.resolve();
+  await Promise.resolve();
+
+  // 1. Initial ascending panel skipped DOM reorder; tabs painted once; 2 range pills created
+  assert.strictEqual(grid0Appends, 0, "Already-ascending grid must not reorder on initial applyView");
+  assert.strictEqual(tabPaintCount, 1, "paintTabs must run once on initial applyView");
+  assert.strictEqual(rangeReplaceCalls, 1, "Range pills built once for 65 items");
+  const initialPills = rangeContainer.querySelectorAll("button[data-ep-range]");
+  assert.strictEqual(initialPills.length, 2);
+  assert.strictEqual(initialPills[0].getAttribute("aria-pressed"), "true");
+
+  // 2. Clicking range pill 1 reuses existing pill buttons without replaceChildren() and does not repaint tabs or re-sort
+  initialPills[1].dispatchEvent(new Event("click"));
+  assert.strictEqual(rangeReplaceCalls, 1, "Range pill click with same totalCount must reuse pill buttons");
+  assert.strictEqual(tabPaintCount, 1, "paintTabs must be skipped when activeSectionId is unchanged");
+  assert.strictEqual(grid0Appends, 0, "Grid must not reorder when sort is unchanged");
+  assert.strictEqual(initialPills[1].getAttribute("aria-pressed"), "true");
+  assert.strictEqual(initialPills[0].getAttribute("aria-pressed"), "false");
+
+  // 3. Sorting desc reorders via single DocumentFragment appendChild and updates reused pill labels
+  sortOnChange("desc");
+  assert.strictEqual(grid0Appends, 1, "Descending sort must batch-reorder via a single DocumentFragment appendChild");
+  assert.strictEqual(grid0.children[0].dataset.epIndex, "65");
+  const descPills = rangeContainer.querySelectorAll("button[data-ep-range]");
+  assert.strictEqual(descPills.length, 2);
+  assert.strictEqual(descPills[0].textContent, "65–16", "Descending pill 0 should show 65–16");
+  assert.strictEqual(descPills[1].textContent, "15–1", "Descending pill 1 should show 15–1");
+  assert.strictEqual(rangeReplaceCalls, 1, "Reused range pills should update text in place without replaceChildren");
+
+  // 4. Search input is debounced by 100ms
+  searchInput.value = "finale";
+  searchInput.dispatchEvent(new Event("input"));
+  assert.strictEqual(timers.size, 1, "Non-empty search must be debounced");
+  assert.strictEqual([...timers.values()][0].ms, 100);
+  // Flush debounce timer -> only episode 60 visible, pills hidden
+  for (const [id, t] of [...timers.entries()]) {{
+    timers.delete(id);
+    t.fn();
+  }}
+  const visibleAfterSearch = grid0.children.filter((c) => !c.classList.contains("hidden"));
+  assert.strictEqual(visibleAfterSearch.length, 1);
+  assert.strictEqual(visibleAfterSearch[0].dataset.epIndex, "60");
+  assert.strictEqual(rangeContainer.classList.contains("hidden"), true);
+  const replaceCountAfterHide = rangeReplaceCalls;
+
+  // Empty search flushes immediately without waiting for timer
+  searchInput.value = "";
+  searchInput.dispatchEvent(new Event("input"));
+  assert.strictEqual(timers.size, 0, "Empty search must flush immediately");
+  assert.strictEqual(rangeContainer.classList.contains("hidden"), false);
+
+  // 5. Switching to extra tab cancels pending search timer and flushes immediately; already-hidden pills skip replaceChildren
+  searchInput.value = "trailer";
+  searchInput.dispatchEvent(new Event("input"));
+  assert.strictEqual(timers.size, 1);
+  tab1.dispatchEvent(new Event("click"));
+  assert.strictEqual(timers.size, 0, "Tab switch must cancel and flush pending search timer");
+  assert.strictEqual(tabPaintCount, 2, "Tab switch must repaint tabs");
+  assert.strictEqual(pvCard.classList.contains("hidden"), false);
+  const replaceCountBeforeRepeatHide = rangeReplaceCalls;
+  // Re-triggering applyView while pills are already hidden must not call replaceChildren again
+  sortOnChange("asc");
+  assert.strictEqual(rangeReplaceCalls, replaceCountBeforeRepeatHide, "Already-hidden range container must skip replaceChildren");
+
+  // 6. Hydration counts only main episodes in summary (2 / 65 watched, excluding PV)
+  await win.MikuBangumi.hydrateWatchProgress();
+  assert.strictEqual(summaryEl.textContent, "2 / 65 watched");
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)
+
+    def test_batch4_comment_overflow_guards_and_bangumi_ux(self):
+        from node_test_helpers import DOM_MOCK_PATH, assert_node_script
+
+        comment_card = (ROOT / "templates" / "themes" / "modern" / "components" / "comment_card.html").read_text(
+            encoding="utf-8"
+        )
+        sub_comments = (ROOT / "templates" / "themes" / "modern" / "components" / "sub_comments.html").read_text(
+            encoding="utf-8"
+        )
+        comment_pics = (ROOT / "templates" / "themes" / "modern" / "components" / "comment_pictures.html").read_text(
+            encoding="utf-8"
+        )
+        bangumi_view = (ROOT / "templates" / "themes" / "modern" / "bangumi_view.html").read_text(encoding="utf-8")
+
+        self.assertIn('<div class="min-w-0 grow {{ body_space_class }}">', comment_card)
+        self.assertGreaterEqual(comment_card.count("max-w-full wrap-break-word"), 2)
+        self.assertIn("sub-comments-page min-w-0", sub_comments)
+        self.assertIn("inline-block max-w-full", comment_pics)
+
+        self.assertIn("<a href=\"/bangumi/play/ep{{ ep['ep_id'] }}\"", bangumi_view)
+        anchor_start = bangumi_view.index("<a href=\"/bangumi/play/ep{{ ep['ep_id'] }}\"")
+        anchor_end = bangumi_view.index("</a>", anchor_start)
+        anchor_block = bangumi_view[anchor_start:anchor_end]
+        self.assertIn("data-ep-meta", anchor_block)
+        self.assertNotIn("data-ep-drawer-toggle", anchor_block)
+        self.assertIn("data-ep-drawer-toggle", bangumi_view[anchor_end:])
+
+        bangumi_js = ROOT / "static" / "themes" / "modern" / "js" / "bangumi.js"
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+const {{ MockEl, createMockFragment }} = require({str(DOM_MOCK_PATH)!r});
+
+const body = new MockEl("body");
+
+// Synopsis toggle auto-hide + resize recheck
+const synText = new MockEl("p");
+synText.setAttribute("data-bangumi-synopsis-text", "");
+synText.classList.add("line-clamp-4");
+synText.scrollHeight = 80;
+synText.clientHeight = 80;
+const synToggle = new MockEl("button");
+synToggle.setAttribute("data-bangumi-synopsis-toggle", "");
+synToggle.setAttribute("aria-expanded", "false");
+const synLabel = new MockEl("span");
+synLabel.setAttribute("data-bangumi-synopsis-label", "");
+synToggle.appendChild(synLabel);
+body.appendChild(synText);
+body.appendChild(synToggle);
+
+// Single-number trailing slice test (51 episodes -> desc pills: "51–2" and "1")
+const hub = new MockEl("div");
+hub.id = "bangumi-hub";
+hub.dataset.seasonId = "99";
+const sortDropdown = new MockEl("div");
+sortDropdown.id = "bangumi-ep-sort";
+const rangeContainer = new MockEl("div");
+rangeContainer.setAttribute("data-bangumi-range-pills", "1");
+rangeContainer.replaceChildren = (...args) => {{
+  rangeContainer.children.length = 0;
+  for (const n of args) rangeContainer.appendChild(n);
+}};
+const tab0 = new MockEl("button");
+tab0.setAttribute("data-section-tab", "main");
+tab0.setAttribute("aria-selected", "true");
+const panel = new MockEl("div");
+panel.setAttribute("data-section-panel", "main");
+const grid = new MockEl("div");
+grid.setAttribute("data-section-grid", "1");
+for (let i = 1; i <= 51; i++) {{
+  const card = new MockEl("div");
+  card.setAttribute("data-ep-card", "1");
+  card.dataset.epIndex = String(i);
+  card.dataset.epSearchText = "ep " + i;
+  card.dataset.epId = String(i);
+  card.dataset.epIsMain = "1";
+  grid.appendChild(card);
+}}
+panel.appendChild(grid);
+hub.appendChild(sortDropdown);
+hub.appendChild(rangeContainer);
+hub.appendChild(tab0);
+hub.appendChild(panel);
+body.appendChild(hub);
+
+const doc = Object.assign(new EventTarget(), {{
+  body,
+  readyState: "complete",
+  createElement: (tag) => new MockEl(tag),
+  createDocumentFragment: () => createMockFragment(),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+
+let sortOnChange = null;
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  location: {{ href: "http://localhost/bangumi/view/99" }},
+  helpers: {{ initM3Dropdown: (opts) => {{ sortOnChange = opts.onChange; }} }},
+  I18n: {{ t: (s) => s }},
+}});
+
+const ctx = vm.createContext({{
+  console, Event, Promise, Map, setTimeout, clearTimeout,
+  document: doc, window: win, I18n: win.I18n,
+}});
+ctx.globalThis = ctx;
+vm.runInContext(fs.readFileSync({str(bangumi_js)!r}, "utf8"), ctx);
+doc.dispatchEvent(new Event("DOMContentLoaded"));
+
+// 1. Short synopsis hides toggle button; resizing into overflow reveals it
+assert.strictEqual(synToggle.classList.contains("hidden"), true, "Short synopsis should hide toggle");
+synText.scrollHeight = 160;
+win.dispatchEvent(new Event("resize"));
+assert.strictEqual(synToggle.classList.contains("hidden"), false, "Overflowing synopsis after resize should reveal toggle");
+synToggle.dispatchEvent(new Event("click"));
+assert.strictEqual(synToggle.getAttribute("aria-expanded"), "true");
+synText.scrollHeight = 80;
+win.dispatchEvent(new Event("resize"));
+assert.strictEqual(synToggle.classList.contains("hidden"), false, "Expanded synopsis toggle must remain visible");
+
+// 2. 51 episodes ascending -> "1–50", "51"; descending -> "51–2", "1"
+let pills = rangeContainer.querySelectorAll("button[data-ep-range]");
+assert.strictEqual(pills.length, 2);
+assert.strictEqual(pills[0].textContent, "1–50");
+assert.strictEqual(pills[1].textContent, "51");
+sortOnChange("desc");
+pills = rangeContainer.querySelectorAll("button[data-ep-range]");
+assert.strictEqual(pills[0].textContent, "51–2");
+assert.strictEqual(pills[1].textContent, "1");
 """
         assert_node_script(self, script)

@@ -221,6 +221,99 @@ class TestTimelineEndpoint(unittest.IsolatedAsyncioTestCase):
         upstream_calls = inst.get_cid.await_count + inst.get_videoshot.await_count + inst.get_view_points.await_count
         self.assertEqual(upstream_calls, 2)
 
+    async def test_timeline_sig_key_fp_persists_skips_resign_on_match_and_never_exposes_fp(self):
+        from miku.app import app
+        from miku.core.url_signing import build_signed_pic_url, get_signing_key_fingerprint
+
+        orig_key = app.secret_key
+        try:
+            app.secret_key = "timeline-fp-key-1"
+            fp1 = get_signing_key_fingerprint()
+
+            inst = MagicMock()
+            inst.get_cid = AsyncMock(return_value=54321)
+            inst.get_videoshot = AsyncMock(
+                return_value={
+                    "image": ["//i0.hdslb.com/bfs/videoshot/fp.jpg"],
+                    "index": [0, 10],
+                }
+            )
+            inst.get_view_points = AsyncMock(return_value=[{"from": 0, "to": 15, "content": "Intro"}])
+
+            cache_store = {}
+
+            async def fake_cache_get(key, _ttl):
+                return cache_store.get(key)
+
+            async def fake_cache_set(key, val, _ttl):
+                cache_store[key] = val
+
+            with (
+                patch.object(views_video.video, "make_video", return_value=inst),
+                patch.object(views_video, "cache_get", side_effect=fake_cache_get),
+                patch.object(views_video, "cache_set", side_effect=fake_cache_set),
+            ):
+                client = app.test_client()
+                miss_resp = await client.get("/api/component/timeline/BV1xx411c7mD/0")
+                self.assertEqual(miss_resp.status_code, 200)
+                self.assertEqual(miss_resp.headers.get("X-Cache"), "MISS")
+                miss_data = await miss_resp.get_json()
+                self.assertNotIn("sig_key_fp", miss_data)
+                self.assertEqual(cache_store["video:timeline:BV1xx411c7mD:0"]["sig_key_fp"], fp1)
+
+            # Warm cache hit with matching fingerprint skips _resign_timeline_payload and never exposes sig_key_fp
+            with (
+                patch.object(views_video, "cache_get", side_effect=fake_cache_get),
+                patch.object(
+                    views_video,
+                    "_resign_timeline_payload",
+                    side_effect=AssertionError("should skip resign on fp match"),
+                ),
+            ):
+                hit_resp = await client.get("/api/component/timeline/BV1xx411c7mD/0")
+                self.assertEqual(hit_resp.status_code, 200)
+                self.assertEqual(hit_resp.headers.get("X-Cache"), "HIT")
+                hit_data = await hit_resp.get_json()
+                self.assertNotIn("sig_key_fp", hit_data)
+                self.assertEqual(
+                    hit_data["storyboard"]["images"],
+                    [build_signed_pic_url("//i0.hdslb.com/bfs/videoshot/fp.jpg")],
+                )
+
+            # Rotating secret key triggers _resign_timeline_payload and updates storyboard image signatures
+            app.secret_key = "timeline-fp-key-2"
+            expected_rotated = build_signed_pic_url("//i0.hdslb.com/bfs/videoshot/fp.jpg")
+            with (
+                patch.object(views_video, "cache_get", side_effect=fake_cache_get),
+                patch.object(
+                    views_video, "_resign_timeline_payload", wraps=views_video._resign_timeline_payload
+                ) as mock_resign,
+            ):
+                rot_resp = await client.get("/api/component/timeline/BV1xx411c7mD/0")
+                self.assertEqual(rot_resp.status_code, 200)
+                rot_data = await rot_resp.get_json()
+                self.assertNotIn("sig_key_fp", rot_data)
+                self.assertEqual(rot_data["storyboard"]["images"], [expected_rotated])
+                self.assertEqual(mock_resign.call_count, 1)
+
+            # Legacy cached entry without sig_key_fp also triggers _resign_timeline_payload
+            legacy_entry = dict(cache_store["video:timeline:BV1xx411c7mD:0"])
+            legacy_entry.pop("sig_key_fp", None)
+            cache_store["video:timeline:BV1xx411c7mD:0"] = legacy_entry
+            with (
+                patch.object(views_video, "cache_get", side_effect=fake_cache_get),
+                patch.object(
+                    views_video, "_resign_timeline_payload", wraps=views_video._resign_timeline_payload
+                ) as mock_resign_legacy,
+            ):
+                leg_resp = await client.get("/api/component/timeline/BV1xx411c7mD/0")
+                self.assertEqual(leg_resp.status_code, 200)
+                leg_data = await leg_resp.get_json()
+                self.assertNotIn("sig_key_fp", leg_data)
+                self.assertEqual(mock_resign_legacy.call_count, 1)
+        finally:
+            app.secret_key = orig_key
+
     async def test_timeline_reuses_cached_cid_multipart_and_fallbacks(self):
         from miku.app import app
 
@@ -1178,6 +1271,10 @@ const bottomBar = new MockEl("div");
 bottomBar.setAttribute("data-skin-bottom", "");
 root.appendChild(bottomBar);
 
+const scrubber = new MockEl("div");
+scrubber.setAttribute("data-scrubber", "");
+bottomBar.appendChild(scrubber);
+
 const hudPill = new MockEl("div");
 hudPill.setAttribute("data-player-hud-pill", "");
 const hudIcon = new MockEl("span");
@@ -1318,6 +1415,17 @@ assert(hudText.textContent === "Shader Setup", "HUD should show previous chapter
 fireKey(docTarget, "ArrowRight", {{ shiftKey: true }});
 assert(video.currentTime === 180, "Shift+ArrowRight should jump to next chapter");
 assert(hudText.textContent === "Benchmarks", "HUD should show next chapter title");
+
+// Task 8: Shift+ArrowLeft/ArrowRight on scrubber must NOT be swallowed by scrubber's +-5s handler
+const scrubberShiftLeft = fireKey(scrubber, "ArrowLeft", {{ shiftKey: true }});
+assert(scrubberShiftLeft.defaultPrevented === false, "Scrubber must ignore Shift+ArrowLeft so it bubbles to jumpChapter");
+assert(video.currentTime === 180, "Scrubber Shift+ArrowLeft must not seek -5s");
+const scrubberShiftRight = fireKey(scrubber, "ArrowRight", {{ shiftKey: true }});
+assert(scrubberShiftRight.defaultPrevented === false, "Scrubber must ignore Shift+ArrowRight so it bubbles to jumpChapter");
+assert(video.currentTime === 180, "Scrubber Shift+ArrowRight must not seek +5s");
+const scrubberPlainRight = fireKey(scrubber, "ArrowRight");
+assert(scrubberPlainRight.defaultPrevented === true, "Plain ArrowRight on scrubber must still seek +5s");
+assert(video.currentTime === 185, "Plain ArrowRight on scrubber should seek +5s");
 
 mobileViewport = true;
 chaptersBtn.dispatchEvent(Object.assign(new Event("click"), {{ stopPropagation() {{}} }}));

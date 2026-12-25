@@ -2712,3 +2712,197 @@ function mkPtr(type, y, target, id = 7) {{
 }});
 """
         assert_node_script(self, script)
+
+    def test_batch4_overlay_lifecycle_safe_areas_mobile_sheet_and_fullscreen_fallback(self):
+        base_html = (ROOT / "templates" / "themes" / "modern" / "base.html").read_text(encoding="utf-8")
+        self.assertIn("viewport-fit=cover", base_html)
+
+        tw_css = (ROOT / "static" / "themes" / "modern" / "css" / "tailwind-input.css").read_text(encoding="utf-8")
+        for token in ("--safe-top:", "--safe-right:", "--safe-bottom:", "--safe-left:"):
+            self.assertIn(token, tw_css)
+        self.assertIn('html[data-miku-scroll-locked="true"]', tw_css)
+
+        macros_html = (ROOT / "templates" / "macros.html").read_text(encoding="utf-8")
+        self.assertIn("data-shortcuts-modal", macros_html)
+        self.assertRegex(macros_html, r"data-shortcuts-modal[^>]*fixed inset-0 z-\[70\]")
+        self.assertIn("var(--safe-bottom)", macros_html)
+        self.assertIn("boost_val == '1'", macros_html)
+
+        player_css = (ROOT / "static" / "themes" / "modern" / "css" / "player.css").read_text(encoding="utf-8")
+        self.assertIn("[data-player-drawer] [data-transcript-content]:not(.hidden)", player_css)
+        self.assertIn("[data-player-drawer] [data-danmaku-list-content]:not(.hidden)", player_css)
+        self.assertIn("[data-player-drawer] #transcript-list", player_css)
+        self.assertIn("[data-player-drawer] #danmaku-list-viewport", player_css)
+
+        menus_js = (ROOT / "static" / "themes" / "modern" / "js" / "player_ui_menus.js").read_text(encoding="utf-8")
+        self.assertIn('overlay.className = "fixed inset-0 z-[70] flex items-center justify-center p-4"', menus_js)
+
+        helpers_js = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
+        player_ui_js = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+const {{ MockEl, createMockFragment }} = require({str(DOM_MOCK_PATH)!r});
+
+const body = new MockEl("body");
+const htmlEl = new MockEl("html");
+const root = new MockEl("div");
+const video = new MockEl("video");
+video.duration = 120;
+video.currentTime = 10;
+video.volume = 1;
+video.playbackRate = 1;
+video.paused = true;
+video.play = () => {{ video.paused = false; return Promise.resolve(); }};
+video.pause = () => {{ video.paused = true; }};
+
+const settingsBtn = new MockEl("button");
+settingsBtn.id = "quality-btn";
+const settingsMenu = new MockEl("div");
+settingsMenu.id = "quality-menu";
+const settingsList = new MockEl("div");
+settingsList.id = "quality-list";
+settingsMenu.appendChild(settingsList);
+const mobileSheet = new MockEl("div");
+mobileSheet.setAttribute("data-mobile-sheet", "");
+mobileSheet.classList.add("hidden");
+const mobileSheetPanel = new MockEl("div");
+mobileSheetPanel.setAttribute("data-mobile-sheet-panel", "");
+const mobileOptionsCard = new MockEl("div");
+mobileOptionsCard.setAttribute("data-mobile-options-card", "");
+const mobileLoopRow = new MockEl("button");
+mobileLoopRow.setAttribute("data-mobile-loop-row", "");
+mobileLoopRow.setAttribute("aria-expanded", "true");
+const mobileLoopPanel = new MockEl("div");
+mobileLoopPanel.setAttribute("data-mobile-loop-panel", "");
+const mobileSleepRow = new MockEl("button");
+mobileSleepRow.setAttribute("data-mobile-sleep-row", "");
+mobileSleepRow.setAttribute("aria-expanded", "true");
+const mobileSleepOptions = new MockEl("div");
+mobileSleepOptions.setAttribute("data-mobile-sleep-options", "");
+const mobileSecCapRow = new MockEl("button");
+mobileSecCapRow.setAttribute("data-mobile-secondary-caption-row", "");
+mobileSecCapRow.setAttribute("aria-expanded", "true");
+const mobileSecCapTracks = new MockEl("div");
+mobileSecCapTracks.setAttribute("data-mobile-secondary-caption-options", "");
+const mobileTrRow = new MockEl("button");
+mobileTrRow.setAttribute("data-mobile-transcript-row", "");
+mobileTrRow.setAttribute("aria-expanded", "true");
+const mobileTrPanel = new MockEl("div");
+mobileTrPanel.setAttribute("data-mobile-transcript-panel", "");
+mobileOptionsCard.appendChild(mobileLoopRow);
+mobileOptionsCard.appendChild(mobileLoopPanel);
+mobileOptionsCard.appendChild(mobileSleepRow);
+mobileOptionsCard.appendChild(mobileSleepOptions);
+mobileSheetPanel.appendChild(mobileOptionsCard);
+mobileSheetPanel.appendChild(mobileSecCapRow);
+mobileSheetPanel.appendChild(mobileSecCapTracks);
+mobileSheetPanel.appendChild(mobileTrRow);
+mobileSheetPanel.appendChild(mobileTrPanel);
+mobileSheet.appendChild(mobileSheetPanel);
+root.appendChild(video);
+root.appendChild(settingsBtn);
+root.appendChild(settingsMenu);
+root.appendChild(mobileSheet);
+body.appendChild(root);
+
+const doc = Object.assign(new EventTarget(), {{
+  body,
+  documentElement: htmlEl,
+  activeElement: body,
+  fullscreenElement: null,
+  createElement: (tag) => new MockEl(tag),
+  createDocumentFragment: () => createMockFragment(),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  Element: MockEl,
+  Event,
+  AbortController,
+  innerWidth: 390,
+  innerHeight: 844,
+  matchMedia: (q) => ({{ matches: q.includes("max-width") || q.includes("coarse") }}),
+  getComputedStyle: () => ({{}}),
+  I18n: {{ t: (k) => k }},
+  localStorage: {{ getItem: () => null, setItem: () => {{}} }},
+}});
+win.window = win;
+win.globalThis = win;
+
+const ctx = vm.createContext(win);
+vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(player_ui_js)!r}, "utf8"), ctx);
+
+// 1. Reference-counted overlay lifecycle & scroll lock
+const overlayA = new MockEl("div");
+const overlayB = new MockEl("div");
+win.helpers.registerOverlay(overlayA);
+assert.strictEqual(win.helpers.hasActiveOverlay(), true);
+assert.strictEqual(win.helpers.getScrollLockCount(), 1);
+assert.strictEqual(htmlEl.getAttribute("data-miku-scroll-locked"), "true");
+win.helpers.registerOverlay(overlayB);
+assert.strictEqual(win.helpers.getScrollLockCount(), 2);
+win.helpers.unregisterOverlay(overlayA);
+assert.strictEqual(win.helpers.getScrollLockCount(), 1);
+assert.strictEqual(htmlEl.getAttribute("data-miku-scroll-locked"), "true");
+win.helpers.unregisterOverlay(overlayB);
+assert.strictEqual(win.helpers.getScrollLockCount(), 0);
+assert.strictEqual(win.helpers.hasActiveOverlay(), false);
+assert.strictEqual(htmlEl.getAttribute("data-miku-scroll-locked"), null);
+
+function makeKeyEvt(key) {{
+  const ev = new Event("keydown", {{ cancelable: true }});
+  ev.key = key;
+  Object.defineProperty(ev, "target", {{ value: body }});
+  return ev;
+}}
+
+// 2. Mount video player without native fullscreen APIs -> F key triggers CSS fullscreen fallback
+const ui = win.MikuPlayerUI.mount(root, video, {{ isLive: false, isAudio: false }});
+const fEvt = makeKeyEvt("f");
+doc.dispatchEvent(fEvt);
+assert.strictEqual(fEvt.defaultPrevented, true, "F key must work via CSS fullscreen fallback when native APIs are absent");
+assert.strictEqual(htmlEl.getAttribute("data-miku-css-fullscreen"), "true");
+const fEvt2 = makeKeyEvt("F");
+doc.dispatchEvent(fEvt2);
+assert.strictEqual(htmlEl.getAttribute("data-miku-css-fullscreen"), null);
+
+// 3. Active overlay blocks player shortcuts (k and ?)
+win.helpers.registerOverlay(overlayA);
+const kEvt = makeKeyEvt("k");
+doc.dispatchEvent(kEvt);
+assert.strictEqual(kEvt.defaultPrevented, false, "Active overlay must block k shortcut");
+const qEvt = makeKeyEvt("?");
+doc.dispatchEvent(qEvt);
+assert.strictEqual(qEvt.defaultPrevented, false, "Active overlay must block ? shortcuts modal");
+win.helpers.unregisterOverlay(overlayA);
+
+// 4. Mobile sheet registers overlay on open, unregisters & collapses all 4 accordions on close
+settingsBtn.dispatchEvent(new Event("click"));
+assert.strictEqual(win.helpers.hasActiveOverlay(), true, "Opening mobile sheet must register overlay");
+assert.strictEqual(htmlEl.getAttribute("data-miku-scroll-locked"), "true");
+const escEvt = makeKeyEvt("Escape");
+doc.dispatchEvent(escEvt);
+assert.strictEqual(win.helpers.hasActiveOverlay(), false, "Closing mobile sheet must unregister overlay");
+assert.strictEqual(mobileLoopRow.getAttribute("aria-expanded"), "false");
+assert.strictEqual(mobileSleepRow.getAttribute("aria-expanded"), "false");
+assert.strictEqual(mobileSecCapRow.getAttribute("aria-expanded"), "false");
+assert.strictEqual(mobileTrRow.getAttribute("aria-expanded"), "false");
+assert.strictEqual(mobileLoopPanel.classList.contains("hidden"), true);
+assert.strictEqual(mobileSleepOptions.classList.contains("hidden"), true);
+assert.strictEqual(mobileSecCapTracks.classList.contains("hidden"), true);
+assert.strictEqual(mobileTrPanel.classList.contains("hidden"), true);
+ui.destroy();
+
+// 5. Listen mode (isAudio=true) keeps mobileOptionsCard visible when sleep/stats/loop rows exist
+const uiAudio = win.MikuPlayerUI.mount(root, video, {{ isLive: false, isAudio: true }});
+win.MikuPlayerUI.setupVodMenu({{ sources: [], isDash: false }});
+assert.strictEqual(mobileOptionsCard.classList.contains("hidden"), false, "Listen mode must keep mobileOptionsCard visible when sleep/loop/stats exist");
+uiAudio.destroy();
+"""
+        assert_node_script(self, script)

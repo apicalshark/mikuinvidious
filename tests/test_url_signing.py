@@ -405,6 +405,75 @@ class TestSpaceArticleCacheResign(unittest.IsolatedAsyncioTestCase):
         finally:
             app.secret_key = orig_key
 
+    async def test_signing_key_fingerprint_and_read_view_skip_resign_on_match(self):
+        import miku.core.url_signing as url_signing
+        from miku.core.url_signing import get_signing_key_fingerprint
+        from miku.views.space import read_view
+
+        orig_key = app.secret_key
+        try:
+            app.secret_key = "fp-secret-one"
+            fp1 = get_signing_key_fingerprint()
+            self.assertIsInstance(fp1, str)
+            self.assertTrue(fp1)
+            self.assertNotIn("fp-secret-one", fp1)
+
+            with patch.object(url_signing.hmac, "new", side_effect=AssertionError("fingerprint should be cached")):
+                self.assertEqual(get_signing_key_fingerprint(), fp1)
+
+            signed_src = sign_pic_target("i0.hdslb.com/bfs/article/cached.jpg")
+            signed_cover = sign_pic_target("i0.hdslb.com/bfs/article/cover.jpg")
+            cached_payload = {
+                "arinfo": {"title": "Test", "author": {"mid": 1, "name": "up", "face": ""}, "covers": [signed_cover]},
+                "content": f'<p>text</p><img src="{signed_src}">',
+                "sig_key_fp": fp1,
+            }
+
+            async def fake_render(_tpl, **kw):
+                return kw["article_content"]
+
+            with (
+                patch("miku.views.space.cache_minutes", return_value=30),
+                patch("miku.views.space.cache_get", new=AsyncMock(return_value=cached_payload)),
+                patch("miku.views.space._get_anonymous_cookies", new=AsyncMock(return_value={})),
+                patch("miku.views.space.render_template_with_theme", new=AsyncMock(side_effect=fake_render)),
+                patch(
+                    "miku.views.space._fetch_article_comments",
+                    new=AsyncMock(return_value=({}, "123", 12, False, False)),
+                ),
+                patch("miku.views.space.resign_pic_url", side_effect=AssertionError("should skip cover resign")),
+                patch(
+                    "miku.views.space.resign_pic_urls_in_html", side_effect=AssertionError("should skip html resign")
+                ),
+            ):
+                async with app.test_request_context("/read/cv123"):
+                    resp = await read_view("cv123")
+            body = await resp.get_data(as_text=True)
+            self.assertIn(signed_src, body)
+
+            # Rotating secret key updates fingerprint and triggers re-signing
+            app.secret_key = "fp-secret-two"
+            fp2 = get_signing_key_fingerprint()
+            self.assertNotEqual(fp1, fp2)
+            expected_src = sign_pic_target("i0.hdslb.com/bfs/article/cached.jpg")
+            with (
+                patch("miku.views.space.cache_minutes", return_value=30),
+                patch("miku.views.space.cache_get", new=AsyncMock(return_value=cached_payload)),
+                patch("miku.views.space._get_anonymous_cookies", new=AsyncMock(return_value={})),
+                patch("miku.views.space.render_template_with_theme", new=AsyncMock(side_effect=fake_render)),
+                patch(
+                    "miku.views.space._fetch_article_comments",
+                    new=AsyncMock(return_value=({}, "123", 12, False, False)),
+                ),
+            ):
+                async with app.test_request_context("/read/cv123"):
+                    resp_rot = await read_view("cv123")
+            body_rot = await resp_rot.get_data(as_text=True)
+            self.assertIn(expected_src, body_rot)
+            self.assertNotIn(signed_src, body_rot)
+        finally:
+            app.secret_key = orig_key
+
 
 class TestNamedPicResizeFilters(unittest.TestCase):
     def test_append_bili_resize_suffix_safety_and_query_handling(self):
@@ -476,6 +545,36 @@ class TestNamedPicResizeFilters(unittest.TestCase):
         self.assertIn("_cover_raw|pic_backdrop", macros_html)
         self.assertIn("_cover_raw|pic_thumb_sm", macros_html)
         self.assertIn("poster=\"{{ vinfo['pic']|pic }}\"", macros_html)
+
+    def test_proxy_aware_resize_filters_unwrap_and_never_double_sign(self):
+        import miku.app  # noqa: F401
+        from miku.state import app
+
+        pic_avatar = app.jinja_env.filters["pic_avatar"]
+        pic_thumb_sm = app.jinja_env.filters["pic_thumb_sm"]
+
+        raw_url = "https://i0.hdslb.com/bfs/article/cover.jpg"
+        signed_url = build_signed_pic_url(raw_url)
+        unsigned_proxy = "/proxy/pic/i0.hdslb.com/bfs/article/cover.jpg"
+
+        expected_avatar = build_signed_pic_url(raw_url + "@160w_160h_1c.webp")
+        expected_thumb = build_signed_pic_url(raw_url + "@192w.webp")
+
+        self.assertEqual(pic_avatar(signed_url), expected_avatar)
+        self.assertEqual(pic_avatar(unsigned_proxy), expected_avatar)
+        self.assertEqual(pic_thumb_sm(signed_url), expected_thumb)
+        self.assertNotIn("/proxy/pic/s/", expected_avatar.split("/proxy/pic/s/", 1)[1])
+
+        # Already resized signed proxy URL stays idempotent
+        self.assertEqual(pic_avatar(expected_avatar), expected_avatar)
+
+        # GIF signed proxy URL is not resized
+        gif_signed = build_signed_pic_url("https://i0.hdslb.com/bfs/article/anim.gif")
+        self.assertEqual(pic_avatar(gif_signed), gif_signed)
+
+        # Disallowed host inside proxy URL is preserved without resizing or double-signing
+        disallowed_proxy = "/proxy/pic/example.com/evil.jpg"
+        self.assertEqual(pic_avatar(disallowed_proxy), disallowed_proxy)
 
 
 if __name__ == "__main__":

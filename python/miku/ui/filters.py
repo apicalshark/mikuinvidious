@@ -10,6 +10,8 @@ from markupsafe import Markup
 import miku.media.transformers as transformers
 from miku.core.dns_cache import ALLOWED_PROXY_DOMAINS, is_allowed_url_host
 from miku.core.url_signing import (
+    _PIC_RAW_PREFIX,
+    _SIG_RE,
     build_signed_pic_url,
     sign_danmaku_url,
     sign_subtitle_vtt_url,
@@ -43,8 +45,30 @@ def _append_bili_resize_suffix(url, suffix: str):
     return urlunsplit((parts.scheme, parts.netloc, path + suffix, parts.query, parts.fragment))
 
 
+def _unwrap_proxy_pic_url(url):
+    """Unwrap ``/proxy/pic/s/<sig>/<target>`` or ``/proxy/pic/<target>`` to ``https://<target>``."""
+    if not url or not isinstance(url, str):
+        return url
+    trimmed = url.strip()
+    if not trimmed.startswith(_PIC_RAW_PREFIX):
+        return url
+    rest = trimmed[len(_PIC_RAW_PREFIX) :]
+    if rest.startswith("s/"):
+        slash = rest.find("/", 2)
+        if slash != -1 and _SIG_RE.fullmatch(rest[2:slash]):
+            rest = rest[slash + 1 :]
+    rest = rest.lstrip("/")
+    if not rest:
+        return url
+    return f"https://{rest}"
+
+
 def _signed_resized_pic_url(url, suffix: str) -> str:
-    return build_signed_pic_url(_append_bili_resize_suffix(url, suffix))
+    unwrapped = _unwrap_proxy_pic_url(url)
+    resized = _append_bili_resize_suffix(unwrapped, suffix)
+    if unwrapped != url and resized == unwrapped:
+        return url
+    return build_signed_pic_url(resized)
 
 
 # Convert a timestamp to a humand readable date format.
@@ -69,7 +93,7 @@ def _jinja2_filter_intsep(i):
         return "0"
     try:
         return f"{int(i):,}"
-    except ValueError, TypeError, UndefinedError:
+    except ValueError, TypeError, OverflowError, UndefinedError:
         return "0"
 
 
@@ -80,7 +104,7 @@ def __jinja2_filter_secdur(delta_t):
         return "0:00:00"
     try:
         return str(timedelta(seconds=int(delta_t)))
-    except ValueError, TypeError, UndefinedError:
+    except ValueError, TypeError, OverflowError, UndefinedError:
         return "0:00:00"
 
 

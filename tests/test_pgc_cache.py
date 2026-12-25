@@ -578,3 +578,38 @@ class TestPgcSeasonCacheAndSingleflight(unittest.IsolatedAsyncioTestCase):
                 (False, False, {"season_id": 42001}),
             ],
         )
+
+    async def test_ep_season_lru_index_short_circuits_to_single_redis_get_and_falls_back_on_mismatch(self):
+        fake_redis = FakeRedis()
+        clock = _FakeClock()
+
+        with (
+            patch.object(svc_cache.time, "time", clock),
+            patch.object(shared_state, "appredis", fake_redis),
+            patch.object(shared_state, "cache_minutes", return_value=60),
+            patch.object(
+                svc_pgc, "_fetch_season_upstream", AsyncMock(return_value=_sample_season_response()["result"])
+            ),
+        ):
+            # Cold fetch writes season + episodes and populates _ep_season_index
+            cold = await svc_pgc.get_pgc_season_by_ep(1001)
+            self.assertFalse(cold.from_cache)
+            self.assertEqual(svc_pgc._ep_season_index.get(1002), 42001)
+
+            # Warm episode playback for sibling ep 1002 must do exactly 1 Redis GET (pgc:season:42001)
+            gets_before = fake_redis.get_calls
+            warm = await svc_pgc.get_pgc_season_by_ep(1002)
+            self.assertTrue(warm.from_cache)
+            self.assertEqual(warm.episode["id"], 1002)
+            self.assertEqual(fake_redis.get_calls - gets_before, 1)
+
+            # Corrupting the LRU index to a missing season evicts the stale entry and falls back to pgc:ep -> pgc:season
+            svc_pgc._ep_season_index[1002] = 999999
+            recovered = await svc_pgc.get_pgc_season_by_ep(1002)
+            self.assertTrue(recovered.from_cache)
+            self.assertEqual(recovered.season["season_id"], 42001)
+            self.assertEqual(svc_pgc._ep_season_index.get(1002), 42001)
+
+            # clear_pgc_singleflight clears the LRU index too
+            svc_pgc.clear_pgc_singleflight()
+            self.assertEqual(len(svc_pgc._ep_season_index), 0)

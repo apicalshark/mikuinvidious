@@ -50,16 +50,27 @@ def create_template_env(
         _PIC_POSTER_SUFFIX,
         _PIC_THUMB_SM_SUFFIX,
         _append_bili_resize_suffix,
+        _unwrap_proxy_pic_url,
     )
 
     env.filters.update(
         {
             "pic": lambda s: s,
-            "pic_poster": lambda s: env.filters["pic"](_append_bili_resize_suffix(s, _PIC_POSTER_SUFFIX)),
-            "pic_thumb_sm": lambda s: env.filters["pic"](_append_bili_resize_suffix(s, _PIC_THUMB_SM_SUFFIX)),
-            "pic_avatar": lambda s: env.filters["pic"](_append_bili_resize_suffix(s, _PIC_AVATAR_SUFFIX)),
-            "pic_pendant": lambda s: env.filters["pic"](_append_bili_resize_suffix(s, _PIC_PENDANT_SUFFIX)),
-            "pic_backdrop": lambda s: env.filters["pic"](_append_bili_resize_suffix(s, _PIC_BACKDROP_SUFFIX)),
+            "pic_poster": lambda s: env.filters["pic"](
+                _append_bili_resize_suffix(_unwrap_proxy_pic_url(s), _PIC_POSTER_SUFFIX)
+            ),
+            "pic_thumb_sm": lambda s: env.filters["pic"](
+                _append_bili_resize_suffix(_unwrap_proxy_pic_url(s), _PIC_THUMB_SM_SUFFIX)
+            ),
+            "pic_avatar": lambda s: env.filters["pic"](
+                _append_bili_resize_suffix(_unwrap_proxy_pic_url(s), _PIC_AVATAR_SUFFIX)
+            ),
+            "pic_pendant": lambda s: env.filters["pic"](
+                _append_bili_resize_suffix(_unwrap_proxy_pic_url(s), _PIC_PENDANT_SUFFIX)
+            ),
+            "pic_backdrop": lambda s: env.filters["pic"](
+                _append_bili_resize_suffix(_unwrap_proxy_pic_url(s), _PIC_BACKDROP_SUFFIX)
+            ),
             "date": lambda s: s,
             "intsep": lambda s: str(s),
             "secdur": lambda s: str(s),

@@ -13,6 +13,7 @@ import time
 from urllib.parse import quote
 
 _SIGNING_CONTEXT = b"miku-url-signing-v1"
+_SIGNING_KEY_FP_CONTEXT = b"miku-url-signing-fp-v1"
 _SIG_BYTES = 16
 _SIG_LEN = 22
 _DOWNLOAD_TICKET_TTL = 60
@@ -27,6 +28,8 @@ _HTML_PIC_RE = re.compile(r'(["\'])/proxy/pic/(?:s/[A-Za-z0-9_-]{22}/)?([^"\'\s<
 
 _cached_secret: str | bytes | None = None
 _cached_subkey: bytes | None = None
+_cached_fp_subkey: bytes | None = None
+_cached_fp: str | None = None
 
 
 def _get_signing_key() -> bytes:
@@ -43,6 +46,20 @@ def _get_signing_key() -> bytes:
     _cached_secret = raw_secret
     _cached_subkey = subkey
     return subkey
+
+
+def get_signing_key_fingerprint() -> str:
+    """Return a cached one-way domain-separated fingerprint of the active signing key."""
+    global _cached_fp_subkey, _cached_fp
+    subkey = _get_signing_key()
+    if subkey is _cached_fp_subkey and _cached_fp is not None:
+        return _cached_fp
+
+    digest = hmac.new(subkey, _SIGNING_KEY_FP_CONTEXT, hashlib.sha256).digest()
+    fp = base64.urlsafe_b64encode(digest[:12]).rstrip(b"=").decode("ascii")
+    _cached_fp_subkey = subkey
+    _cached_fp = fp
+    return fp
 
 
 def _compute_sig(namespace: str, payload: str) -> str:

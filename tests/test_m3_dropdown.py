@@ -752,3 +752,135 @@ backdrop.dispatchEvent(bgClick);
 if (!backdrop.classList.contains("hidden")) throw new Error("Expected backdrop click to close sheet");
 """
         assert_node_script(self, test_script)
+
+    def test_batch4_dropdown_placeholder_mode_reselect_and_clipping_flip(self):
+        helpers_js = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
+        reader_js = ROOT / "static" / "themes" / "modern" / "js" / "reader.js"
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const vm = require("vm");
+const {{ MockEl, createMockFragment }} = require({str(DOM_MOCK_PATH)!r});
+
+const body = new MockEl("body");
+const scrollContainer = new MockEl("div");
+scrollContainer.style.overflowY = "auto";
+scrollContainer.getBoundingClientRect = () => ({{ top: 100, bottom: 260, left: 0, right: 400, height: 160, width: 400 }});
+
+const dd = new MockEl("div");
+dd.setAttribute("data-m3-dropdown", "");
+dd.setAttribute("data-m3-allow-placeholder", "1");
+const trigger = new MockEl("button");
+trigger.setAttribute("data-m3-dropdown-trigger", "");
+trigger.getBoundingClientRect = () => ({{ top: 220, bottom: 252, left: 20, right: 180, height: 32, width: 160 }});
+const label = new MockEl("span");
+label.setAttribute("data-m3-dropdown-label", "");
+label.textContent = "Jump to section";
+trigger.appendChild(label);
+const menu = new MockEl("div");
+menu.setAttribute("data-m3-dropdown-menu", "");
+menu.classList.add("hidden");
+menu.getBoundingClientRect = () => ({{ top: 252, bottom: 392, left: 20, right: 180, width: 160, height: 140 }});
+
+const opt1 = new MockEl("button");
+opt1.setAttribute("role", "option");
+opt1.setAttribute("data-m3-option", "");
+opt1.setAttribute("data-m3-option-value", "sec-1");
+opt1.setAttribute("aria-selected", "false");
+opt1.textContent = "Section 1";
+const opt2 = new MockEl("button");
+opt2.setAttribute("role", "option");
+opt2.setAttribute("data-m3-option", "");
+opt2.setAttribute("data-m3-option-value", "sec-2");
+opt2.setAttribute("aria-selected", "false");
+opt2.textContent = "Section 2";
+menu.appendChild(opt1);
+menu.appendChild(opt2);
+dd.appendChild(trigger);
+dd.appendChild(menu);
+scrollContainer.appendChild(dd);
+body.appendChild(scrollContainer);
+
+const doc = Object.assign(new EventTarget(), {{
+  body,
+  documentElement: new MockEl("html"),
+  activeElement: null,
+  createElement: (tag) => new MockEl(tag),
+  createDocumentFragment: () => createMockFragment(),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+MockEl.prototype.focus = function () {{ doc.activeElement = this; }};
+
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  Element: MockEl,
+  Event,
+  innerWidth: 1280,
+  innerHeight: 800,
+  getComputedStyle: (el) => ({{
+    overflowY: el === scrollContainer ? "auto" : "visible",
+    overflow: el === scrollContainer ? "auto" : "visible",
+  }}),
+}});
+win.window = win;
+win.globalThis = win;
+
+const ctx = vm.createContext(win);
+vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), ctx);
+
+const changes = [];
+const api = win.helpers.initM3Dropdown({{
+  dropdown: dd,
+  onChange: (val) => changes.push(val),
+}});
+
+// 1. Placeholder mode preserves trigger label and aria-selected=false
+assert.strictEqual(label.textContent, "Jump to section", "Placeholder label must be preserved");
+assert.strictEqual(opt1.getAttribute("aria-selected"), "false");
+assert.strictEqual(opt2.getAttribute("aria-selected"), "false");
+
+// 2. Opening focuses first option without selecting it, and clips/flips upward inside scrollContainer
+trigger.dispatchEvent(new Event("click"));
+assert.strictEqual(doc.activeElement, opt1, "Opening placeholder dropdown should focus first option");
+assert.strictEqual(opt1.getAttribute("aria-selected"), "false", "Opening must not auto-select first option");
+assert.strictEqual(menu.classList.contains("bottom-full"), true, "Clipped dropdown should flip upward when spaceAbove > spaceBelow");
+assert.strictEqual(menu.style.maxHeight, "112px", "maxHeight should clamp to spaceAbove (220 - 100 - 8)");
+
+// 3. Selecting opt1 fires onChange once; re-selecting opt1 is suppressed by default
+const clickOpt1 = new Event("click", {{ bubbles: true }});
+Object.defineProperty(clickOpt1, "target", {{ value: opt1 }});
+menu.dispatchEvent(clickOpt1);
+assert.deepStrictEqual(changes, ["sec-1"]);
+assert.strictEqual(menu.style.maxHeight, "", "Closing dropdown must reset menu.style.maxHeight");
+
+trigger.dispatchEvent(new Event("click"));
+const clickOpt1Again = new Event("click", {{ bubbles: true }});
+Object.defineProperty(clickOpt1Again, "target", {{ value: opt1 }});
+menu.dispatchEvent(clickOpt1Again);
+assert.deepStrictEqual(changes, ["sec-1"], "Re-selecting same value must not fire onChange unless fireOnReselect=true");
+
+// 4. fireOnReselect=true fires onChange on same-value re-selection
+const dd2 = new MockEl("div");
+const t2 = new MockEl("button"); t2.setAttribute("data-m3-dropdown-trigger", "");
+const m2 = new MockEl("div"); m2.setAttribute("data-m3-dropdown-menu", ""); m2.classList.add("hidden");
+const o2 = new MockEl("button"); o2.setAttribute("role", "option"); o2.setAttribute("data-m3-option", ""); o2.setAttribute("data-m3-option-value", "h1"); o2.setAttribute("aria-selected", "false");
+m2.appendChild(o2); dd2.appendChild(t2); dd2.appendChild(m2); body.appendChild(dd2);
+const reselectChanges = [];
+win.helpers.initM3Dropdown({{
+  dropdown: dd2,
+  allowPlaceholder: true,
+  fireOnReselect: true,
+  onChange: (val) => reselectChanges.push(val),
+}});
+t2.dispatchEvent(new Event("click"));
+const c1 = new Event("click", {{ bubbles: true }}); Object.defineProperty(c1, "target", {{ value: o2 }}); m2.dispatchEvent(c1);
+t2.dispatchEvent(new Event("click"));
+const c2 = new Event("click", {{ bubbles: true }}); Object.defineProperty(c2, "target", {{ value: o2 }}); m2.dispatchEvent(c2);
+assert.deepStrictEqual(reselectChanges, ["h1", "h1"], "fireOnReselect=true must fire onChange on repeat selection");
+"""
+        assert_node_script(self, script)
+        reader_src = reader_js.read_text(encoding="utf-8")
+        self.assertIn("allowPlaceholder: true", reader_src)
+        self.assertIn("fireOnReselect: true", reader_src)

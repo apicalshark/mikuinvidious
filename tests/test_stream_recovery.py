@@ -1257,6 +1257,21 @@ for (let i = 0; i < 3; i += 1) {{
   s3.errHandler({{ error: {{ code: 26, data: {{ response: {{ status: 502 }}, request: {{ mediaType: "video" }} }} }} }});
 }}
 assert.strictEqual(s3.calls.reconnect.length, 1, "Expected 3rd error with ABR on to trigger reconnect");
+assert.ok(s3.calls.reconnect[0].includes("fresh=1"), "Expected fresh=1 on first ABR recovery");
+
+// 4. Video ABR-on during 10-min cooldown: 3x HTTP 502 strips fresh=1 and reconnects; 3x HTTP 403 calls _resignMpdUrlAndReconnect(false)
+s3.advanceMs(60_000);
+for (let i = 0; i < 3; i += 1) {{
+  s3.errHandler({{ error: {{ code: 27, data: {{ response: {{ status: 502 }}, request: {{ mediaType: "video" }} }} }} }});
+}}
+assert.strictEqual(s3.calls.reconnect.length, 2, "Expected 3x 502 during cooldown with ABR on to reconnect");
+assert.ok(!s3.calls.reconnect[1].includes("fresh=1"), "Expected fresh=1 stripped during cooldown with ABR on");
+
+s3.advanceMs(60_000);
+for (let i = 0; i < 3; i += 1) {{
+  s3.errHandler({{ error: {{ code: 27, data: {{ response: {{ status: 403 }}, request: {{ mediaType: "video" }} }} }} }});
+}}
+assert.deepStrictEqual(s3.calls.resign, [false], "Expected 3x 403 during cooldown with ABR on to call _resignMpdUrlAndReconnect(false)");
 """
         assert_node_script(self, script)
 
@@ -1813,6 +1828,260 @@ function runCase({{ hasMse, mpegtsSupported = true, supportedSrc, progressiveSrc
   assert.strictEqual(c4.videoSrc, "");
   assert.strictEqual(c4.dashFallbackUrl, "https://www.bilibili.com/bangumi/play/ep987654");
   assert.strictEqual(c4.nativeFallbackUrl, "https://www.bilibili.com/bangumi/play/ep987654");
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)
+
+    def test_dash_fallback_flv_only_mpegts_load_reject_shows_native_retry_overlay(self):
+        player_js = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
+        dom_mock = ROOT / "tests" / "js" / "dom_mock.js"
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ MockEl, createMockElement, createMockFragment }} = require({str(dom_mock)!r});
+
+const doc = new globalThis.EventTarget();
+doc.readyState = "complete";
+doc.body = new MockEl("body");
+doc.head = new MockEl("head");
+doc.documentElement = new MockEl("html");
+doc.createElement = (tag) => createMockElement(tag);
+doc.createElementNS = (_ns, tag) => createMockElement(tag);
+doc.createDocumentFragment = () => createMockFragment();
+doc.getElementById = (id) => doc.body.querySelector("#" + id);
+doc.querySelector = (sel) => doc.body.querySelector(sel) || doc.head.querySelector(sel);
+doc.querySelectorAll = (sel) => doc.body.querySelectorAll(sel);
+
+const container = createMockElement("div");
+container.id = "miku-player";
+const video = createMockElement("video");
+video.id = "player";
+video.src = "";
+video.load = () => {{}};
+video.play = () => Promise.resolve();
+video.pause = () => {{}};
+video.closest = (sel) => (sel === "#miku-player" ? container : null);
+container.appendChild(video);
+doc.body.appendChild(container);
+
+const origAppend = doc.head.appendChild.bind(doc.head);
+doc.head.appendChild = (el) => {{
+  origAppend(el);
+  if (el.tagName === "SCRIPT" && typeof el.onerror === "function") {{
+    Promise.resolve().then(() => el.onerror(new Error("script failed")));
+  }}
+  return el;
+}};
+
+const win = new globalThis.EventTarget();
+win.location = {{ href: "https://miku.test/video/BV1flvfail", pathname: "/video/BV1flvfail", search: "", protocol: "https:" }};
+win.current_vid = "BV1flvfail";
+win.idx = 0;
+win.is_live = false;
+win.is_dash = true;
+win.is_audio = false;
+win.is_progressive_audio = false;
+win.dash_url = "/proxy/dash/BV1flvfail_0.mpd";
+win.supported_src = [];
+win._mikuPlayerBootstrapGen = 7;
+win._mikuBfcacheHidden = false;
+win.MediaSource = function () {{}};
+win.STREAMING_SCRIPT_URLS = {{ mpegts: "/static/vendor/mpegts.js" }};
+
+const stateJson = JSON.stringify({{ supported_src: [{{ quality: 80, ext: ".flv" }}], download_options: null }});
+const fakeHtml = `<video src="/proxy/video/BV1flvfail_0_80.flv"></video><script data-player-state>${{stateJson}}</script>`;
+class FakeDOMParser {{
+  parseFromString() {{
+    return {{
+      querySelector(sel) {{
+        if (sel === "video[src]") return {{ getAttribute: () => "/proxy/video/BV1flvfail_0_80.flv" }};
+        if (sel === "script[data-player-state]") return {{ textContent: stateJson }};
+        return null;
+      }},
+    }};
+  }}
+}}
+
+const ctx = {{
+  console: {{ log() {{}}, warn() {{}}, error() {{}} }},
+  Promise, Map, Set, URL, URLSearchParams, Date, Math, Number, String, Array, Object, JSON, Error,
+  encodeURIComponent,
+  Event: globalThis.Event,
+  CustomEvent: globalThis.CustomEvent,
+  DOMParser: FakeDOMParser,
+  fetch: () => Promise.resolve({{ ok: true, text: () => Promise.resolve(fakeHtml) }}),
+  setTimeout, clearTimeout,
+  setInterval: () => 1,
+  clearInterval: () => {{}},
+  document: doc,
+  window: win,
+  location: win.location,
+  localStorage: {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }},
+}};
+ctx.globalThis = ctx;
+const vmCtx = vm.createContext(ctx);
+vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), vmCtx);
+const exported = vm.runInContext(
+  fs.readFileSync({str(player_js)!r}, "utf8") + "\\n;({{ DashPlayerManager }});",
+  vmCtx
+);
+
+(async () => {{
+  const mgr = new exported.DashPlayerManager(video, win.dash_url, 0);
+  mgr.fallbackToNative();
+  for (let i = 0; i < 12; i++) await Promise.resolve();
+  assert.strictEqual(mgr.destroyed, true, "expected DASH manager to be torn down before progressive launch");
+  const overlay = container.querySelector("[data-native-retry-overlay]");
+  assert.ok(overlay !== null, "expected showNativeRetryOverlay to mount [data-native-retry-overlay] when mpegts load rejects");
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)
+
+    def test_setup_live_player_async_loads_mpegts_and_guards_stale_setup(self):
+        player_js = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+function createEnv(hasMediaSource = true) {{
+  const headScripts = [];
+  const video = new MockEl("video");
+  video.id = "player";
+  video.isConnected = true;
+  video.readyState = 0;
+  video.paused = false;
+  video.currentTime = 0;
+  video.play = () => Promise.resolve();
+  video.pause = () => {{}};
+  video.load = () => {{}};
+  video.buffered = {{ length: 0 }};
+
+  const doc = Object.assign(new EventTarget(), {{
+    readyState: "complete",
+    visibilityState: "visible",
+    head: {{
+      appendChild(el) {{
+        headScripts.push(el);
+        return el;
+      }},
+    }},
+    createElement: (tag) => new MockEl(tag),
+    getElementById: (id) => (id === "player" ? video : null),
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  }});
+
+  const win = Object.assign(new EventTarget(), {{
+    location: {{ protocol: "https:", origin: "https://example.test", href: "https://example.test/live/123" }},
+    is_live: true,
+    vid: "123",
+    live_format: "flv",
+    supported_src: [{{ quality: 10000, new_description: "Original" }}],
+    I18n: {{ t: (s) => s }},
+    MikuPlayerUI: {{ setupLiveMenu() {{}} }},
+    _mikuBfcacheHidden: false,
+    _mikuLiveSetupGen: 0,
+    liveManager: null,
+  }});
+  if (hasMediaSource) {{
+    win.MediaSource = function MediaSource() {{}};
+  }}
+  win.window = win;
+  win.document = doc;
+
+  const ctx = {{
+    console: {{ log() {{}}, warn() {{}}, error() {{}} }},
+    crypto: globalThis.crypto,
+    Uint8Array,
+    Promise, Map, Set, URL, URLSearchParams, Date, Math, Number, String, Array, Object, JSON, Error,
+    encodeURIComponent,
+    Event: globalThis.Event,
+    CustomEvent: globalThis.CustomEvent,
+    setTimeout, clearTimeout,
+    setInterval: () => 1,
+    clearInterval: () => {{}},
+    document: doc,
+    window: win,
+    location: win.location,
+    localStorage: {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }},
+  }};
+  ctx.globalThis = ctx;
+  const vmCtx = vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), vmCtx);
+  const exported = vm.runInContext(
+    fs.readFileSync({str(player_js)!r}, "utf8") + "\\n;({{ LiveStreamManager, setupLivePlayer }});",
+    vmCtx
+  );
+  return {{ headScripts, video, win, vmCtx, exported }};
+}}
+
+(async () => {{
+  // 1. LiveStreamManager.init() must not throw when mpegts is undefined
+  const env1 = createEnv(true);
+  const unguarded = new env1.exported.LiveStreamManager(env1.video, "/proxy/video/live_123_0?format=flv");
+  unguarded.init();
+  assert.strictEqual(unguarded.player, null);
+
+  // 2. setupLivePlayer loads mpegts.js asynchronously when MSE is supported
+  env1.exported.setupLivePlayer(env1.video, "/proxy/video/live_123_0", false);
+  assert.strictEqual(env1.headScripts.length, 1);
+  assert.ok(env1.headScripts[0].src.includes("/static/vjs/mpegts.js"));
+
+  const created = [];
+  env1.vmCtx.mpegts = {{
+    Events: {{ ERROR: "error", MEDIA_INFO: "media_info", METADATA_RECEIVED: "metadata_received", STATISTICS_INFO: "statistics_info" }},
+    isSupported: () => true,
+    createPlayer: (cfg) => {{
+      const p = {{
+        cfg,
+        attachMediaElement() {{}},
+        load() {{}},
+        play() {{ return Promise.resolve(); }},
+        on() {{}},
+        pause() {{}},
+        unload() {{}},
+        detachMediaElement() {{}},
+        destroy() {{}},
+      }};
+      created.push(p);
+      return p;
+    }},
+  }};
+  env1.headScripts[0].onload();
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  assert.strictEqual(created.length, 1);
+  assert.ok(created[0].cfg.url.includes("/proxy/live/"));
+  assert.ok(created[0].cfg.url.includes("format=flv"));
+
+  // 3. Stale setupGen aborts mounting after async mpegts load resolves
+  const env2 = createEnv(true);
+  env2.exported.setupLivePlayer(env2.video, "/proxy/video/live_123_1", false);
+  assert.strictEqual(env2.headScripts.length, 1);
+  env2.win._mikuLiveSetupGen += 1;
+  env2.vmCtx.mpegts = {{
+    Events: {{ ERROR: "error", MEDIA_INFO: "media_info", METADATA_RECEIVED: "metadata_received", STATISTICS_INFO: "statistics_info" }},
+    isSupported: () => true,
+    createPlayer: () => {{
+      throw new Error("stale setup must not mount LiveStreamManager");
+    }},
+  }};
+  env2.headScripts[0].onload();
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  assert.strictEqual(env2.win.liveManager, null);
+
+  // 4. Without MediaSource support, setupLivePlayer does not inject mpegts.js
+  const env3 = createEnv(false);
+  env3.exported.setupLivePlayer(env3.video, "/proxy/video/live_123_2", false);
+  assert.strictEqual(env3.headScripts.length, 0);
 }})().catch((err) => {{
   console.error(err);
   process.exit(1);

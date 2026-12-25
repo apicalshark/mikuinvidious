@@ -268,7 +268,10 @@ class BangumiNullFieldTests(unittest.IsolatedAsyncioTestCase):
                 "cover": "",
                 "evaluate": "",
                 "areas": [],
-                "episodes": [{"id": 601, "title": "1", "long_title": "Ep 1", "bvid": "", "aid": -1}],
+                "episodes": [
+                    {"id": 601, "title": "1", "long_title": "Ep 1", "bvid": "", "aid": -1},
+                    {"id": 603, "title": "2", "long_title": "Ep 2", "bvid": "BV17x411w7KC", "aid": 170001},
+                ],
             },
             episode=None,
             from_cache=False,
@@ -278,7 +281,11 @@ class BangumiNullFieldTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(views_bangumi, "get_pgc_season_by_ssid", AsyncMock(return_value=pgc_with_bad_aid)):
             resp_pgc = await client.get("/bangumi/view/12353")
         self.assertEqual(resp_pgc.status_code, 200)
-        self.assertIn("PGC Bad Aid Season", await resp_pgc.get_data(as_text=True))
+        pgc_body = await resp_pgc.get_data(as_text=True)
+        self.assertIn("PGC Bad Aid Season", pgc_body)
+        self.assertIn('data-bvid=""', pgc_body)
+        self.assertIn('data-bvid="BV17x411w7KC"', pgc_body)
+        self.assertNotIn('data-bvid="None"', pgc_body)
 
         class FallbackBadAidBangumi:
             def __init__(self, *args, **kwargs):
@@ -297,7 +304,10 @@ class BangumiNullFieldTests(unittest.IsolatedAsyncioTestCase):
         ):
             resp_fb = await client.get("/bangumi/view/12354")
         self.assertEqual(resp_fb.status_code, 200)
-        self.assertIn("Fallback Bad Aid Season", await resp_fb.get_data(as_text=True))
+        fb_body = await resp_fb.get_data(as_text=True)
+        self.assertIn("Fallback Bad Aid Season", fb_body)
+        self.assertIn('data-bvid=""', fb_body)
+        self.assertNotIn('data-bvid="None"', fb_body)
 
     async def test_bangumi_play_handles_null_stat_and_returns_500_on_error(self):
         from types import SimpleNamespace

@@ -18,16 +18,31 @@ _TABLE = "FcwAPNKTMug3GV5Lj7EJnHpWsx4tb8haYeviqBz6rkCy12mUSDQX9RdoZf"
 _ITABLE = {c: i for i, c in enumerate(_TABLE)}
 
 
+_BVID_RE = re.compile(r"BV[a-zA-Z0-9]{10}")
+_AVID_RE = re.compile(r"av[0-9]{1,20}")
+
+
+def is_valid_bvid(vid: object) -> bool:
+    return isinstance(vid, str) and bool(_BVID_RE.fullmatch(vid)) and all(char in _ITABLE for char in vid[3:])
+
+
+def is_valid_avid(vid: object) -> bool:
+    if not isinstance(vid, str) or not _AVID_RE.fullmatch(vid):
+        return False
+    aid = int(vid[2:])
+    return 0 < aid < _MAX_AID
+
+
+def is_valid_vid(vid: object) -> bool:
+    return is_valid_bvid(vid) or is_valid_avid(vid)
+
+
 def bv2av(x: str) -> int:
     """Convert a 12-character Bilibili BV identifier to its numeric AV (aid).
 
     Raises ArgsException if x is not a valid 12-character BV ID.
     """
-    if (
-        not isinstance(x, str)
-        or not re.fullmatch(r"BV[a-zA-Z0-9]{10}", x)
-        or any(char not in _ITABLE for char in x[3:])
-    ):
+    if not is_valid_bvid(x):
         from miku.api.exceptions import ArgsException
 
         raise ArgsException(

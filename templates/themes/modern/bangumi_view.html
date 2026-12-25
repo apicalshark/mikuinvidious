@@ -213,7 +213,7 @@
                                 <div data-ep-card
                                      data-ep-index="{{ loop.index0 }}"
                                      data-ep-id="{{ ep['ep_id'] }}"
-                                     data-bvid="{{ ep.get('bvid', '') }}"
+                                     data-bvid="{{ ep.get('bvid') or '' }}"
                                      data-ep-title="{{ ep['title'] }}"
                                      data-ep-is-main="{{ '1' if sec.get('is_main') else '0' }}"
                                      data-ep-search-text="{{ (ep['title'] ~ ' ' ~ (ep['long_title'] or ''))|lower }}"
@@ -221,12 +221,14 @@
                                     <!-- Header (Always Visible) -->
                                     <div class="p-3 flex items-center gap-3">
                                         <a href="/bangumi/play/ep{{ ep['ep_id'] }}"
-                                           class="md3-button md3-button-filled md3-button-compact min-w-14 rounded-lg shrink-0">
-                                            {{ ep['title'] }}
+                                           class="flex items-center gap-3 min-w-0 grow rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                                            <span class="md3-button md3-button-filled md3-button-compact min-w-14 rounded-lg shrink-0">
+                                                {{ ep['title'] }}
+                                            </span>
+                                            <div data-ep-meta class="min-w-0 grow">
+                                                <p class="font-bold text-on-surface text-sm truncate">{{ ep['long_title'] or (_("Episode ") ~ ep['title']) }}</p>
+                                            </div>
                                         </a>
-                                        <div data-ep-meta class="min-w-0 grow">
-                                            <p class="font-bold text-on-surface text-sm truncate">{{ ep['long_title'] or (_("Episode ") ~ ep['title']) }}</p>
-                                        </div>
                                         <button type="button"
                                                 data-ep-drawer-toggle
                                                 aria-expanded="false"

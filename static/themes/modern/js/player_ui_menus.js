@@ -1993,7 +1993,7 @@
     overlay.setAttribute("role", "dialog");
     overlay.setAttribute("aria-modal", "true");
     overlay.setAttribute("aria-label", I18n.t("Keyboard shortcuts"));
-    overlay.className = "absolute inset-0 z-40 flex items-center justify-center p-4";
+    overlay.className = "fixed inset-0 z-[70] flex items-center justify-center p-4";
     overlay.style.background = "rgba(0, 0, 0, 0.65)";
 
     const card = document.createElement("div");
@@ -2214,9 +2214,20 @@
       for (let i = 0; i < cues.length; i++) {
         const cue = cues[i];
         const orig = getOriginalCueTiming(cue);
-        const shiftedStart = Math.max(0, orig.startTime + captionOffsetSec);
-        const origDur = Math.max(0.05, orig.endTime - orig.startTime);
-        const shiftedEnd = Math.max(shiftedStart + origDur, orig.endTime + captionOffsetSec);
+        const rawStart = orig.startTime + captionOffsetSec;
+        const rawEnd = orig.endTime + captionOffsetSec;
+        let shiftedStart;
+        let shiftedEnd;
+        if (rawEnd <= 0) {
+          shiftedStart = 0;
+          shiftedEnd = 0;
+        } else if (rawStart < 0) {
+          shiftedStart = 0;
+          shiftedEnd = rawEnd;
+        } else {
+          shiftedStart = rawStart;
+          shiftedEnd = Math.max(shiftedStart + 0.05, rawEnd);
+        }
         try {
           if (cue.endTime < shiftedStart) {
             cue.endTime = shiftedEnd;
@@ -2855,7 +2866,14 @@
         const active = Array.from(track.activeCues);
         for (let i = 0; i < active.length; i++) {
           const cue = active[i];
-          if (!cue || typeof cue.text !== "string" || !cue.text.trim()) continue;
+          if (
+            !cue ||
+            cue.endTime <= cue.startTime ||
+            typeof cue.text !== "string" ||
+            !cue.text.trim()
+          ) {
+            continue;
+          }
           const cueEl = document.createElement("div");
           cueEl.className = extraClass ? `miku-caption-cue ${extraClass}` : "miku-caption-cue";
           appendSanitizedCueText(cueEl, cue.text);

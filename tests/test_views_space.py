@@ -317,6 +317,66 @@ class SpaceFetchTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertIn("/video/BV1sparse", direct_html)
 
+    async def test_get_videos_app_cursor_skips_out_of_range_aid_and_falls_back_when_all_invalid(self):
+        from unittest.mock import MagicMock
+
+        user._risk_cooldowns.reset()
+        u = user.User(12345)
+
+        mixed_api = MagicMock()
+        mixed_api.update_params.return_value = mixed_api
+        mixed_api.result = AsyncMock(
+            return_value={
+                "count": 2,
+                "has_next": False,
+                "item": [
+                    {"goto": "av", "param": str(1 << 51), "bvid": "", "title": "Overflow"},
+                    {"goto": "av", "param": "170001", "bvid": "", "title": "Valid"},
+                ],
+            }
+        )()
+        with patch.object(user, "Api", return_value=mixed_api):
+            res = await u.get_videos_app_cursor(ps=20)
+
+        self.assertIsNotNone(res)
+        vlist = res["list"]["vlist"]
+        self.assertEqual(len(vlist), 1)
+        self.assertEqual(vlist[0]["bvid"], "BV17x411w7KC")
+        self.assertEqual(vlist[0]["title"], "Valid")
+
+        user._risk_cooldowns.reset()
+        u2 = user.User(12345)
+        empty_primary_api = MagicMock()
+        empty_primary_api.update_params.return_value = empty_primary_api
+        empty_primary_api.result = AsyncMock(return_value={"list": {"vlist": []}, "page": {"count": 0}})()
+
+        all_invalid_cursor_api = MagicMock()
+        all_invalid_cursor_api.update_params.return_value = all_invalid_cursor_api
+        all_invalid_cursor_api.result = AsyncMock(
+            return_value={
+                "count": 1,
+                "has_next": False,
+                "item": [
+                    {"goto": "av", "param": str(1 << 51), "bvid": "", "title": "OverflowOnly"},
+                ],
+            }
+        )()
+
+        fallback_payload = {
+            "list": {"vlist": [{"bvid": "BV17x411w7KC", "title": "FromFallback", "created": 1}]},
+            "page": {"count": 1, "pn": 1, "ps": 20},
+        }
+        fallback_mock = AsyncMock(return_value=fallback_payload)
+        with (
+            patch.object(user, "Api", side_effect=[empty_primary_api, all_invalid_cursor_api]),
+            patch.object(user.User, "get_videos_fallback", fallback_mock),
+        ):
+            res2 = await u2.get_videos(pn=1, ps=20)
+
+        fallback_mock.assert_awaited_once()
+        self.assertEqual(res2, fallback_payload)
+        user._risk_cooldowns.reset()
+
 
 class PaginationVisibilityTests(unittest.IsolatedAsyncioTestCase):
     async def test_space_pagination_visibility(self):
@@ -1718,16 +1778,18 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
             }
         )
 
-        # Case 1: arc/search returns empty vlist for order=click, tid=3 -> fallback not called, Redis not poisoned
-        empty_api = MagicMock()
-        empty_api.update_params.return_value = empty_api
-        empty_api.result = AsyncMock(return_value={"list": {"vlist": []}, "page": {"count": 0}})()
+        # Case 1: arc/search returns v_voucher risk-gated empty payload for order=click, tid=3 -> fallback not called, Redis not poisoned
+        gated_api = MagicMock()
+        gated_api.update_params.return_value = gated_api
+        gated_api.result = AsyncMock(
+            return_value={"list": {"vlist": []}, "page": {"count": 0}, "v_voucher": "voucher_test"}
+        )()
 
         user._risk_cooldowns.reset()
         with (
             patch.object(miku_state, "appredis", fake_redis),
             patch.object(user.User, "get_user_info", AsyncMock(return_value=uinfo)),
-            patch.object(user, "Api", return_value=empty_api),
+            patch.object(user, "Api", return_value=gated_api),
             patch.object(user.User, "get_videos_fallback", fallback_mock),
         ):
             _, uvids_res, local_degraded, _ = await views_space._fetch_space_upstream(
@@ -1781,6 +1843,128 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(uvids_default["list"]["vlist"]), 1)
         fallback_mock.assert_awaited_once()
         user._risk_cooldowns.reset()
+
+    async def test_valid_empty_filtered_space_preserves_tlist_and_caches_without_degraded_warning(self):
+        import miku.state as miku_state
+        from miku.app import app
+        from miku.services.cache import versioned_key
+
+        fake_redis = FakeRedis()
+        uinfo = {"mid": 42, "name": "FilteredCreator", "sign": "", "face": "https://i0.hdslb.com/bfs/face/a.jpg"}
+        tlist = {"3": {"tid": 3, "count": 5, "name": "Music"}, "4": {"tid": 4, "count": 2, "name": "Gaming"}}
+        valid_empty_payload = {
+            "list": {"vlist": [], "tlist": tlist},
+            "page": {"count": 0, "pn": 1, "ps": 30},
+        }
+        empty_ok_api = MagicMock()
+        empty_ok_api.update_params.return_value = empty_ok_api
+        empty_ok_api.result = AsyncMock(return_value=valid_empty_payload)()
+
+        user._risk_cooldowns.reset()
+        with (
+            patch.object(miku_state, "appredis", fake_redis),
+            patch.object(user.User, "get_user_info", AsyncMock(return_value=uinfo)),
+            patch.object(user, "Api", return_value=empty_ok_api),
+            patch.object(views_space, "cache_minutes", return_value=10),
+        ):
+            async with app.test_request_context("/space/42?tid=99"):
+                resp = await views_space.space_view("42")
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertNotIn("X-Degraded", resp.headers)
+        html = await resp.get_data(as_text=True)
+        self.assertIn("Music", html)
+        self.assertIn("Gaming", html)
+        self.assertIn(versioned_key("space:data:42:o=pubdate:t=99"), fake_redis.store)
+
+        with (
+            patch.object(miku_state, "appredis", fake_redis),
+            patch.object(user.User, "get_user_info", AsyncMock(side_effect=AssertionError("should hit cache"))),
+            patch.object(user.User, "get_videos", AsyncMock(side_effect=AssertionError("should hit cache"))),
+            patch.object(views_space, "cache_minutes", return_value=10),
+        ):
+            async with app.test_request_context("/space/42?tid=99"):
+                cached_resp = await views_space.space_view("42")
+
+        self.assertEqual(cached_resp.status_code, 200)
+        self.assertNotIn("X-Degraded", cached_resp.headers)
+        cached_html = await cached_resp.get_data(as_text=True)
+        self.assertIn("Music", cached_html)
+
+        no_tlist_api = MagicMock()
+        no_tlist_api.update_params.return_value = no_tlist_api
+        no_tlist_api.result = AsyncMock(
+            return_value={"list": {"vlist": [], "tlist": None}, "page": {"count": 0, "pn": 1, "ps": 30}}
+        )()
+        user._risk_cooldowns.reset()
+        with (
+            patch.object(miku_state, "appredis", fake_redis),
+            patch.object(user.User, "get_user_info", AsyncMock(return_value=uinfo)),
+            patch.object(user, "Api", return_value=no_tlist_api),
+        ):
+            _, uvids_no_tlist, degraded_no_tlist, _ = await views_space._fetch_space_upstream(
+                42, pn=1, ps=30, cache_ttl=600, order="click", tid=7
+            )
+        self.assertFalse(degraded_no_tlist)
+        self.assertEqual(uvids_no_tlist["list"]["vlist"], [])
+        self.assertNotIn(versioned_key("space:data:42:o=click:t=7"), fake_redis.store)
+        user._risk_cooldowns.reset()
+
+    async def test_article_cache_persists_and_parses_sig_key_fp(self):
+        from miku.core.url_signing import get_signing_key_fingerprint
+
+        fp = get_signing_key_fingerprint()
+        parsed_with_fp = views_space._parse_cached_article(
+            {"arinfo": {"title": "T"}, "content": "<p>ok</p>", "sig_key_fp": fp},
+            None,
+        )
+        self.assertEqual(parsed_with_fp["sig_key_fp"], fp)
+
+        parsed_legacy = views_space._parse_cached_article(
+            {"arinfo": {"title": "T"}, "content": "<p>ok</p>"},
+            None,
+        )
+        self.assertIsNone(parsed_legacy["sig_key_fp"])
+
+        stored = {}
+
+        async def fake_cache_set(key, val, _ttl):
+            stored[key] = val
+
+        fake_resp = MagicMock()
+        fake_resp.status_code = 200
+        fake_resp.text = "<html><body>article</body></html>"
+        fake_resp.url = "https://www.bilibili.com/read/cv999"
+        fake_resp.aclose = AsyncMock()
+
+        fake_client = MagicMock()
+        fake_client.build_request = MagicMock(return_value=object())
+        fake_client.send = AsyncMock(return_value=fake_resp)
+
+        with (
+            patch.object(views_space.Network, "get_async_client", AsyncMock(return_value=fake_client)),
+            patch.object(views_space, "_resolve_cv_opus_id", AsyncMock(return_value=None)),
+            patch.object(views_space, "article_to_html", return_value="<p>parsed</p>"),
+            patch.object(views_space, "get_article_info", return_value={"title": "Saved", "author": {}}),
+            patch.object(views_space.article.Article, "get_info", AsyncMock(return_value={})),
+            patch.object(views_space, "cache_set", side_effect=fake_cache_set),
+        ):
+            outcome = await views_space._scrape_article_outcome(
+                "cv999",
+                "999",
+                "https://www.bilibili.com/read/cv999",
+                False,
+                None,
+                True,
+                600,
+                "article:cv:999",
+                "cv:opus:999",
+                {"Cookie": "buvid3=test"},
+                prechecked_cache=True,
+            )
+
+        self.assertFalse(outcome["cache_hit"])
+        self.assertEqual(stored["article:cv:999"]["sig_key_fp"], fp)
 
 
 if __name__ == "__main__":
