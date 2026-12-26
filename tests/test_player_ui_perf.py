@@ -1625,7 +1625,15 @@ assert.strictEqual(drawerCtrl.getActivePanelKey(), "transcript");
 assert.strictEqual(drawerTitle.textContent, "Transcript");
 assert.strictEqual(drawer.getAttribute("aria-label"), "Transcript");
 
+let restoreScrollTarget = null;
+win.helpers = {{
+  scrollActivePlaylistItem: (el) => {{
+    restoreScrollTarget = el;
+    return true;
+  }},
+}};
 drawerCtrl.restoreContent();
+assert.strictEqual(restoreScrollTarget, playlistContent, "restoreContent must re-scroll playlist after DOM reparenting");
 """
         assert_node_script(self, script)
 
@@ -1694,9 +1702,9 @@ const ctrl = win.MikuPlayerUIPanels.createDanmakuListController({{
 }});
 ctrl.init();
 
-// 1. Expand on empty dataset: server-rendered placeholder must be pruned, only emptyEl remains, spacer=0px
+// 1. Expand on empty dataset: server-rendered placeholder must be pruned, only emptyEl remains, spacer=auto
 ctrl.toggleDesktop();
-assert.strictEqual(spacer.style.height, "0px");
+assert.strictEqual(spacer.style.height, "auto");
 assert.strictEqual(items.children.length, 1, "stray placeholder must be pruned on empty render");
 assert.strictEqual(items.children[0].textContent, "No matching danmaku");
 
@@ -1819,6 +1827,7 @@ ctrl.renderWindow();
 searchEl.value = "no_such_danmaku_xyz";
 searchEl.dispatchEvent(new Event("input"));
 assert.strictEqual(viewport.scrollTop, 0, "Empty filter must reset scrollTop to 0");
+assert.strictEqual(spacer.style.height, "auto", "Empty filter must set spacer height to auto so empty state is not collapsed");
 assert.strictEqual(items.style.transform, "translateY(0px)", "Empty message must sit at translateY(0px)");
 assert.strictEqual(items.children.length, 1);
 assert.strictEqual(items.children[0].textContent, "No matching danmaku");
@@ -1827,6 +1836,7 @@ assert.strictEqual(items.children[0].textContent, "No matching danmaku");
 searchEl.value = "";
 searchEl.dispatchEvent(new Event("input"));
 assert.strictEqual(viewport.scrollTop, 0);
+assert.strictEqual(spacer.style.height, String(1000 * 36 - 4) + "px");
 assert.strictEqual(countEl.textContent, "1000");
 assert.ok(items.children.length > 0);
 

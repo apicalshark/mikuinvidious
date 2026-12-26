@@ -1200,7 +1200,7 @@
       const spacerHeight = total > 0 ? total * DANMAKU_ROW_STRIDE - DANMAKU_ROW_GAP : 0;
 
       if (total !== lastSpacerTotal) {
-        els.spacer.style.height = spacerHeight + "px";
+        els.spacer.style.height = total > 0 ? spacerHeight + "px" : "auto";
         lastSpacerTotal = total;
       }
 
@@ -1744,7 +1744,9 @@
           } catch {}
         }
         const restoredExpanded = !p.wasHidden;
-        if (p.key === "transcript") {
+        if (p.key === "playlist") {
+          window.helpers?.scrollActivePlaylistItem?.(p.el);
+        } else if (p.key === "transcript") {
           getTranscriptCtrl()?.restoreExpandedState(restoredExpanded);
         } else if (p.key === "danmaku") {
           getDanmakuListCtrl()?.restoreExpandedState(restoredExpanded);

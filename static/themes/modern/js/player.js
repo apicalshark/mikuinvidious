@@ -3025,6 +3025,19 @@ function showAutoplayOverlay(video) {
   const btn = document.getElementById("autoplay-unlock-btn");
   if (!overlay || !btn) return;
 
+  const blockingOverlay =
+    typeof document.querySelector === "function"
+      ? document.querySelector("[data-player-blocking-overlay]")
+      : null;
+  if (
+    blockingOverlay &&
+    !blockingOverlay.hidden &&
+    !blockingOverlay.classList?.contains("hidden")
+  ) {
+    hideAutoplayOverlay();
+    return;
+  }
+
   if (video && video.paused === false && !video.ended) {
     hideAutoplayOverlay();
     return;
@@ -3527,7 +3540,7 @@ async function initMikuPlayer() {
         },
         onFallback: playNativeFallback,
       });
-    } else {
+    } else if (currentSrc || video.querySelector?.("source")) {
       scheduleInitialSeek(video, initialStartTime);
       video.play().catch((error) => {
         if (error.name === "NotAllowedError") {

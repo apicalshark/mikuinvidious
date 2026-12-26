@@ -170,6 +170,11 @@
 
         pl.addEventListener("miku:playlist-tab-change", applyFilter);
         window.helpers.scrollActivePlaylistItem(pl);
+        if (typeof requestAnimationFrame === "function") {
+          requestAnimationFrame(function () {
+            window.helpers.scrollActivePlaylistItem(pl);
+          });
+        }
       });
     },
   });

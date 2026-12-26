@@ -123,7 +123,8 @@
                                     <i class="icon ion-md-videocam" aria-hidden="true"></i>
                                 </a>
                             {% endif %}
-                            <div class="absolute inset-0 flex flex-col items-center justify-center gap-4 z-50 {{ 'bg-surface/65 dark:bg-black/75' if is_audio else 'bg-black/80' }} rounded-[inherit]"
+                            <div data-player-blocking-overlay
+                                 class="absolute inset-0 flex flex-col items-center justify-center gap-4 z-50 {{ 'bg-surface/65 dark:bg-black/75' if is_audio else 'bg-black/80' }} rounded-[inherit]"
                                  role="status">
                                 {{ m3_spinner() }}
                                 <p class="{{ 'text-on-surface-variant dark:text-white/60' if is_audio else 'text-white/50' }} text-sm tracking-widest uppercase">

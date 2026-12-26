@@ -670,6 +670,34 @@ list.offsetTop = 600;
 activeItem.offsetTop = 1000; // 400px inside list => centered = 280
 assert.strictEqual(window.helpers.scrollActivePlaylistItem(container), true);
 assert.strictEqual(list.scrollTop, 280, "Expected offsetParent fallback to subtract list.offsetTop");
+
+// Case 4: initPlaylistToolbars schedules rAF scroll retry after initial layout settles
+const rafQueue = [];
+globalThis.requestAnimationFrame = (cb) => {{ rafQueue.push(cb); return rafQueue.length; }};
+const plRoot = new MockEl("div");
+const plContent = new MockEl("div");
+plContent.setAttribute("data-playlist-content", "1");
+const lateList = new MockEl("div");
+lateList.setAttribute("data-playlist-list", "1");
+lateList.clientHeight = 0;
+lateList.scrollTop = 0;
+lateList.getBoundingClientRect = () => ({{ top: 0, height: lateList.clientHeight }});
+const lateActive = new MockEl("a");
+lateActive.setAttribute("data-playlist-item", "1");
+lateActive.setAttribute("aria-current", "page");
+lateActive.offsetTop = 0;
+lateActive.offsetHeight = 60;
+lateActive.getBoundingClientRect = () => ({{ top: lateList.clientHeight ? 400 : 0, height: lateList.clientHeight ? 60 : 0 }});
+lateList.appendChild(lateActive);
+plContent.appendChild(lateList);
+plRoot.appendChild(plContent);
+
+window.helpers.initPlaylistToolbars(plRoot);
+assert.strictEqual(lateList.scrollTop, 0);
+assert.strictEqual(rafQueue.length, 1, "initPlaylistToolbars must queue a rAF scroll retry");
+lateList.clientHeight = 300;
+rafQueue[0]();
+assert.strictEqual(lateList.scrollTop, 280, "rAF retry must scroll active episode once layout settles");
 """
         assert_node_script(self, script)
 

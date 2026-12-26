@@ -4160,6 +4160,8 @@ assert.deepStrictEqual(
         rec_end = src.index("\nfunction showAutoplayOverlay(", rec_start)
         # Extract only _hideAutoplayOverlay from StreamRecoveryController for delegation verification
         self.assertIn("hideAutoplayOverlay()", src[rec_start:rec_end])
+        macros_tpl = Path("templates/macros.html").read_text(encoding="utf-8")
+        self.assertGreaterEqual(macros_tpl.count("data-player-blocking-overlay"), 2)
 
         test_script = f"""
 const assert = require("assert");
@@ -4169,6 +4171,7 @@ const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
 const overlay = new MockEl("div", ["hidden", "opacity-0", "pointer-events-none"], "autoplay-overlay");
 overlay.inert = true;
 const btn = new MockEl("button", [], "autoplay-unlock-btn");
+let blockingOverlay = null;
 
 const byId = new Map([
   ["autoplay-overlay", overlay],
@@ -4176,6 +4179,7 @@ const byId = new Map([
 ]);
 const doc = {{
   getElementById: (id) => byId.get(id) || null,
+  querySelector: (sel) => (sel === "[data-player-blocking-overlay]" ? blockingOverlay : null),
 }};
 
 const ctx = vm.createContext({{
@@ -4262,6 +4266,22 @@ ctx.showAutoplayOverlay({{ paused: true, ended: false, play: () => Promise.resol
 assert.strictEqual(overlay.classList.contains("hidden"), false);
 ctx.hideAutoplayOverlay();
 assert.strictEqual(overlay.classList.contains("hidden"), true);
+
+// 7. Visible blocking/resolving overlay suppresses autoplay overlay
+v1.paused = true;
+blockingOverlay = new MockEl("div", ["flex"]);
+blockingOverlay.hidden = false;
+ctx.showAutoplayOverlay(v1);
+assert.strictEqual(overlay.classList.contains("hidden"), true, "Autoplay overlay must not stack behind blocking/resolving overlay");
+assert.strictEqual(overlay.inert, true);
+assert.strictEqual(v1.listeners.get("play").size, 0);
+
+// Hidden blocking overlay does not suppress autoplay overlay
+blockingOverlay.hidden = true;
+ctx.showAutoplayOverlay(v1);
+assert.strictEqual(overlay.classList.contains("hidden"), false);
+ctx.hideAutoplayOverlay();
+blockingOverlay = null;
 """
         assert_node_script(self, test_script)
 

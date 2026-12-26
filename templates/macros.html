@@ -86,7 +86,8 @@
             </div>
         {% endif %}
         {% if paywall and not is_live %}
-            <div class="absolute inset-0 flex flex-col items-center justify-center gap-3 z-50 bg-black/90 rounded-[inherit] px-6 text-center">
+            <div data-player-blocking-overlay
+                 class="absolute inset-0 flex flex-col items-center justify-center gap-3 z-50 bg-black/90 rounded-[inherit] px-6 text-center">
                 <p class="text-white/80 text-base">{{ _("Restricted video") }}</p>
                 <p class="text-white/50 text-sm">{{ _("This video is restricted content and cannot be played anonymously.") }}</p>
                 <a href="{{ ('https://www.bilibili.com/bangumi/play/ep' ~ ep_id) if ep_id else ('https://www.bilibili.com/video/' ~ (vinfo.get('bvid') or vid)) }}"
@@ -98,7 +99,8 @@
                 </a>
             </div>
         {% elif not supported_src and not is_dash and not is_live %}
-            <div class="absolute inset-0 flex flex-col items-center justify-center gap-4 z-50 bg-black/80 rounded-[inherit]"
+            <div data-player-blocking-overlay
+                 class="absolute inset-0 flex flex-col items-center justify-center gap-4 z-50 bg-black/80 rounded-[inherit]"
                  role="status">
                 {{ m3_spinner() }}
                 <p class="text-white/50 text-sm tracking-widest uppercase">{{ _("Resolving video URL...") }}</p>
