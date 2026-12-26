@@ -4605,7 +4605,7 @@
       setBtnLabel(fullscreenBtn, isFs ? I18n.t("Exit fullscreen") : I18n.t("Fullscreen"));
       const hasDrawerContent = Boolean(drawerCtrl?.hasReparented?.() || hasAnyDrawerSource());
       if (drawerToggleBtn) {
-        drawerToggleBtn.classList.toggle("hidden", !(isFs && hasDrawerContent));
+        drawerToggleBtn.hidden = !(isFs && hasDrawerContent);
       }
       if (isFs && hasDrawerContent) {
         const token = fullscreenDrawerToken;
@@ -4677,7 +4677,7 @@
       const act = isPipActive();
       const ap = act ? "true" : "false";
       if (pipBtn) {
-        pipBtn.classList.toggle("hidden", !sup);
+        pipBtn.hidden = !sup;
         setBtnLabel(pipBtn, I18n.t("Picture-in-Picture"));
         pipBtn.setAttribute("aria-pressed", ap);
       }

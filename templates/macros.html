@@ -137,7 +137,8 @@
                            class="text-sm text-on-surface-variant dark:text-white/75 truncate mt-0.5">{{ _owner_name }}</p>
                         <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
                             <div data-audio-part
-                                 class="{{ '' if _part_label else 'hidden ' }}miku-audio-part-badge inline-flex max-w-full items-center px-2.5 py-0.5 rounded-full text-xs font-medium truncate">
+                                 {% if not _part_label %}hidden{% endif %}
+                                 class="miku-audio-part-badge inline-flex max-w-full items-center px-2.5 py-0.5 rounded-full text-xs font-medium truncate">
                                 {{ _part_label }}
                             </div>
                             {% if not is_live %}
@@ -613,12 +614,13 @@
                         {% if not is_audio %}
                             <button type="button"
                                     data-drawer-toggle
+                                    hidden
                                     aria-label="{{ _('Live chat') if is_live else _('Episodes') }}"
                                     title="{{ _('Live chat') if is_live else _('Episodes') }}"
                                     aria-expanded="false"
                                     aria-pressed="false"
                                     aria-controls="miku-player-drawer"
-                                    class="miku-bar-btn hidden relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
+                                    class="miku-bar-btn relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
                                 {% if is_live %}
                                     <svg class="size-5"
                                          viewBox="0 0 24 24"
