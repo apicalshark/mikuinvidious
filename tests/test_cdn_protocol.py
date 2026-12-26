@@ -312,6 +312,123 @@ class TestCdnProtocolValidation(unittest.IsolatedAsyncioTestCase):
         chunks = [c async for c in valid_conn.iter_chunks()]
         self.assertEqual(b"".join(chunks), b"abcd")
 
+    async def test_iter_chunks_rejects_negative_and_signed_content_length(self):
+        from miku.media.stream import CdnResponse
+
+        for bad_cl in ("-5", "-1", "+4", " -3 ", "abc"):
+            with self.subTest(bad_cl=bad_cl):
+                reader = asyncio.StreamReader()
+                reader.feed_data(b"hello")
+                reader.feed_eof()
+                conn, _ = _make_connected_conn("https://upos-sz-mirrorcos.bilivideo.com/seg.m4s")
+                conn._reader = reader
+                resp = CdnResponse()
+                resp.status_code = 200
+                resp.headers = {"content-length": bad_cl}
+                conn._response = resp
+                with self.assertRaises(CdnProtocolError):
+                    _ = [c async for c in conn.iter_chunks()]
+
+        zero_reader = asyncio.StreamReader()
+        zero_reader.feed_eof()
+        zero_conn, _ = _make_connected_conn("https://upos-sz-mirrorcos.bilivideo.com/seg.m4s")
+        zero_conn._reader = zero_reader
+        zero_resp = CdnResponse()
+        zero_resp.status_code = 200
+        zero_resp.headers = {"content-length": "0"}
+        zero_conn._response = zero_resp
+        self.assertEqual([c async for c in zero_conn.iter_chunks()], [])
+
+        ok_reader = asyncio.StreamReader()
+        ok_reader.feed_data(b"hello")
+        ok_reader.feed_eof()
+        ok_conn, _ = _make_connected_conn("https://upos-sz-mirrorcos.bilivideo.com/seg.m4s")
+        ok_conn._reader = ok_reader
+        ok_resp = CdnResponse()
+        ok_resp.status_code = 200
+        ok_resp.headers = {"content-length": " 5 "}
+        ok_conn._response = ok_resp
+        self.assertEqual(b"".join([c async for c in ok_conn.iter_chunks()]), b"hello")
+
+    async def test_readline_limit_overrun_raises_cdn_protocol_error_and_fails_over(self):
+        from unittest.mock import patch
+
+        import miku.dash.stream as dash_stream
+        from miku.media.stream import CdnResponse, _http_connect_tunnel
+
+        oversized_header_reader = asyncio.StreamReader(limit=32)
+        oversized_header_reader.feed_data(b"HTTP/1.1 200 OK\r\nX-Big: " + (b"a" * 128) + b"\r\n\r\n")
+        oversized_header_reader.feed_eof()
+        conn, _ = _make_connected_conn("https://upos-sz-mirrorcos.bilivideo.com/seg.m4s")
+        conn._reader = oversized_header_reader
+        with self.assertRaises(CdnProtocolError):
+            await conn.read_response_headers()
+
+        oversized_chunk_reader = asyncio.StreamReader(limit=32)
+        oversized_chunk_reader.feed_data(b"4;" + (b"x" * 128) + b"\r\nabcd\r\n0\r\n\r\n")
+        oversized_chunk_reader.feed_eof()
+        chunk_conn, _ = _make_connected_conn("https://upos-sz-mirrorcos.bilivideo.com/seg.m4s")
+        chunk_conn._reader = oversized_chunk_reader
+        chunk_resp = CdnResponse()
+        chunk_resp.status_code = 200
+        chunk_resp.headers = {"transfer-encoding": "chunked"}
+        chunk_conn._response = chunk_resp
+        with self.assertRaises(CdnProtocolError):
+            _ = [c async for c in chunk_conn.iter_chunks()]
+
+        connect_reader = asyncio.StreamReader(limit=32)
+        connect_reader.feed_data(b"HTTP/1.1 200 " + (b"O" * 128) + b"\r\n\r\n")
+        connect_reader.feed_eof()
+        fake_writer = MagicMock()
+        fake_writer.drain = AsyncMock()
+        with self.assertRaises(CdnProtocolError):
+            await _http_connect_tunnel(fake_writer, connect_reader, "upos-sz-mirrorcos.bilivideo.com", 443, 5.0)
+
+        async def bad_overrun_attempt(*_args, **_kwargs):
+            r = asyncio.StreamReader(limit=32)
+            r.feed_data(b"HTTP/1.1 200 OK\r\nX-Big: " + (b"a" * 128) + b"\r\n\r\n")
+            r.feed_eof()
+            c, _ = _make_connected_conn("https://upos-sz-mirrorcos.bilivideo.com/seg.m4s")
+            c._reader = r
+            return c, await c.read_response_headers()
+
+        with patch.object(dash_stream, "_fetch_dash_attempt", side_effect=bad_overrun_attempt):
+            _url, out_conn, out_rh, err, _elapsed = await dash_stream._run_dash_attempt_outcome(
+                "https://upos-sz-mirrorcos.bilivideo.com/seg.m4s", {}, None, 5.0
+            )
+        self.assertIsNone(out_conn)
+        self.assertIsNone(out_rh)
+        self.assertIsInstance(err, CdnProtocolError)
+
+    async def test_header_and_chunked_framing_timeouts_translate_to_cdn_timeout_error(self):
+        from miku.media.stream import CdnResponse, CdnTimeoutError
+
+        stalled_header_reader = asyncio.StreamReader()
+        header_conn, _ = _make_connected_conn("https://upos-sz-mirrorcos.bilivideo.com/seg.m4s")
+        header_conn._reader = stalled_header_reader
+        header_conn._read_timeout = 0.02
+        with self.assertRaises(CdnTimeoutError):
+            await header_conn.read_response_headers()
+
+        for label, seed_bytes in (
+            ("chunk_size", b""),
+            ("chunk_trailer", b"0\r\n"),
+            ("chunk_terminator", b"4\r\nabcd"),
+        ):
+            with self.subTest(stage=label):
+                reader = asyncio.StreamReader()
+                if seed_bytes:
+                    reader.feed_data(seed_bytes)
+                conn, _ = _make_connected_conn("https://upos-sz-mirrorcos.bilivideo.com/seg.m4s")
+                conn._reader = reader
+                conn._read_timeout = 0.02
+                resp = CdnResponse()
+                resp.status_code = 200
+                resp.headers = {"transfer-encoding": "chunked"}
+                conn._response = resp
+                with self.assertRaises(CdnTimeoutError):
+                    _ = [c async for c in conn.iter_chunks()]
+
 
 class TestDiscardedConnCleanup(unittest.IsolatedAsyncioTestCase):
     async def test_quiet_close_conn_suppresses_errors(self):

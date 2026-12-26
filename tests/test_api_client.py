@@ -1465,19 +1465,79 @@ class TestCurlDnsFallback(unittest.IsolatedAsyncioTestCase):
         v = Video(bvid="BV17x411w7KC")
         v._info = {"pages": [{"cid": 555, "duration": 120}], "duration": 120}
 
-        # When cid is provided explicitly (even falsy 0), cached duration is not read and returns []
-        with patch.object(v, "_get_cid_by_index", AsyncMock(side_effect=AssertionError("should not lookup"))):
-            res_explicit = await v.get_danmaku_pb(page_index=0, cid=0)
-        self.assertEqual(res_explicit, [])
-        self.assertTrue(v._danmaku_pb_incomplete)
+        with (
+            patch.object(v, "_get_cid_by_index", AsyncMock(side_effect=AssertionError("should not lookup"))),
+            patch.object(v, "_prepare_danmaku_request", AsyncMock(side_effect=RuntimeError("reached_fetch"))),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "reached_fetch"):
+                await v.get_danmaku_pb(cid=555)
 
-        # When cid starts as None, _resolve_cid looks up cid and duration is read from self._info
         with (
             patch.object(v, "_get_cid_by_index", AsyncMock(return_value=555)),
             patch.object(v, "_prepare_danmaku_request", AsyncMock(side_effect=RuntimeError("reached_fetch"))),
         ):
             with self.assertRaisesRegex(RuntimeError, "reached_fetch"):
                 await v.get_danmaku_pb(page_index=0, cid=None)
+
+    async def test_get_danmaku_pb_explicit_cid_resolves_multipart_fallback_and_uncached_info(self):
+        from miku.api.video import Video
+
+        v_multi = Video(bvid="BV17x411w7KC")
+        v_multi._info = {
+            "pages": [
+                {"cid": 111, "duration": 100},
+                {"cid": 222, "duration": 750},
+            ],
+            "duration": 850,
+        }
+        seen_segments = []
+
+        async def fake_wbi_raw(_url, *, params, headers, client):
+            seen_segments.append((params["oid"], params["segment_index"]))
+            return _FakeResponse(200, content=f"seg-{params['segment_index']}".encode())
+
+        with (
+            patch.object(v_multi, "_get_cid_by_index", AsyncMock(side_effect=AssertionError("should not lookup"))),
+            patch.object(v_multi, "_prepare_danmaku_request", AsyncMock(return_value=(MagicMock(), {}))),
+            patch("miku.api.video.request_wbi_raw", side_effect=fake_wbi_raw),
+        ):
+            segs = await v_multi.get_danmaku_pb(cid=222)
+        self.assertEqual(len(segs), 3)
+        self.assertFalse(v_multi._danmaku_pb_incomplete)
+        self.assertEqual(seen_segments, [(222, 1), (222, 2), (222, 3)])
+
+        v_fallback = Video(bvid="BV17x411w7KC")
+        v_fallback._info = {"pages": [{"cid": 111, "duration": 100}], "duration": 400}
+        seen_fallback = []
+
+        async def fake_wbi_fallback(_url, *, params, headers, client):
+            seen_fallback.append((params["oid"], params["segment_index"]))
+            return _FakeResponse(200, content=b"ok")
+
+        with (
+            patch.object(v_fallback, "_prepare_danmaku_request", AsyncMock(return_value=(MagicMock(), {}))),
+            patch("miku.api.video.request_wbi_raw", side_effect=fake_wbi_fallback),
+        ):
+            segs_fb = await v_fallback.get_danmaku_pb(cid=999)
+        self.assertEqual(len(segs_fb), 2)
+        self.assertEqual(seen_fallback, [(999, 1), (999, 2)])
+
+        v_uncached = Video(bvid="BV17x411w7KC")
+        get_info_mock = AsyncMock(return_value={"pages": [{"cid": 333, "duration": 360}], "duration": 360})
+        with (
+            patch.object(v_uncached, "get_info_cached", get_info_mock),
+            patch.object(v_uncached, "_prepare_danmaku_request", AsyncMock(return_value=(MagicMock(), {}))),
+            patch("miku.api.video.request_wbi_raw", AsyncMock(return_value=_FakeResponse(200, content=b"seg"))),
+        ):
+            segs_uncached = await v_uncached.get_danmaku_pb(cid=333)
+        get_info_mock.assert_awaited_once()
+        self.assertEqual(segs_uncached, [b"seg"])
+
+        v_missing = Video(bvid="BV17x411w7KC")
+        v_missing._info = {"pages": [{"cid": 444, "duration": 0}], "duration": 0}
+        res_missing = await v_missing.get_danmaku_pb(cid=444)
+        self.assertEqual(res_missing, [])
+        self.assertTrue(v_missing._danmaku_pb_incomplete)
 
 
 class TestAnonCookieRotationAndSharedRawHelpers(unittest.IsolatedAsyncioTestCase):

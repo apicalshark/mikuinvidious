@@ -62,6 +62,90 @@ class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
 
+    async def test_proxy_download_cleans_tmpdir_on_discard_full_stream_and_abort(self):
+        import gc
+
+        dash_data = {
+            "dash": {
+                "video": [
+                    {
+                        "id": 80,
+                        "codecid": 7,
+                        "baseUrl": "https://upos-sz-mirrorcos.bilivideo.com/v.m4s",
+                        "SegmentBase": {"Initialization": "0-10", "indexRange": "11-20"},
+                    }
+                ],
+                "audio": [
+                    {
+                        "id": 30280,
+                        "codecid": 0,
+                        "baseUrl": "https://upos-sz-mirrorcos.bilivideo.com/a.m4s",
+                        "SegmentBase": {"Initialization": "0-10", "indexRange": "11-20"},
+                    }
+                ],
+            }
+        }
+        payload = b"A" * (600 * 1024)
+
+        async def fake_download_track(_urls, _headers, _proxy, dest_path, *_args, **_kwargs):
+            with open(dest_path, "wb") as f:
+                f.write(b"track")
+            return 5
+
+        async def fake_mux(_vpath, _apath, outpath, **_kwargs):
+            with open(outpath, "wb") as f:
+                f.write(payload)
+
+        created_dirs = []
+        real_mkdtemp = tempfile.mkdtemp
+
+        def tracking_mkdtemp(*args, **kwargs):
+            d = real_mkdtemp(*args, **kwargs)
+            created_dirs.append(d)
+            return d
+
+        async def call_proxy_download():
+            exp, sig = sign_download_ticket("BV1xx411c7mD", 0, 80)
+            async with app.test_request_context(f"/proxy/download/BV1xx411c7mD/0/80?exp={exp}&sig={sig}"):
+                return await download_job.proxy_download("BV1xx411c7mD", 0, 80)
+
+        with (
+            patch.object(download_job, "downloads_allowed", return_value=True),
+            patch.object(download_job, "_load_dash_data", AsyncMock(return_value=dash_data)),
+            patch.object(download_job, "_build_dash_cdn_headers", AsyncMock(return_value={"User-Agent": "test"})),
+            patch.object(download_job, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+            patch.object(download_job, "_peek_content_length", AsyncMock(return_value=100)),
+            patch.object(download_job, "_download_track_file", side_effect=fake_download_track),
+            patch.object(download_job, "_mux_tracks", side_effect=fake_mux),
+            patch.object(download_job.tempfile, "mkdtemp", side_effect=tracking_mkdtemp),
+        ):
+            resp_discard = await call_proxy_download()
+            self.assertEqual(resp_discard.status_code, 200)
+            discard_dir = created_dirs[-1]
+            self.assertTrue(os.path.isdir(discard_dir))
+            del resp_discard
+            gc.collect()
+            for _ in range(20):
+                if not os.path.exists(discard_dir):
+                    break
+                await asyncio.sleep(0.01)
+            self.assertFalse(os.path.exists(discard_dir))
+
+            resp_full = await call_proxy_download()
+            full_dir = created_dirs[-1]
+            async with resp_full.response as body:
+                streamed = b"".join([c async for c in body])
+            self.assertEqual(streamed, payload)
+            self.assertFalse(os.path.exists(full_dir))
+
+            resp_abort = await call_proxy_download()
+            abort_dir = created_dirs[-1]
+            async with resp_abort.response as body:
+                async for chunk in body:
+                    self.assertGreater(len(chunk), 0)
+                    break
+            self.assertFalse(os.path.exists(abort_dir))
+
     async def test_shared_job_slots_caps_proxy_download_and_jobs_together(self):
         self.assertFalse(hasattr(download_job, "_download_limiter"))
 
@@ -2517,11 +2601,13 @@ class TestStreamTrackBodyWriteBatching(unittest.IsolatedAsyncioTestCase):
             async def _hang_readline():
                 await asyncio.sleep(5.0)
 
+            from miku.media.stream import CdnTimeoutError
+
             conn = CdnConnection(url, connect_timeout=0.03, read_timeout=None, pinned_ips=("93.184.216.34",))
             fake_reader = MagicMock()
             fake_reader.readline = AsyncMock(side_effect=_hang_readline)
             conn._reader = fake_reader
-            with self.assertRaises(TimeoutError):
+            with self.assertRaises(CdnTimeoutError):
                 await conn.read_response_headers()
             self.assertFalse(
                 dash_stream._dash_conn_bankable(object(), _resp(0, 7, 16, connection="keep-alive, close"), 8)

@@ -774,6 +774,7 @@
   function open(rawItems, startIndex, invoker, opts) {
     var normalized = normalizeItems(rawItems);
     if (!normalized.length) return;
+    var wasOpen = isOpen();
     ensureOverlay();
     items = normalized;
     if (opts && opts.label) {
@@ -782,10 +783,17 @@
       overlay.setAttribute("aria-label", t("Image viewer"));
     }
 
-    previousFocus = invoker || document.activeElement;
-    if (previousFocus === document.body && invoker) previousFocus = invoker;
+    if (!wasOpen) {
+      previousFocus = invoker || document.activeElement;
+      if (previousFocus === document.body && invoker) previousFocus = invoker;
+      inertEls = [];
+    } else if (
+      invoker &&
+      (!overlay || typeof overlay.contains !== "function" || !overlay.contains(invoker))
+    ) {
+      previousFocus = invoker;
+    }
 
-    inertEls = [];
     Array.prototype.forEach.call(document.body.children, function (el) {
       if (
         el === overlay ||
@@ -803,7 +811,9 @@
 
     overlay.classList.remove("hidden");
     overlay.classList.add("flex");
-    window.helpers?.registerOverlay?.(overlay);
+    if (!wasOpen) {
+      window.helpers?.registerOverlay?.(overlay);
+    }
     showIndex(Number(startIndex) || 0);
     if (closeBtn) closeBtn.focus();
   }
