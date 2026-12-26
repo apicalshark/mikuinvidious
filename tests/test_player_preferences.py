@@ -896,6 +896,97 @@ window.MikuPlayerUI.destroy();
 """
         self._run_node(script)
 
+    def test_setup_auto_next_bfcache_remount_syncs_switch_and_ended_listener(self):
+        player_js = PLAYER_JS.read_text(encoding="utf-8")
+        start = player_js.index("function setupAutoNext(")
+        end = player_js.index("\nfunction teardownMikuPlayerForBfcache(")
+        snippet = player_js[start:end]
+
+        script = f"""
+const assert = require("assert");
+const vm = require("vm");
+const {{ MockEl, createMockElement }} = require({str(DOM_MOCK_PATH)!r});
+
+const storage = {{ miku_autoplay_next: "1" }};
+const queueBtn = createMockElement("button");
+queueBtn.id = "watch-queue-autoplay";
+const video = createMockElement("video");
+video.loop = false;
+video.play = () => Promise.resolve();
+
+let upNextCalls = 0;
+const sandbox = {{
+  Number,
+  String,
+  Boolean,
+  URL,
+  URLSearchParams,
+  AUTOPLAY_STORAGE_KEY: "miku_autoplay_next",
+  playerStorageGet: (k) => (Object.prototype.hasOwnProperty.call(storage, k) ? storage[k] : null),
+  playerStorageSet: (k, v) => {{
+    storage[k] = String(v);
+  }},
+  document: {{
+    getElementById: (id) => (id === "watch-queue-autoplay" ? queueBtn : null),
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  }},
+  window: {{
+    current_vid: "BV1remount01",
+    idx: 0,
+    total_pages: 2,
+    ato: false,
+    is_live: false,
+    is_audio: false,
+    location: {{ href: "https://miku.example/video/BV1remount01:0", search: "" }},
+    helpers: {{
+      buildWatchUrl: (vid, opts) => `/video/${{vid}}:${{opts.idx}}?ato=1`,
+    }},
+    MikuPlayerUI: {{
+      consumeSleepTimerEnd: () => false,
+      hasAbLoop: () => false,
+      showUpNext: () => {{
+        upNextCalls += 1;
+        return true;
+      }},
+    }},
+  }},
+}};
+vm.runInNewContext({snippet!r}, sandbox);
+
+// 1. Mount with "1", flip storage to "0", remount
+sandbox.setupAutoNext(video);
+assert.strictEqual(queueBtn.getAttribute("aria-checked"), "true");
+
+storage.miku_autoplay_next = "0";
+sandbox.setupAutoNext(video);
+assert.strictEqual(queueBtn.getAttribute("aria-checked"), "false");
+
+video.dispatchEvent(new globalThis.Event("ended"));
+assert.strictEqual(upNextCalls, 0, "ended must not trigger showUpNext after remount disabled auto-next");
+
+queueBtn.dispatchEvent(new globalThis.Event("click"));
+assert.strictEqual(storage.miku_autoplay_next, "1");
+assert.strictEqual(queueBtn.getAttribute("aria-checked"), "true");
+
+// 2. Reverse transition: mount with "0", flip storage to "1", remount
+storage.miku_autoplay_next = "0";
+sandbox.setupAutoNext(video);
+assert.strictEqual(queueBtn.getAttribute("aria-checked"), "false");
+
+storage.miku_autoplay_next = "1";
+sandbox.setupAutoNext(video);
+assert.strictEqual(queueBtn.getAttribute("aria-checked"), "true");
+
+video.dispatchEvent(new globalThis.Event("ended"));
+assert.strictEqual(upNextCalls, 1, "ended must trigger showUpNext after remount enabled auto-next");
+
+queueBtn.dispatchEvent(new globalThis.Event("click"));
+assert.strictEqual(storage.miku_autoplay_next, "0");
+assert.strictEqual(queueBtn.getAttribute("aria-checked"), "false");
+"""
+        self._run_node(script)
+
 
 if __name__ == "__main__":
     unittest.main()

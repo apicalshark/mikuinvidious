@@ -3286,9 +3286,8 @@
         fresh.hidden = cur.hidden;
         cur.replaceWith(fresh);
         onSync?.();
-        if (onHydrated) {
-          onHydrated();
-        } else if (wasVisible && settingsOpen) {
+        onHydrated?.();
+        if (wasVisible && settingsOpen) {
           if (settingsMenu && !isAudio) positionSettingsMenu(viewName);
           if (hadFocus || !settingsList.contains(document.activeElement)) {
             visibleMenuItemsIn(settingsList)[0]?.focus?.();
@@ -3384,9 +3383,9 @@
 
     function openDanmakuSettingsSubView() {
       withMenus(() => {
-        const ctrl = getDanmakuSettingsCtrl();
-        ctrl?.ensureDesktopDanmakuSettingsSubView();
-        ctrl?.syncDanmakuSettingsPanels();
+        if (getDanmakuSettingsCtrl()?.openDesktopDanmakuSettingsSubView() && settingsOpen) {
+          switchMenuView("danmaku-settings");
+        }
       });
     }
 

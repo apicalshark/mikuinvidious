@@ -634,8 +634,9 @@ async def _build_nyaa_data(ssid, cache_key, *, prefetched_bg=_UNSET) -> tuple[di
         except Exception as e:
             print(f"[Bangumi] nyaa meta lookup failed for ss{ssid}: {type(e).__name__}: {e}")
             return None, False
-        meta = meta_data.get("media", {}) if meta_data else {}
-        raw_title = meta.get("title", "")
+        raw_media = meta_data.get("media") if isinstance(meta_data, dict) else None
+        title = raw_media.get("title") if isinstance(raw_media, dict) else None
+        raw_title = title if isinstance(title, str) else ""
 
     if not raw_title:
         return None, False

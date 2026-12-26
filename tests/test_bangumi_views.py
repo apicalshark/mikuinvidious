@@ -473,6 +473,49 @@ class BangumiNullFieldTests(unittest.IsolatedAsyncioTestCase):
                 get_meta_ok.assert_awaited_once()
                 self.assertEqual(data_fb["search_query"], "Upstream Fallback Title")
 
+    async def test_build_nyaa_data_handles_null_or_malformed_media_metadata(self):
+        for payload in (
+            {"media": None},
+            None,
+            ["not-a-dict"],
+            "not-a-dict",
+            {"media": "not-a-dict"},
+            {"media": {"title": None}},
+            {"media": {"title": 123}},
+        ):
+            with self.subTest(payload=payload):
+                get_meta_mock = AsyncMock(return_value=payload)
+                search_mock = AsyncMock(side_effect=AssertionError("should not call search_nyaa"))
+                with (
+                    patch.object(views_bangumi.shared, "cache_minutes", return_value=60),
+                    patch.object(views_bangumi.shared, "cache_get", AsyncMock(return_value=None)),
+                    patch.object(views_bangumi.shared, "cache_set", AsyncMock()),
+                    patch.object(views_bangumi, "search_nyaa", search_mock),
+                    patch.object(views_bangumi.bangumi.Bangumi, "get_meta", get_meta_mock),
+                ):
+                    data, cacheable = await views_bangumi._build_nyaa_data(42004, "nyaa:data:v1:42004")
+                self.assertIsNone(data)
+                self.assertFalse(cacheable)
+                search_mock.assert_not_awaited()
+
+    async def test_bangumi_nyaa_api_returns_200_empty_payload_when_media_is_null(self):
+        client = miku.app.app.test_client()
+        get_meta_mock = AsyncMock(return_value={"media": None})
+        search_mock = AsyncMock(side_effect=AssertionError("should not call search_nyaa"))
+        with (
+            patch.dict(views_bangumi.shared.appconf["site"], {"nyaa_bangumi": True}),
+            patch.object(views_bangumi.shared, "cache_minutes", return_value=60),
+            patch.object(views_bangumi.shared, "cache_mget", AsyncMock(return_value=(None, None))),
+            patch.object(views_bangumi.shared, "cache_set", AsyncMock()),
+            patch.object(views_bangumi, "search_nyaa", search_mock),
+            patch.object(views_bangumi.bangumi.Bangumi, "get_meta", get_meta_mock),
+        ):
+            resp = await client.get("/bangumi/api/nyaa/42005")
+        self.assertEqual(resp.status_code, 200)
+        body = await resp.get_json()
+        self.assertEqual(body, views_bangumi._empty_nyaa_payload())
+        search_mock.assert_not_awaited()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2158,5 +2158,55 @@ class TestLiveBackendPreference(unittest.IsolatedAsyncioTestCase):
         )
 
 
+class TestLiveRoomResponseValidation(unittest.IsolatedAsyncioTestCase):
+    async def test_get_room_play_info_guards_non_dict_and_invalid_room_id(self):
+        from miku.api.live import LiveRoom
+
+        for raw_resp in (None, [], "bad", 42):
+            with self.subTest(raw_resp=raw_resp):
+                room = LiveRoom(12345)
+                with patch("miku.api.live.Api.request", new=AsyncMock(return_value=raw_resp)):
+                    res = await room.get_room_play_info()
+                self.assertEqual(res, {})
+                self.assertIsNone(room._real_id)
+
+        for bad_room_id in (None, True, False, 0, -5, "12345"):
+            with self.subTest(bad_room_id=bad_room_id):
+                room = LiveRoom(12345)
+                with patch("miku.api.live.Api.request", new=AsyncMock(return_value={"room_id": bad_room_id})):
+                    res = await room.get_room_play_info()
+                self.assertEqual(res, {"room_id": bad_room_id})
+                self.assertIsNone(room._real_id)
+
+        room = LiveRoom(12345)
+        with patch("miku.api.live.Api.request", new=AsyncMock(return_value={"room_id": 987654})):
+            res = await room.get_room_play_info()
+        self.assertEqual(res, {"room_id": 987654})
+        self.assertEqual(room._real_id, 987654)
+
+    async def test_get_danmu_info_returns_empty_when_room_id_unresolved(self):
+        from miku.api.live import LiveRoom
+
+        for raw_resp in (None, [], "bad", {"room_id": True}):
+            with self.subTest(raw_resp=raw_resp):
+                room = LiveRoom(12345)
+                req_mock = AsyncMock(return_value=raw_resp)
+                with patch("miku.api.live.Api.request", new=req_mock):
+                    conf = await room.get_danmu_info()
+                self.assertEqual(conf, {})
+                self.assertEqual(req_mock.await_count, 1)
+
+    async def test_live_danmaku_connect_stops_early_when_room_id_unresolved(self):
+        for raw_resp in (None, [], "bad", {"room_id": 0}):
+            with self.subTest(raw_resp=raw_resp):
+                ld = LiveDanmaku(12345)
+                req_mock = AsyncMock(return_value=raw_resp)
+                with patch("miku.api.live.Api.request", new=req_mock):
+                    await ld.connect()
+                self.assertIsNone(ld._real_id)
+                self.assertEqual(ld.err_reason, "Invalid live room ID")
+                self.assertEqual(req_mock.await_count, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

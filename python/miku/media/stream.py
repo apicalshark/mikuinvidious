@@ -381,7 +381,10 @@ async def _http_connect_tunnel(
 
 
 async def _read_line(reader):
-    return await reader.readline()
+    try:
+        return await reader.readline()
+    except (ValueError, asyncio.LimitOverrunError) as exc:
+        raise CdnProtocolError(f"CDN response line exceeds buffer limit: {exc}") from exc
 
 
 class CdnResponse:
@@ -551,32 +554,35 @@ class CdnConnection:
         resp = CdnResponse()
         header_timeout = self._read_timeout if self._read_timeout is not None else self._connect_timeout
 
-        async with asyncio.timeout(header_timeout):
-            status_line = await _read_line(self._reader)
-            parts = status_line.strip().split(b" ", maxsplit=2)
-            if len(parts) < 2:
-                raise CdnProtocolError(f"Bad status line: {status_line!r}")
-            try:
-                resp.http_version = parts[0].decode("ascii")
-            except UnicodeDecodeError as e:
-                raise CdnProtocolError(f"Bad HTTP version: {parts[0]!r}") from e
-            try:
-                resp.status_code = int(parts[1])
-            except ValueError as e:
-                raise CdnProtocolError(f"Bad status code: {parts[1]!r}") from e
-            resp.reason = parts[2].decode(errors="replace") if len(parts) > 2 else ""
+        try:
+            async with asyncio.timeout(header_timeout):
+                status_line = await _read_line(self._reader)
+                parts = status_line.strip().split(b" ", maxsplit=2)
+                if len(parts) < 2:
+                    raise CdnProtocolError(f"Bad status line: {status_line!r}")
+                try:
+                    resp.http_version = parts[0].decode("ascii")
+                except UnicodeDecodeError as e:
+                    raise CdnProtocolError(f"Bad HTTP version: {parts[0]!r}") from e
+                try:
+                    resp.status_code = int(parts[1])
+                except ValueError as e:
+                    raise CdnProtocolError(f"Bad status code: {parts[1]!r}") from e
+                resp.reason = parts[2].decode(errors="replace") if len(parts) > 2 else ""
 
-            while True:
-                hline = await _read_line(self._reader)
-                if hline == b"":
-                    raise CdnProtocolError("Connection closed while reading headers")
-                if hline in (b"\r\n", b"\n"):
-                    break
-                colon = hline.find(b":")
-                if colon > 0:
-                    k = hline[:colon].decode("latin-1").strip()
-                    v = hline[colon + 1 :].strip().decode("latin-1").strip()
-                    resp.headers[k.lower()] = v
+                while True:
+                    hline = await _read_line(self._reader)
+                    if hline == b"":
+                        raise CdnProtocolError("Connection closed while reading headers")
+                    if hline in (b"\r\n", b"\n"):
+                        break
+                    colon = hline.find(b":")
+                    if colon > 0:
+                        k = hline[:colon].decode("latin-1").strip()
+                        v = hline[colon + 1 :].strip().decode("latin-1").strip()
+                        resp.headers[k.lower()] = v
+        except TimeoutError as e:
+            raise CdnTimeoutError("Response header read timeout") from e
 
         self._response = resp
         return resp
@@ -589,10 +595,15 @@ class CdnConnection:
         content_length = self._response.headers.get("content-length")
 
         if content_length is not None and str(content_length).strip() != "":
+            cl_str = str(content_length).strip()
+            if cl_str[:1] in ("+", "-"):
+                raise CdnProtocolError(f"Invalid Content-Length: {content_length!r}")
             try:
-                remaining = int(str(content_length).strip())
+                remaining = int(cl_str)
             except ValueError as e:
                 raise CdnProtocolError(f"Invalid Content-Length: {content_length!r}") from e
+            if remaining < 0:
+                raise CdnProtocolError(f"Invalid Content-Length: {content_length!r}")
             while remaining > 0:
                 try:
                     if self._read_timeout:
@@ -611,8 +622,11 @@ class CdnConnection:
         transfer_encoding = self._response.headers.get("transfer-encoding", "").lower()
         if transfer_encoding == "chunked":
             while True:
-                async with asyncio.timeout(self._read_timeout):
-                    line = await _read_line(self._reader)
+                try:
+                    async with asyncio.timeout(self._read_timeout):
+                        line = await _read_line(self._reader)
+                except TimeoutError as e:
+                    raise CdnTimeoutError("Read timeout on chunk size line") from e
                 if line == b"":
                     raise CdnProtocolError("Connection closed prematurely before receiving final chunk")
                 hex_len = line.strip().split(b";")[0].strip()
@@ -628,8 +642,11 @@ class CdnConnection:
                     raise CdnProtocolError(f"Bad chunk size: {hex_len!r}")
                 if chunk_size == 0:
                     while True:
-                        async with asyncio.timeout(self._read_timeout):
-                            trailer = await _read_line(self._reader)
+                        try:
+                            async with asyncio.timeout(self._read_timeout):
+                                trailer = await _read_line(self._reader)
+                        except TimeoutError as e:
+                            raise CdnTimeoutError("Read timeout on chunked trailer") from e
                         if trailer == b"":
                             raise CdnProtocolError("Connection closed prematurely while reading chunked trailers")
                         if trailer in (b"\r\n", b"\n"):
@@ -649,8 +666,11 @@ class CdnConnection:
                         raise CdnProtocolError("Truncated chunked body")
                     remaining -= len(chunk)
                     yield chunk
-                async with asyncio.timeout(self._read_timeout):
-                    await _read_line(self._reader)
+                try:
+                    async with asyncio.timeout(self._read_timeout):
+                        await _read_line(self._reader)
+                except TimeoutError as e:
+                    raise CdnTimeoutError("Read timeout on chunk terminator") from e
             return
 
         while True:

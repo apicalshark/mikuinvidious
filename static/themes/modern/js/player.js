@@ -4765,21 +4765,32 @@ function setupAutoNext(video) {
       initialAutoplay = Boolean(window.ato);
     }
   }
-  let autoplayEnabled = initialAutoplay;
+  const autoNextState = video._autoNextState || (video._autoNextState = { enabled: false });
+  autoNextState.enabled = initialAutoplay;
   const onAutoplayChange = (checked) => {
-    autoplayEnabled = Boolean(checked);
+    autoNextState.enabled = Boolean(checked);
     if (typeof playerStorageSet === "function") {
-      playerStorageSet(AUTOPLAY_STORAGE_KEY, autoplayEnabled ? "1" : "0");
+      playerStorageSet(AUTOPLAY_STORAGE_KEY, autoNextState.enabled ? "1" : "0");
     }
-    syncQueueSwitch(autoplayEnabled);
-    syncAutoplayLinks(autoplayEnabled);
+    syncQueueSwitch(autoNextState.enabled);
+    syncAutoplayLinks(autoNextState.enabled);
   };
-  if (queueAutoplayBtn && !queueAutoplayBtn.dataset.atoInit) {
-    queueAutoplayBtn.dataset.atoInit = "1";
-    queueAutoplayBtn.addEventListener("click", () => onAutoplayChange(!autoplayEnabled));
+  if (queueAutoplayBtn) {
+    queueAutoplayBtn._autoNextState = autoNextState;
+    queueAutoplayBtn._onAutoplayChange = onAutoplayChange;
+    if (!queueAutoplayBtn.dataset.atoInit) {
+      queueAutoplayBtn.dataset.atoInit = "1";
+      queueAutoplayBtn.addEventListener("click", () => {
+        const state = queueAutoplayBtn._autoNextState;
+        const handler = queueAutoplayBtn._onAutoplayChange;
+        if (state && typeof handler === "function") {
+          handler(!state.enabled);
+        }
+      });
+    }
   }
-  syncQueueSwitch(autoplayEnabled);
-  syncAutoplayLinks(autoplayEnabled);
+  syncQueueSwitch(autoNextState.enabled);
+  syncAutoplayLinks(autoNextState.enabled);
 
   const resolveNextTarget = () => {
     const vid = String(window.current_vid || "");
@@ -4943,7 +4954,7 @@ function setupAutoNext(video) {
         if (p && typeof p.catch === "function") p.catch(() => {});
         return;
       }
-      if (!autoplayEnabled) return;
+      if (!video._autoNextState?.enabled) return;
       const target = resolveNextTarget();
       if (!target || !target.url) return;
 

@@ -456,14 +456,25 @@ class Video:
         self._danmaku_pb_incomplete = False
         self._danmaku_pb_exceeded_limit = False
         duration = 0
-        cid_was_none = cid is None
         cid = await self._resolve_cid(page_index, cid)
-        if cid_was_none and isinstance(self._info, dict):
-            pages = self._info.get("pages")
-            if isinstance(pages, list) and page_index < len(pages) and isinstance(pages[page_index], dict):
-                duration = coerce_int(pages[page_index].get("duration"), 0, min_value=0)
+        info = self._info if isinstance(self._info, dict) else await self.get_info_cached()
+        if isinstance(info, dict):
+            pages = info.get("pages")
+            if isinstance(pages, list):
+                for page in pages:
+                    if isinstance(page, dict) and page.get("cid") == cid:
+                        duration = coerce_int(page.get("duration"), 0, min_value=0)
+                        break
+                if (
+                    duration <= 0
+                    and isinstance(page_index, int)
+                    and not isinstance(page_index, bool)
+                    and 0 <= page_index < len(pages)
+                    and isinstance(pages[page_index], dict)
+                ):
+                    duration = coerce_int(pages[page_index].get("duration"), 0, min_value=0)
             if duration <= 0:
-                duration = coerce_int(self._info.get("duration"), 0, min_value=0)
+                duration = coerce_int(info.get("duration"), 0, min_value=0)
         if duration <= 0:
             self._danmaku_pb_incomplete = True
             return []

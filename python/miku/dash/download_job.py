@@ -7,6 +7,7 @@ import shutil
 import tempfile
 import time
 import uuid
+import weakref
 from collections import deque
 from urllib.parse import urlparse
 
@@ -404,6 +405,36 @@ async def proxy_download(vid, idx, qual):
                     return Response("Mux failed", status=502)
                 actual_qn = int(video.get("id") or max_qn)
 
+        cleaned = False
+        loop = asyncio.get_running_loop()
+        delivery_task = asyncio.current_task()
+        finalizer = None
+
+        async def cleanup_async():
+            nonlocal cleaned
+            if cleaned:
+                return
+            cleaned = True
+            if delivery_task is not None:
+                delivery_task.remove_done_callback(cleanup_sync)
+            if finalizer is not None:
+                finalizer.detach()
+            await asyncio.shield(asyncio.to_thread(shutil.rmtree, tmpdir, ignore_errors=True))
+
+        def cleanup_sync(_task=None):
+            nonlocal cleaned
+            if cleaned:
+                return
+            cleaned = True
+            if delivery_task is not None:
+                delivery_task.remove_done_callback(cleanup_sync)
+            if finalizer is not None:
+                finalizer.detach()
+            if not loop.is_closed():
+                loop.run_in_executor(None, shutil.rmtree, tmpdir, True)
+            else:
+                shutil.rmtree(tmpdir, ignore_errors=True)
+
         async def generate():
             try:
                 f = await asyncio.to_thread(open, outpath, "rb")
@@ -416,9 +447,21 @@ async def proxy_download(vid, idx, qual):
                 finally:
                     await asyncio.to_thread(f.close)
             finally:
-                await asyncio.shield(asyncio.to_thread(shutil.rmtree, tmpdir, ignore_errors=True))
+                await cleanup_async()
 
-        resp = Response(generate())
+        class ProxyDownloadBody(IterableBody):
+            async def __aexit__(self, exc_type, exc_value, tb):
+                try:
+                    await super().__aexit__(exc_type, exc_value, tb)
+                finally:
+                    await cleanup_async()
+
+        gen = generate()
+        if delivery_task is not None:
+            delivery_task.add_done_callback(cleanup_sync)
+        finalizer = weakref.finalize(gen, cleanup_sync)
+
+        resp = Response(ProxyDownloadBody(gen))
         resp.headers["Content-Type"] = out_mime
         resp.headers["Content-Disposition"] = _build_content_disposition(vid, idx, actual_qn, ext=out_ext, title=title)
         resp.headers["X-Accel-Buffering"] = "no"

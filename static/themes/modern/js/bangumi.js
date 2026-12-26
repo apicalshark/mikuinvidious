@@ -72,13 +72,38 @@
           return response.json();
         })
         .then(function (data) {
-          var epTorrents = (data && data.ep_torrents) || {};
-          if (!data || (!data.sidebar_html && !Object.keys(epTorrents).length)) {
+          var epTorrents =
+            data &&
+            data.ep_torrents &&
+            typeof data.ep_torrents === "object" &&
+            !Array.isArray(data.ep_torrents)
+              ? data.ep_torrents
+              : {};
+          var hasSidebarHtml =
+            Boolean(data) && typeof data.sidebar_html === "string" && data.sidebar_html.length > 0;
+          var validEpTorrents = {};
+          var hasValidEpTorrents = false;
+          Object.keys(epTorrents).forEach(function (epNum) {
+            var rawTorrents = epTorrents[epNum];
+            if (!Array.isArray(rawTorrents)) return;
+            var filtered = rawTorrents.filter(function (item) {
+              return item !== null && typeof item === "object" && !Array.isArray(item);
+            });
+            if (filtered.length > 0) {
+              validEpTorrents[epNum] = filtered;
+              hasValidEpTorrents = true;
+            }
+          });
+          if (!data || (!hasSidebarHtml && !hasValidEpTorrents)) {
             showError();
             return;
           }
-          sidebarContainer.innerHTML = data.sidebar_html;
-          Object.keys(epTorrents).forEach(function (epNum) {
+          if (hasSidebarHtml) {
+            sidebarContainer.innerHTML = data.sidebar_html;
+          } else {
+            sidebarContainer.replaceChildren();
+          }
+          Object.keys(validEpTorrents).forEach(function (epNum) {
             var epEsc =
               typeof CSS !== "undefined" && typeof CSS.escape === "function"
                 ? CSS.escape(epNum)
@@ -94,7 +119,7 @@
               ? card.querySelector(".ep-nyaa-container")
               : document.getElementById("ep-nyaa-" + epNum);
             var contentPlaceholder = drawer ? drawer.querySelector(".ep-torrents-content") : null;
-            var torrents = epTorrents[epNum];
+            var torrents = validEpTorrents[epNum];
             if (!drawer || !contentPlaceholder || !torrents.length) return;
 
             drawer.classList.remove("hidden");

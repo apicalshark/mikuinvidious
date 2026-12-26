@@ -544,11 +544,18 @@
     }
 
     function ensureDesktopDanmakuSettingsSubView() {
-      if (!settingsList || isAudio) return;
+      if (!settingsList || isAudio) return null;
       const existing = settingsList.querySelector('[data-menu-view="danmaku-settings"]');
       if (existing) {
         populateDanmakuSettingsSubView(existing);
       }
+      return existing;
+    }
+
+    function openDesktopDanmakuSettingsSubView() {
+      const view = ensureDesktopDanmakuSettingsSubView();
+      syncDanmakuSettingsPanels();
+      return Boolean(view && !view.hidden);
     }
 
     function ensureMobileDanmakuSettingsBody() {
@@ -596,6 +603,7 @@
       syncDanmakuSettingsPanels,
       buildDanmakuSettingsBody,
       ensureDesktopDanmakuSettingsSubView,
+      openDesktopDanmakuSettingsSubView,
       ensureMobileDanmakuSettingsBody,
       ensureDefaultSettingsMenu,
     };
@@ -2189,7 +2197,7 @@
     let boostAudioCtx = null;
     let boostGainNode = null;
     let captionOffsetSec = 0;
-    const captionCueOriginals = new WeakMap();
+    const captionCueOriginals = new Map();
 
     const cachedBoost = boostGraphs.get(video);
     if (cachedBoost) {
@@ -2995,6 +3003,19 @@
 
     function destroy() {
       clearSleepTimer();
+      captionCueOriginals.forEach((orig, cue) => {
+        try {
+          if (cue.endTime < orig.startTime) {
+            cue.endTime = orig.endTime;
+            cue.startTime = orig.startTime;
+          } else {
+            cue.startTime = orig.startTime;
+            cue.endTime = orig.endTime;
+          }
+        } catch {}
+      });
+      captionOffsetSec = 0;
+      captionCueOriginals.clear();
       if (boostGainNode?.gain) {
         try {
           boostGainNode.gain.value = 1;

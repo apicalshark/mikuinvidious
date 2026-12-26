@@ -103,7 +103,11 @@ class LiveRoom:
             "curl": True,
         }
         resp = await Api(**api, credential=self.credential).update_params(**params).result
-        self._real_id = resp.get("room_id")
+        if not isinstance(resp, dict):
+            return {}
+        room_id = resp.get("room_id")
+        if isinstance(room_id, int) and not isinstance(room_id, bool) and room_id > 0:
+            self._real_id = room_id
         return resp
 
     async def get_room_id(self) -> int:
@@ -112,7 +116,10 @@ class LiveRoom:
         return self._real_id
 
     async def get_danmu_info(self, use_credential: bool = False) -> dict:
-        params = {"id": await self.get_room_id(), "type": 0, "web_location": "444.8"}
+        room_id = await self.get_room_id()
+        if not isinstance(room_id, int) or isinstance(room_id, bool) or room_id <= 0:
+            return {}
+        params = {"id": room_id, "type": 0, "web_location": "444.8"}
         api = {
             "url": "https://api.live.bilibili.com/xlive/web-room/v1/index/getDanmuInfo",
             "method": "GET",
@@ -363,6 +370,9 @@ class LiveDanmaku:
     async def connect(self) -> None:
         room = LiveRoom(self.room_display_id, credential=self.credential, real_room_id=self._real_id)
         self._real_id = await room.get_room_id()
+        if not isinstance(self._real_id, int) or isinstance(self._real_id, bool) or self._real_id <= 0:
+            self.err_reason = "Invalid live room ID"
+            return
         conf = await room.get_danmu_info(use_credential=self.use_credential)
         if not isinstance(conf, dict) or not isinstance(conf.get("token"), str):
             self.err_reason = "Invalid live danmaku configuration"
