@@ -350,8 +350,8 @@
       stage.style.opacity = "";
     }
     var multi = items.length > 1;
-    if (prevBtn) prevBtn.classList.toggle("hidden", !multi);
-    if (nextBtn) nextBtn.classList.toggle("hidden", !multi);
+    if (prevBtn) prevBtn.hidden = !multi;
+    if (nextBtn) nextBtn.hidden = !multi;
     if (counterEl) {
       counterEl.classList.toggle("hidden", !multi);
       if (multi) {
@@ -491,18 +491,20 @@
 
     prevBtn = document.createElement("button");
     prevBtn.type = "button";
+    prevBtn.hidden = true;
     prevBtn.setAttribute("data-lightbox-prev", "1");
     prevBtn.setAttribute("aria-label", t("Previous image"));
     prevBtn.className =
-      "hidden absolute left-4 top-1/2 -translate-y-1/2 z-20 inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary";
+      "absolute left-4 top-1/2 -translate-y-1/2 z-20 inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary";
     prevBtn.innerHTML = '<i class="icon ion-ios-arrow-back text-xl" aria-hidden="true"></i>';
 
     nextBtn = document.createElement("button");
     nextBtn.type = "button";
+    nextBtn.hidden = true;
     nextBtn.setAttribute("data-lightbox-next", "1");
     nextBtn.setAttribute("aria-label", t("Next image"));
     nextBtn.className =
-      "hidden absolute right-4 top-1/2 -translate-y-1/2 z-20 inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary";
+      "absolute right-4 top-1/2 -translate-y-1/2 z-20 inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary";
     nextBtn.innerHTML = '<i class="icon ion-ios-arrow-forward text-xl" aria-hidden="true"></i>';
 
     stage = document.createElement("div");

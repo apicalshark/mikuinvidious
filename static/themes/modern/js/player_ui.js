@@ -3483,6 +3483,7 @@
 
     function openContextMenu(clientX, clientY, invoker) {
       if (!contextMenuEl || !root) return;
+      closeDrawer(false);
       root.removeAttribute("data-idle");
       if (idleTimer) {
         clearTimeout(idleTimer);
@@ -4219,6 +4220,25 @@
       });
     }
 
+    function setPopupVisible(el, btn, open) {
+      el.classList[open ? "remove" : "add"]("opacity-0", "pointer-events-none", "scale-95");
+      el.classList[open ? "add" : "remove"]("opacity-100", "scale-100", "pointer-events-auto");
+      if (!open && typeof el.contains === "function" && el.contains(document.activeElement)) {
+        btn.focus?.();
+      }
+      el.inert = !open;
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+
+    function closeSiblingOverlays(keepShortcuts) {
+      closeDrawer(false);
+      if (!keepShortcuts && shortcutsOpen) closeShortcuts(false);
+      if (settingsOpen) closeSettings();
+      if (captionsOpen) closeCaptions();
+      if (chaptersOpen) closeChapters(false);
+      closeContextMenu(false);
+    }
+
     function openChapters() {
       if (!timelineData.chapters.length) return;
       if (isMobileViewport() && mobileSheet) {
@@ -4226,10 +4246,7 @@
         return;
       }
       if (!chaptersMenu || !chaptersBtn) return;
-      if (settingsOpen) closeSettings();
-      if (captionsOpen) closeCaptions();
-      if (shortcutsOpen) closeShortcuts(false);
-      closeContextMenu(false);
+      closeSiblingOverlays();
       showControls(false);
       syncActiveChapter(video.currentTime, false);
       chaptersMenu.classList.remove("hidden");
@@ -4273,17 +4290,12 @@
       if (!captionsMenu || !captionsBtn) return;
       withMenus(() => {
         getCaptionsMenuCtrl()?.buildCaptionsMenu();
-        if (settingsOpen) closeSettings();
-        if (chaptersOpen) closeChapters(false);
-        closeContextMenu(false);
+        closeSiblingOverlays(true);
         captionsMenuInvoker = null;
         showControls(false);
         syncCaptionsState();
         syncCaptionStyleUI();
-        captionsMenu.classList.remove("opacity-0", "pointer-events-none", "scale-95");
-        captionsMenu.classList.add("opacity-100", "scale-100", "pointer-events-auto");
-        captionsMenu.inert = false;
-        captionsBtn.setAttribute("aria-expanded", "true");
+        setPopupVisible(captionsMenu, captionsBtn, true);
         captionsOpen = true;
         switchCaptionsView("main");
       });
@@ -4295,16 +4307,7 @@
         return;
       }
       if (!captionsMenu || !captionsBtn) return;
-      captionsMenu.classList.add("opacity-0", "pointer-events-none", "scale-95");
-      captionsMenu.classList.remove("opacity-100", "scale-100", "pointer-events-auto");
-      if (
-        typeof captionsMenu.contains === "function" &&
-        captionsMenu.contains(document.activeElement)
-      ) {
-        captionsBtn.focus?.();
-      }
-      captionsMenu.inert = true;
-      captionsBtn.setAttribute("aria-expanded", "false");
+      setPopupVisible(captionsMenu, captionsBtn, false);
       captionsOpen = false;
       scheduleIdle();
     }
@@ -4315,20 +4318,14 @@
     }
 
     function finishOpenSettings() {
-      if (shortcutsOpen) closeShortcuts(false);
-      if (captionsOpen) closeCaptions();
-      if (chaptersOpen) closeChapters(false);
-      closeContextMenu(false);
+      closeSiblingOverlays();
       menuInvoker = null;
       showControls(false);
       syncSpeedMenu();
       syncDanmakuControls();
       syncLoopState();
       positionSettingsMenu("main");
-      settingsMenu.classList.remove("opacity-0", "pointer-events-none", "scale-95");
-      settingsMenu.classList.add("opacity-100", "scale-100", "pointer-events-auto");
-      settingsMenu.inert = false;
-      settingsBtn.setAttribute("aria-expanded", "true");
+      setPopupVisible(settingsMenu, settingsBtn, true);
       settingsOpen = true;
       switchMenuView("main");
     }
@@ -4356,16 +4353,7 @@
         closeMobileSheet();
       }
       if (!settingsMenu || !settingsBtn) return;
-      settingsMenu.classList.add("opacity-0", "pointer-events-none", "scale-95");
-      settingsMenu.classList.remove("opacity-100", "scale-100", "pointer-events-auto");
-      if (
-        typeof settingsMenu.contains === "function" &&
-        settingsMenu.contains(document.activeElement)
-      ) {
-        settingsBtn.focus?.();
-      }
-      settingsMenu.inert = true;
-      settingsBtn.setAttribute("aria-expanded", "false");
+      setPopupVisible(settingsMenu, settingsBtn, false);
       settingsOpen = false;
       scheduleIdle();
     }
@@ -4383,10 +4371,7 @@
     function openShortcuts() {
       if (shortcutsOpen) return;
       shortcutsOpen = true;
-      if (settingsOpen) closeSettings();
-      if (captionsOpen) closeCaptions();
-      if (chaptersOpen) closeChapters(false);
-      closeContextMenu(false);
+      closeSiblingOverlays(true);
       shortcutsInvoker = document.activeElement instanceof Element ? document.activeElement : null;
       showControls(false);
       scheduleIdle();
@@ -4542,8 +4527,13 @@
         getDanmakuListCtrl,
         isSettingsOpen: () => settingsOpen,
         closeSettings,
+        isCaptionsOpen: () => captionsOpen,
+        closeCaptions,
         isChaptersOpen: () => chaptersOpen,
         closeChapters,
+        isShortcutsOpen: () => shortcutsOpen,
+        closeShortcuts,
+        closeContextMenu,
         showControls,
         scheduleIdle,
         onDrawerStateChange: (open) => {
@@ -4574,7 +4564,7 @@
 
     function closeDrawer(restoreFocus) {
       fullscreenDrawerToken += 1;
-      if (drawerCtrl) {
+      if (drawerCtrl && drawerOpen) {
         drawerCtrl.close(restoreFocus);
         return;
       }
@@ -4605,7 +4595,7 @@
       setBtnLabel(fullscreenBtn, isFs ? I18n.t("Exit fullscreen") : I18n.t("Fullscreen"));
       const hasDrawerContent = Boolean(drawerCtrl?.hasReparented?.() || hasAnyDrawerSource());
       if (drawerToggleBtn) {
-        drawerToggleBtn.classList.toggle("hidden", !(isFs && hasDrawerContent));
+        drawerToggleBtn.hidden = !(isFs && hasDrawerContent);
       }
       if (isFs && hasDrawerContent) {
         const token = fullscreenDrawerToken;
@@ -4677,7 +4667,7 @@
       const act = isPipActive();
       const ap = act ? "true" : "false";
       if (pipBtn) {
-        pipBtn.classList.toggle("hidden", !sup);
+        pipBtn.hidden = !sup;
         setBtnLabel(pipBtn, I18n.t("Picture-in-Picture"));
         pipBtn.setAttribute("aria-pressed", ap);
       }
@@ -6130,42 +6120,25 @@
           trapTab(mobileSheet, getFocusables(mobileSheet));
           return;
         }
-        if (drawerOpen) {
-          if (e.key === "Escape") {
-            e.preventDefault();
+        if (drawerOpen && e.key === "Tab") {
+          trapTab(drawer, getDrawerFocusables());
+          return;
+        }
+        if (e.key === "Escape" && !e.defaultPrevented) {
+          let handled = true;
+          if (isContextMenuOpen()) closeContextMenu(true);
+          else if (settingsOpen || mobileSheetOpen) closeSettings();
+          else if (captionsOpen) closeCaptions();
+          else if (chaptersOpen) closeChapters(true);
+          else if (drawerOpen) {
             e.stopPropagation();
             closeDrawer(true);
+          } else if (cssFullscreen) exitCssFullscreen();
+          else handled = false;
+          if (handled) {
+            e.preventDefault();
             return;
           }
-          if (e.key === "Tab") {
-            trapTab(drawer, getDrawerFocusables());
-            return;
-          }
-        }
-        if (e.key === "Escape" && !e.defaultPrevented && isContextMenuOpen()) {
-          e.preventDefault();
-          closeContextMenu(true);
-          return;
-        }
-        if (e.key === "Escape" && !e.defaultPrevented && (settingsOpen || mobileSheetOpen)) {
-          e.preventDefault();
-          closeSettings();
-          return;
-        }
-        if (e.key === "Escape" && !e.defaultPrevented && captionsOpen) {
-          e.preventDefault();
-          closeCaptions();
-          return;
-        }
-        if (e.key === "Escape" && !e.defaultPrevented && chaptersOpen) {
-          e.preventDefault();
-          closeChapters(true);
-          return;
-        }
-        if (e.key === "Escape" && !e.defaultPrevented && cssFullscreen) {
-          e.preventDefault();
-          exitCssFullscreen();
-          return;
         }
         if (
           e.key === "?" &&
@@ -6515,25 +6488,20 @@
 
     document.addEventListener("fullscreenchange", syncFullscreenState, { signal });
     document.addEventListener("webkitfullscreenchange", syncFullscreenState, { signal });
-    video.addEventListener(
-      "enterpictureinpicture",
-      () => {
-        inPipCaptionHandoff = true;
+    function syncPipCaptionHandoff(nextPip) {
+      if (nextPip !== inPipCaptionHandoff) {
+        inPipCaptionHandoff = nextPip;
         applySubtitleTracks(primaryCaptionTrack, secondaryCaptionTrack);
-        syncPipState();
-      },
+      }
+      syncPipState();
+    }
+    video.addEventListener("enterpictureinpicture", () => syncPipCaptionHandoff(true), { signal });
+    video.addEventListener("leavepictureinpicture", () => syncPipCaptionHandoff(false), { signal });
+    video.addEventListener(
+      "webkitpresentationmodechanged",
+      () => syncPipCaptionHandoff(isPipActive()),
       { signal }
     );
-    video.addEventListener(
-      "leavepictureinpicture",
-      () => {
-        inPipCaptionHandoff = false;
-        applySubtitleTracks(primaryCaptionTrack, secondaryCaptionTrack);
-        syncPipState();
-      },
-      { signal }
-    );
-    video.addEventListener("webkitpresentationmodechanged", syncPipState, { signal });
     video.addEventListener(
       "emptied",
       () => {

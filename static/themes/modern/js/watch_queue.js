@@ -383,7 +383,7 @@
     if (typeof document.querySelectorAll === "function") {
       document.querySelectorAll("[data-queue-badge]").forEach(function (badge) {
         badge.textContent = String(count);
-        if (badge.classList) badge.classList.toggle("hidden", count === 0);
+        badge.hidden = count === 0;
       });
     }
 
@@ -466,7 +466,7 @@
       globalClearBtn.disabled = !hasItems;
     }
     if (globalPlayBtn) {
-      if (globalPlayBtn.classList) globalPlayBtn.classList.toggle("hidden", !hasItems);
+      globalPlayBtn.hidden = !hasItems;
       globalPlayBtn.disabled = !hasItems;
     }
     if (globalListEl && isGlobalPopoverOpen()) {

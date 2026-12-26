@@ -127,7 +127,7 @@
               ? card.querySelector("[data-ep-drawer-toggle]")
               : document.querySelector('[data-ep-drawer-toggle][aria-controls="' + epEsc + '"]');
             if (toggleBtn) {
-              toggleBtn.classList.remove("hidden");
+              toggleBtn.hidden = false;
             }
             if (countBadge) {
               countBadge.textContent = String(torrents.length);
@@ -733,13 +733,13 @@
 
     function syncVisibility() {
       if (toggleBtn.getAttribute("aria-expanded") === "true") {
-        toggleBtn.classList.remove("hidden");
+        toggleBtn.hidden = false;
         return;
       }
       var ch = Number(synopsisEl.clientHeight);
       var sh = Number(synopsisEl.scrollHeight);
       if (Number.isFinite(ch) && Number.isFinite(sh) && (ch > 0 || sh > 0)) {
-        toggleBtn.classList.toggle("hidden", sh <= ch + 1);
+        toggleBtn.hidden = sh <= ch + 1;
       }
     }
 

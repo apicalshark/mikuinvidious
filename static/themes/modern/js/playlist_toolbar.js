@@ -20,8 +20,26 @@
           ? activeItem.closest("[data-playlist-list]")
           : null;
       if (list && typeof list.scrollTop === "number" && typeof activeItem.offsetTop === "number") {
-        var targetTop =
-          activeItem.offsetTop - Math.max(0, (list.clientHeight - activeItem.offsetHeight) / 2);
+        var itemTop;
+        if (
+          typeof activeItem.getBoundingClientRect === "function" &&
+          typeof list.getBoundingClientRect === "function"
+        ) {
+          var listRect = list.getBoundingClientRect();
+          var itemRect = activeItem.getBoundingClientRect();
+          if (listRect && itemRect && listRect.height > 0 && itemRect.height > 0) {
+            itemTop = itemRect.top - listRect.top + list.scrollTop;
+          }
+        }
+        if (typeof itemTop !== "number") {
+          itemTop =
+            activeItem.offsetParent &&
+            activeItem.offsetParent !== list &&
+            typeof list.offsetTop === "number"
+              ? activeItem.offsetTop - list.offsetTop
+              : activeItem.offsetTop;
+        }
+        var targetTop = itemTop - Math.max(0, (list.clientHeight - activeItem.offsetHeight) / 2);
         list.scrollTop = Math.max(0, targetTop);
         return true;
       }
@@ -67,7 +85,7 @@
                 .toLowerCase()
             : "";
           if (clearBtn) {
-            clearBtn.classList.toggle("hidden", !query);
+            clearBtn.hidden = !query;
           }
           var panel = getActivePanel();
           var items = Array.prototype.slice.call(panel.querySelectorAll("[data-playlist-item]"));
@@ -152,6 +170,11 @@
 
         pl.addEventListener("miku:playlist-tab-change", applyFilter);
         window.helpers.scrollActivePlaylistItem(pl);
+        if (typeof requestAnimationFrame === "function") {
+          requestAnimationFrame(function () {
+            window.helpers.scrollActivePlaylistItem(pl);
+          });
+        }
       });
     },
   });

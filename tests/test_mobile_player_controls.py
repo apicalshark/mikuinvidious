@@ -995,6 +995,7 @@ const playerSrc = fs.readFileSync({str(player_js)!r}, "utf8");
 const fnStart = playerSrc.indexOf("function showAutoplayOverlay(");
 const fnEnd = playerSrc.indexOf("\\nfunction buildWatchHistoryPayload(");
 const showAutoplayOverlay = new Function("document", playerSrc.slice(fnStart, fnEnd) + "; return showAutoplayOverlay;")(document);
+video.paused = true;
 showAutoplayOverlay(video);
 if (autoplayOverlay.classList.contains("hidden") || !autoplayOverlay.classList.contains("flex") || !autoplayOverlay.classList.contains("backdrop-blur-xs")) {{
   throw new Error("Expected autoplayOverlay visible with flex and backdrop-blur-xs");

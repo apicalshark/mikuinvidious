@@ -531,6 +531,20 @@ video.dispatchEvent(new Event("leavepictureinpicture"));
 assert.strictEqual(trackZh.mode, "hidden");
 assert.strictEqual(stage.classList.contains("hidden"), false);
 
+// Safari PiP caption handoff via webkitpresentationmodechanged
+video.webkitPresentationMode = "picture-in-picture";
+video.dispatchEvent(new Event("webkitpresentationmodechanged"));
+assert.strictEqual(trackZh.mode, "showing", "Safari PiP entry must hand off captions to native TextTrack");
+assert.strictEqual(stage.classList.contains("hidden"), true, "Safari PiP entry must hide custom caption stage");
+video.webkitPresentationMode = "inline";
+video.dispatchEvent(new Event("webkitpresentationmodechanged"));
+assert.strictEqual(trackZh.mode, "hidden", "Safari PiP exit must return primary TextTrack to hidden");
+assert.strictEqual(stage.classList.contains("hidden"), false, "Safari PiP exit must restore custom caption stage");
+video.webkitPresentationMode = "fullscreen";
+video.dispatchEvent(new Event("webkitpresentationmodechanged"));
+assert.strictEqual(trackZh.mode, "hidden", "Non-PiP Safari presentation mode must keep custom stage active");
+assert.strictEqual(stage.classList.contains("hidden"), false);
+
 // Task 4: Timing offset shifts cue start/end from cached originals, collapses <=0 cues, trims partial negative cues, and resets cleanly
 inst.applyCaptionOffset(1.5);
 assert.strictEqual(zhCue.startTime, 6.5);

@@ -123,7 +123,8 @@
                                     <i class="icon ion-md-videocam" aria-hidden="true"></i>
                                 </a>
                             {% endif %}
-                            <div class="absolute inset-0 flex flex-col items-center justify-center gap-4 z-50 {{ 'bg-surface/65 dark:bg-black/75' if is_audio else 'bg-black/80' }} rounded-[inherit]"
+                            <div data-player-blocking-overlay
+                                 class="absolute inset-0 flex flex-col items-center justify-center gap-4 z-50 {{ 'bg-surface/65 dark:bg-black/75' if is_audio else 'bg-black/80' }} rounded-[inherit]"
                                  role="status">
                                 {{ m3_spinner() }}
                                 <p class="{{ 'text-on-surface-variant dark:text-white/60' if is_audio else 'text-white/50' }} text-sm tracking-widest uppercase">
@@ -653,8 +654,9 @@
                                        class="w-full h-8 rounded-full bg-surface-container text-xs text-on-surface placeholder:text-on-surface-variant/65 pl-8 pr-7 border border-outline-variant/30 focus:outline-none focus:border-primary transition-colors" />
                                 <button type="button"
                                         data-playlist-search-clear
+                                        hidden
                                         aria-label="{{ _('Clear') }}"
-                                        class="hidden absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface cursor-pointer">
+                                        class="absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface cursor-pointer">
                                     <i class="icon ion-ios-close text-base" aria-hidden="true"></i>
                                 </button>
                             </div>
@@ -689,7 +691,7 @@
                                     {% endif %}
                                 </div>
                                 <div data-playlist-list
-                                     class="max-h-[60vh] overflow-y-auto space-y-2 pr-1 custom-scrollbar">
+                                     class="relative max-h-[60vh] overflow-y-auto space-y-2 pr-1 custom-scrollbar">
                                     {% for v in vset %}
                                         {% if v is mapping %}
                                             {% set _raw_page = v.get('page') %}
@@ -730,7 +732,7 @@
                                     {% endif %}
                                 </div>
                                 <div data-playlist-list
-                                     class="max-h-[60vh] overflow-y-auto space-y-3 pr-1 custom-scrollbar">
+                                     class="relative max-h-[60vh] overflow-y-auto space-y-3 pr-1 custom-scrollbar">
                                     {% for sec in season['sections'] %}
                                         <div data-playlist-section class="space-y-1.5">
                                             {% if season["sections"]|length > 1 and sec["title"] %}
@@ -786,7 +788,7 @@
                                     {% endif %}
                                 </div>
                                 <div data-playlist-list
-                                     class="max-h-[60vh] overflow-y-auto space-y-3 pr-1 custom-scrollbar">
+                                     class="relative max-h-[60vh] overflow-y-auto space-y-3 pr-1 custom-scrollbar">
                                     {% for sec in bangumi_season['sections'] %}
                                         <div data-playlist-section class="space-y-1.5">
                                             {% set sec_label = _("Main episodes") if sec.get('is_main') else (sec.get('title') or _("Extras")) %}

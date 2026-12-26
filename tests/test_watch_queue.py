@@ -571,13 +571,16 @@ globalPopover.hidePopover = () => {{ popoverHidden = true; }};
 const globalList = new MockEl("div", [], "global-queue-list");
 const globalCount = new MockEl("span", [], "global-queue-count");
 const globalClear = new MockEl("button", ["hidden"], "global-queue-clear");
-const globalPlay = new MockEl("button", ["hidden"], "global-queue-play");
+const globalPlay = new MockEl("button", [], "global-queue-play");
+globalPlay.hidden = true;
 
 const desktopBtn = new MockEl("button", [], "desktop-queue-btn");
-const desktopBadge = new MockEl("span", ["hidden"], "desktop-queue-badge");
+const desktopBadge = new MockEl("span", [], "desktop-queue-badge");
+desktopBadge.hidden = true;
 desktopBadge.setAttribute("data-queue-badge", "");
 const mobileBtn = new MockEl("button", [], "mobile-queue-btn");
-const mobileBadge = new MockEl("span", ["hidden"], "mobile-queue-badge");
+const mobileBadge = new MockEl("span", [], "mobile-queue-badge");
+mobileBadge.hidden = true;
 mobileBadge.setAttribute("data-queue-badge", "");
 
 const byId = new Map([
@@ -634,10 +637,10 @@ const Q = win.MikuWatchQueue;
 
 // Empty state hides sidebar card, badges, and popover action buttons
 if (!sidebarCard.classList.contains("hidden")) throw new Error("Expected empty sidebar card hidden");
-if (!desktopBadge.classList.contains("hidden") || !mobileBadge.classList.contains("hidden")) {{
+if (!desktopBadge.hidden || !mobileBadge.hidden) {{
   throw new Error("Expected empty badges hidden");
 }}
-if (!globalPlay.classList.contains("hidden") || !globalClear.classList.contains("hidden")) {{
+if (!globalPlay.hidden || !globalClear.classList.contains("hidden")) {{
   throw new Error("Expected empty popover buttons hidden");
 }}
 
@@ -653,10 +656,10 @@ const openEvt = new Event("toggle");
 openEvt.newState = "open";
 globalPopover.dispatchEvent(openEvt);
 if (globalList.children.length !== 2) throw new Error("Expected 2 rows in global popover list after opening");
-if (desktopBadge.classList.contains("hidden") || desktopBadge.textContent !== "2") throw new Error("Expected desktop badge 2");
-if (mobileBadge.classList.contains("hidden") || mobileBadge.textContent !== "2") throw new Error("Expected mobile badge 2");
+if (desktopBadge.hidden || desktopBadge.textContent !== "2") throw new Error("Expected desktop badge 2");
+if (mobileBadge.hidden || mobileBadge.textContent !== "2") throw new Error("Expected mobile badge 2");
 if (desktopBtn.getAttribute("aria-label") !== "Watch Queue (2)") throw new Error("Expected desktop aria-label Watch Queue (2)");
-if (globalPlay.classList.contains("hidden") || globalClear.classList.contains("hidden")) throw new Error("Expected popover buttons visible");
+if (globalPlay.hidden || globalClear.classList.contains("hidden")) throw new Error("Expected popover buttons visible");
 
 // Play queue launches first item with ato=1, consumes it, hides popover, updates remaining count to 1
 const playClick = new Event("click");
@@ -670,7 +673,7 @@ if (Q.load().length !== 1 || desktopBadge.textContent !== "1") throw new Error("
 // Removing last item hides sidebar card and badges again
 Q.remove("BV1bb0000002");
 if (!sidebarCard.classList.contains("hidden")) throw new Error("Expected sidebar card hidden when emptied");
-if (!desktopBadge.classList.contains("hidden") || !mobileBadge.classList.contains("hidden")) throw new Error("Expected badges hidden when emptied");
+if (!desktopBadge.hidden || !mobileBadge.hidden) throw new Error("Expected badges hidden when emptied");
 
 // Cross-tab storage event updates sidebar card, popover, and badges
 store.set("miku_watch_queue_v1", JSON.stringify({{ version: 1, items: [{{ bvid: "BV1cc0000003", title: "Cross Tab", pic: "/proxy/pic/c.jpg" }}] }}));

@@ -682,6 +682,10 @@ class StreamRecoveryController {
   }
 
   _hideAutoplayOverlay() {
+    if (typeof hideAutoplayOverlay === "function") {
+      hideAutoplayOverlay();
+      return;
+    }
     if (typeof document === "undefined" || typeof document.getElementById !== "function") return;
     const autoplayOverlay = document.getElementById("autoplay-overlay");
     if (!autoplayOverlay) return;
@@ -3016,21 +3020,75 @@ class VodBufferController {
 }
 
 function showAutoplayOverlay(video) {
+  if (typeof document === "undefined" || typeof document.getElementById !== "function") return;
   const overlay = document.getElementById("autoplay-overlay");
   const btn = document.getElementById("autoplay-unlock-btn");
   if (!overlay || !btn) return;
 
+  const blockingOverlay =
+    typeof document.querySelector === "function"
+      ? document.querySelector("[data-player-blocking-overlay]")
+      : null;
+  if (
+    blockingOverlay &&
+    !blockingOverlay.hidden &&
+    !blockingOverlay.classList?.contains("hidden")
+  ) {
+    hideAutoplayOverlay();
+    return;
+  }
+
+  if (video && video.paused === false && !video.ended) {
+    hideAutoplayOverlay();
+    return;
+  }
+
+  if (typeof showAutoplayOverlay._cleanup === "function") {
+    const prev = showAutoplayOverlay._cleanup;
+    showAutoplayOverlay._cleanup = null;
+    prev();
+  }
   overlay.inert = false;
   overlay.classList.remove("hidden", "opacity-0", "pointer-events-none");
   overlay.classList.add("flex", "backdrop-blur-xs", "opacity-100", "pointer-events-auto");
 
+  if (video && typeof video.addEventListener === "function") {
+    const onPlaybackStart = () => {
+      hideAutoplayOverlay();
+    };
+    video.addEventListener("play", onPlaybackStart);
+    video.addEventListener("playing", onPlaybackStart);
+    showAutoplayOverlay._cleanup = () => {
+      if (typeof video.removeEventListener === "function") {
+        video.removeEventListener("play", onPlaybackStart);
+        video.removeEventListener("playing", onPlaybackStart);
+      }
+    };
+  }
+
   btn.onclick = (e) => {
-    e.stopPropagation();
-    overlay.inert = true;
-    overlay.classList.add("hidden", "opacity-0", "pointer-events-none");
-    overlay.classList.remove("flex", "backdrop-blur-xs", "opacity-100", "pointer-events-auto");
-    video.play().catch((err) => console.error("[Player] Manual play failed:", err));
+    if (e && typeof e.stopPropagation === "function") e.stopPropagation();
+    hideAutoplayOverlay();
+    if (video && typeof video.play === "function") {
+      Promise.resolve(video.play()).catch((err) =>
+        console.error("[Player] Manual play failed:", err)
+      );
+    }
   };
+}
+
+function hideAutoplayOverlay() {
+  if (typeof showAutoplayOverlay._cleanup === "function") {
+    const prev = showAutoplayOverlay._cleanup;
+    showAutoplayOverlay._cleanup = null;
+    prev();
+  }
+  if (typeof document === "undefined" || typeof document.getElementById !== "function") return;
+  const overlay = document.getElementById("autoplay-overlay");
+  if (!overlay) return;
+  overlay.inert = true;
+  overlay.classList.add("hidden", "opacity-0", "pointer-events-none");
+  overlay.classList.remove("flex", "backdrop-blur-xs", "opacity-100", "pointer-events-auto");
 }
 
 function buildWatchHistoryPayload(video, completedOverride) {
@@ -3300,7 +3358,7 @@ async function initMikuPlayer() {
     const partEl = controller.querySelector("[data-audio-part]");
     if (partEl && !partEl.textContent.trim() && window.media_meta.album) {
       partEl.textContent = window.media_meta.album;
-      partEl.classList.remove("hidden");
+      partEl.hidden = false;
     }
   }
 
@@ -3482,7 +3540,7 @@ async function initMikuPlayer() {
         },
         onFallback: playNativeFallback,
       });
-    } else {
+    } else if (currentSrc || video.querySelector?.("source")) {
       scheduleInitialSeek(video, initialStartTime);
       video.play().catch((error) => {
         if (error.name === "NotAllowedError") {

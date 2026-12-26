@@ -4150,6 +4150,141 @@ assert.deepStrictEqual(
 """
         assert_node_script(self, test_script)
 
+    def test_autoplay_overlay_dismisses_on_playback_events_and_cleans_up(self):
+        src = PLAYER_JS.read_text(encoding="utf-8")
+        fn_start = src.index("function showAutoplayOverlay(")
+        fn_end = src.index("\nfunction buildWatchHistoryPayload(", fn_start)
+        autoplay_slice = src[fn_start:fn_end]
+
+        rec_start = src.index("class StreamRecoveryController {")
+        rec_end = src.index("\nfunction showAutoplayOverlay(", rec_start)
+        # Extract only _hideAutoplayOverlay from StreamRecoveryController for delegation verification
+        self.assertIn("hideAutoplayOverlay()", src[rec_start:rec_end])
+        macros_tpl = Path("templates/macros.html").read_text(encoding="utf-8")
+        self.assertGreaterEqual(macros_tpl.count("data-player-blocking-overlay"), 2)
+
+        test_script = f"""
+const assert = require("assert");
+const vm = require("vm");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const overlay = new MockEl("div", ["hidden", "opacity-0", "pointer-events-none"], "autoplay-overlay");
+overlay.inert = true;
+const btn = new MockEl("button", [], "autoplay-unlock-btn");
+let blockingOverlay = null;
+
+const byId = new Map([
+  ["autoplay-overlay", overlay],
+  ["autoplay-unlock-btn", btn],
+]);
+const doc = {{
+  getElementById: (id) => byId.get(id) || null,
+  querySelector: (sel) => (sel === "[data-player-blocking-overlay]" ? blockingOverlay : null),
+}};
+
+const ctx = vm.createContext({{
+  document: doc,
+  console,
+  Promise,
+}});
+vm.runInContext({autoplay_slice!r}, ctx);
+
+function makeTrackedVideo(paused = true, ended = false) {{
+  const listeners = new Map();
+  let playCalls = 0;
+  return {{
+    paused,
+    ended,
+    listeners,
+    get playCalls() {{ return playCalls; }},
+    addEventListener(type, fn) {{
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+    }},
+    removeEventListener(type, fn) {{
+      listeners.get(type)?.delete(fn);
+    }},
+    dispatch(type) {{
+      for (const fn of Array.from(listeners.get(type) || [])) fn();
+    }},
+    play() {{
+      playCalls += 1;
+      this.paused = false;
+      return Promise.resolve();
+    }},
+  }};
+}}
+
+// 1. External `play` event dismisses overlay and cleans up listeners
+const v1 = makeTrackedVideo(true, false);
+ctx.showAutoplayOverlay(v1);
+assert.strictEqual(overlay.inert, false);
+assert.strictEqual(overlay.classList.contains("hidden"), false);
+assert.strictEqual(overlay.classList.contains("flex"), true);
+assert.strictEqual(v1.listeners.get("play").size, 1);
+assert.strictEqual(v1.listeners.get("playing").size, 1);
+
+v1.dispatch("play");
+assert.strictEqual(overlay.inert, true);
+assert.strictEqual(overlay.classList.contains("hidden"), true);
+assert.strictEqual(overlay.classList.contains("flex"), false);
+assert.strictEqual(overlay.classList.contains("backdrop-blur-xs"), false);
+assert.strictEqual(v1.listeners.get("play").size, 0, "play listener must be removed after dismissal");
+assert.strictEqual(v1.listeners.get("playing").size, 0, "playing listener must be removed after dismissal");
+
+// 2. External `playing` event also dismisses overlay
+ctx.showAutoplayOverlay(v1);
+assert.strictEqual(overlay.classList.contains("hidden"), false);
+v1.dispatch("playing");
+assert.strictEqual(overlay.classList.contains("hidden"), true);
+assert.strictEqual(v1.listeners.get("play").size, 0);
+assert.strictEqual(v1.listeners.get("playing").size, 0);
+
+// 3. Repeated showAutoplayOverlay calls replace prior listeners without leaking
+ctx.showAutoplayOverlay(v1);
+ctx.showAutoplayOverlay(v1);
+assert.strictEqual(v1.listeners.get("play").size, 1, "Duplicate play listeners must not accumulate");
+assert.strictEqual(v1.listeners.get("playing").size, 1, "Duplicate playing listeners must not accumulate");
+
+// 4. Clicking unlock button hides overlay, cleans up listeners, and calls video.play()
+let stopped = false;
+btn.onclick({{ stopPropagation() {{ stopped = true; }} }});
+assert.strictEqual(stopped, true);
+assert.strictEqual(overlay.classList.contains("hidden"), true);
+assert.strictEqual(v1.playCalls, 1);
+assert.strictEqual(v1.listeners.get("play").size, 0);
+
+// 5. Already-playing video does not show overlay
+const vPlaying = makeTrackedVideo(false, false);
+ctx.showAutoplayOverlay(vPlaying);
+assert.strictEqual(overlay.classList.contains("hidden"), true);
+assert.strictEqual(overlay.inert, true);
+assert.strictEqual(vPlaying.listeners.size, 0);
+
+// 6. Mock video without addEventListener does not throw
+ctx.showAutoplayOverlay({{ paused: true, ended: false, play: () => Promise.resolve() }});
+assert.strictEqual(overlay.classList.contains("hidden"), false);
+ctx.hideAutoplayOverlay();
+assert.strictEqual(overlay.classList.contains("hidden"), true);
+
+// 7. Visible blocking/resolving overlay suppresses autoplay overlay
+v1.paused = true;
+blockingOverlay = new MockEl("div", ["flex"]);
+blockingOverlay.hidden = false;
+ctx.showAutoplayOverlay(v1);
+assert.strictEqual(overlay.classList.contains("hidden"), true, "Autoplay overlay must not stack behind blocking/resolving overlay");
+assert.strictEqual(overlay.inert, true);
+assert.strictEqual(v1.listeners.get("play").size, 0);
+
+// Hidden blocking overlay does not suppress autoplay overlay
+blockingOverlay.hidden = true;
+ctx.showAutoplayOverlay(v1);
+assert.strictEqual(overlay.classList.contains("hidden"), false);
+ctx.hideAutoplayOverlay();
+blockingOverlay = null;
+"""
+        assert_node_script(self, test_script)
+
 
 if __name__ == "__main__":
     unittest.main()
