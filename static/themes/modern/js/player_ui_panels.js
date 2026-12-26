@@ -1197,29 +1197,28 @@
       const els = getElements();
       if (!els || !els.viewport || !els.spacer || !els.items) return;
       const total = filtered.length;
-      const scrollTop = els.viewport.scrollTop || 0;
-      const viewH = els.viewport.clientHeight || 288;
-      const overscan = 6;
-      const start = Math.max(0, Math.floor(scrollTop / DANMAKU_ROW_STRIDE) - overscan);
-      const end = Math.min(total, Math.ceil((scrollTop + viewH) / DANMAKU_ROW_STRIDE) + overscan);
+      const spacerHeight = total > 0 ? total * DANMAKU_ROW_STRIDE - DANMAKU_ROW_GAP : 0;
 
       if (total !== lastSpacerTotal) {
-        els.spacer.style.height =
-          (total > 0 ? total * DANMAKU_ROW_STRIDE - DANMAKU_ROW_GAP : 0) + "px";
+        els.spacer.style.height = spacerHeight + "px";
         lastSpacerTotal = total;
       }
 
       const datasetChanged = datasetVersion !== lastRenderedVersion;
-      if (!datasetChanged && start === lastRenderedStart && end === lastRenderedEnd) {
-        return;
-      }
-
-      lastRenderedVersion = datasetVersion;
-      lastRenderedStart = start;
-      lastRenderedEnd = end;
-
-      els.items.style.transform = `translateY(${start * DANMAKU_ROW_STRIDE}px)`;
       if (total === 0) {
+        els.viewport.scrollTop = 0;
+        els.items.style.transform = "translateY(0px)";
+        if (
+          !datasetChanged &&
+          lastRenderedStart === 0 &&
+          lastRenderedEnd === 0 &&
+          emptyEl?.parentNode === els.items
+        ) {
+          return;
+        }
+        lastRenderedVersion = datasetVersion;
+        lastRenderedStart = 0;
+        lastRenderedEnd = 0;
         for (const row of rowMap.values()) {
           if (row.parentNode === els.items) {
             els.items.removeChild(row);
@@ -1244,6 +1243,27 @@
         }
         return;
       }
+
+      const viewH = els.viewport.clientHeight || 288;
+      const maxScrollTop = Math.max(0, spacerHeight - viewH);
+      const rawScrollTop = els.viewport.scrollTop || 0;
+      const scrollTop = Math.min(Math.max(0, rawScrollTop), maxScrollTop);
+      if (rawScrollTop > maxScrollTop) {
+        els.viewport.scrollTop = scrollTop;
+      }
+      const overscan = 6;
+      const start = Math.max(0, Math.floor(scrollTop / DANMAKU_ROW_STRIDE) - overscan);
+      const end = Math.min(total, Math.ceil((scrollTop + viewH) / DANMAKU_ROW_STRIDE) + overscan);
+
+      if (!datasetChanged && start === lastRenderedStart && end === lastRenderedEnd) {
+        return;
+      }
+
+      lastRenderedVersion = datasetVersion;
+      lastRenderedStart = start;
+      lastRenderedEnd = end;
+
+      els.items.style.transform = `translateY(${start * DANMAKU_ROW_STRIDE}px)`;
 
       if (emptyEl && emptyEl.parentNode === els.items) {
         els.items.removeChild(emptyEl);
@@ -1323,6 +1343,9 @@
         filtered = allComments;
       }
       datasetVersion += 1;
+      if (els?.viewport) {
+        els.viewport.scrollTop = 0;
+      }
       if (els?.count) {
         els.count.textContent = String(filtered.length);
       }
@@ -1535,8 +1558,13 @@
       getDanmakuListCtrl,
       isSettingsOpen,
       closeSettings,
+      isCaptionsOpen,
+      closeCaptions,
       isChaptersOpen,
       closeChapters,
+      isShortcutsOpen,
+      closeShortcuts,
+      closeContextMenu,
       showControls,
       scheduleIdle,
       onDrawerStateChange,
@@ -1737,8 +1765,11 @@
       if (!drawer || !drawerToggleBtn || (typeof isFullscreen === "function" && !isFullscreen())) {
         return;
       }
-      if (isSettingsOpen()) closeSettings();
-      if (isChaptersOpen()) closeChapters(false);
+      if (isSettingsOpen?.()) closeSettings?.();
+      if (isCaptionsOpen?.()) closeCaptions?.();
+      if (isChaptersOpen?.()) closeChapters?.(false);
+      if (isShortcutsOpen?.()) closeShortcuts?.(false);
+      closeContextMenu?.(false);
       mountContent(panelKey);
       drawer.classList.remove("hidden");
       drawer.classList.add("flex");

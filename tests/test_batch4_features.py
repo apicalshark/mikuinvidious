@@ -577,7 +577,7 @@ const items = section.querySelectorAll("[data-playlist-item]");
 if (!items[0].classList.contains("hidden") || items[1].classList.contains("hidden") || !items[2].classList.contains("hidden")) {{
   throw new Error("Expected only Beta Chorus visible after filter");
 }}
-if (clearBtn.classList.contains("hidden")) throw new Error("Expected clear button visible");
+if (clearBtn.hidden) throw new Error("Expected clear button visible");
 
 // Filter with no matches -> empty state shown
 searchInput.value = "zzzz";
@@ -605,6 +605,71 @@ jumpBtn.click();
 if (scrolledItem !== "Beta Chorus") {{
   throw new Error("Expected jump-to-current to scroll Beta Chorus, got " + scrolledItem);
 }}
+"""
+        assert_node_script(self, script)
+
+    def test_playlist_scroll_relative_offset_and_video_template_relative(self):
+        video_tpl = (TPL_DIR / "video.html").read_text(encoding="utf-8")
+        list_tags = video_tpl.split("data-playlist-list")
+        self.assertEqual(len(list_tags), 4, "Expected 3 [data-playlist-list] containers in video.html")
+        for chunk in list_tags[1:]:
+            snippet = chunk[:160]
+            self.assertIn("relative", snippet, f"Expected relative class on [data-playlist-list]: {snippet!r}")
+
+        script = f"""
+const assert = require("assert");
+const fs = require("fs");
+const vm = require("vm");
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+const doc = new EventTarget();
+doc.readyState = "complete";
+globalThis.document = doc;
+globalThis.window = {{ matchMedia: () => ({{ matches: false }}) }};
+globalThis.I18n = {{ t: (s) => s }};
+
+vm.runInThisContext(fs.readFileSync({str(JS_DIR / "_helpers.js")!r}, "utf8"));
+vm.runInThisContext(fs.readFileSync({str(JS_DIR / "playlist_toolbar.js")!r}, "utf8"));
+
+// Case 1: getBoundingClientRect() path with non-zero page offset (list starts at y=600)
+const container = new MockEl("div");
+const list = new MockEl("div");
+list.setAttribute("data-playlist-list", "1");
+list.clientHeight = 300;
+list.scrollTop = 100;
+list.offsetTop = 600;
+list.getBoundingClientRect = () => ({{ top: 600, height: 300 }});
+
+const activeItem = new MockEl("a");
+activeItem.setAttribute("data-playlist-item", "1");
+activeItem.setAttribute("aria-current", "page");
+activeItem.offsetHeight = 60;
+activeItem.offsetTop = 1000;
+activeItem.offsetParent = container;
+// Visually at y=900 while list.top=600 and list.scrollTop=100 => itemTop relative to list = 400
+// Centered target = 400 - (300 - 60) / 2 = 280
+activeItem.getBoundingClientRect = () => ({{ top: 900, height: 60 }});
+
+list.appendChild(activeItem);
+container.appendChild(list);
+
+assert.strictEqual(window.helpers.scrollActivePlaylistItem(container), true);
+assert.strictEqual(list.scrollTop, 280, "Expected rect-based centered scrollTop=280 without page offset overshoot");
+
+// Case 2: active item near top clamps scrollTop to 0
+list.scrollTop = 50;
+activeItem.getBoundingClientRect = () => ({{ top: 570, height: 60 }});
+assert.strictEqual(window.helpers.scrollActivePlaylistItem(container), true);
+assert.strictEqual(list.scrollTop, 0, "Expected scrollTop clamped to 0 near top");
+
+// Case 3: offsetTop fallback when getBoundingClientRect is absent and offsetParent !== list
+activeItem.getBoundingClientRect = undefined;
+list.getBoundingClientRect = undefined;
+list.scrollTop = 0;
+list.offsetTop = 600;
+activeItem.offsetTop = 1000; // 400px inside list => centered = 280
+assert.strictEqual(window.helpers.scrollActivePlaylistItem(container), true);
+assert.strictEqual(list.scrollTop, 280, "Expected offsetParent fallback to subtract list.offsetTop");
 """
         assert_node_script(self, script)
 

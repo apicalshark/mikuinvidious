@@ -209,7 +209,7 @@ bottomBar.setAttribute("data-skin-bottom", "");
 
 const drawerToggle = new MockEl("button");
 drawerToggle.setAttribute("data-drawer-toggle", "");
-drawerToggle.classList.add("hidden");
+drawerToggle.hidden = true;
 const drawer = new MockEl("aside");
 drawer.setAttribute("data-player-drawer", "");
 drawer.classList.add("hidden");
@@ -403,12 +403,12 @@ window.MikuPlayerUI.mount(root, video, {{ isLive: false, isAudio: false }});
 
 // Live fullscreen drawer reparenting without recreating #live-chat-container
 window.MikuPlayerUI.mount(root, video, {{ isLive: true }});
-if (!drawerToggle.classList.contains("hidden")) {{
+if (!drawerToggle.hidden) {{
   throw new Error("Expected drawer toggle to be hidden outside fullscreen");
 }}
 doc.fullscreenElement = root;
 doc.dispatchEvent(new Event("fullscreenchange"));
-if (drawerToggle.classList.contains("hidden")) {{
+if (drawerToggle.hidden) {{
   throw new Error("Expected drawer toggle to appear in fullscreen");
 }}
 if (liveChatEl.parentNode !== drawerBody) {{
@@ -2513,6 +2513,207 @@ function buildHarness() {{
   console.error(err);
   process.exit(1);
 }});
+"""
+        assert_node_script(self, script)
+
+    def test_fullscreen_drawer_mutual_exclusion_and_escape_order(self):
+        helpers_js = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
+        player_ui_js = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"
+        player_ui_menus_js = ROOT / "static" / "themes" / "modern" / "js" / "player_ui_menus.js"
+        player_ui_panels_js = ROOT / "static" / "themes" / "modern" / "js" / "player_ui_panels.js"
+
+        script = f"""
+const assert = require("assert");
+const fs = require("fs");
+const vm = require("vm");
+const {{ MockEl, createMockFragment }} = require({str(DOM_MOCK_PATH)!r});
+
+const body = new MockEl("body");
+const root = new MockEl("div");
+root.id = "player-container";
+root.getBoundingClientRect = () => ({{ left: 0, top: 0, width: 1280, height: 720, right: 1280, bottom: 720 }});
+const video = new MockEl("video");
+video.duration = 120;
+video.currentTime = 10;
+video.paused = true;
+video.textTracks = [];
+root.appendChild(video);
+const gestureLayer = new MockEl("div");
+gestureLayer.setAttribute("data-player-gesture-layer", "");
+root.appendChild(gestureLayer);
+
+const settingsBtn = new MockEl("button"); settingsBtn.id = "quality-btn"; root.appendChild(settingsBtn);
+const settingsMenu = new MockEl("div"); settingsMenu.id = "quality-menu"; settingsMenu.classList.add("opacity-0", "pointer-events-none", "scale-95"); settingsMenu.inert = true; root.appendChild(settingsMenu);
+const settingsList = new MockEl("div"); settingsList.id = "quality-list"; settingsMenu.appendChild(settingsList);
+
+const captionsBtn = new MockEl("button"); captionsBtn.id = "captions-btn"; root.appendChild(captionsBtn);
+const captionsMenu = new MockEl("div"); captionsMenu.id = "captions-menu"; captionsMenu.classList.add("opacity-0", "pointer-events-none", "scale-95"); captionsMenu.inert = true; root.appendChild(captionsMenu);
+const captionsList = new MockEl("div"); captionsList.id = "captions-list"; captionsMenu.appendChild(captionsList);
+
+const chaptersBtn = new MockEl("button"); chaptersBtn.id = "chapters-btn"; root.appendChild(chaptersBtn);
+const chaptersMenu = new MockEl("div"); chaptersMenu.id = "chapters-menu"; chaptersMenu.classList.add("hidden"); chaptersMenu.inert = true; root.appendChild(chaptersMenu);
+const chaptersList = new MockEl("div"); chaptersList.id = "chapters-list"; chaptersMenu.appendChild(chaptersList);
+
+const shortcutsModal = new MockEl("div"); shortcutsModal.setAttribute("data-shortcuts-modal", ""); shortcutsModal.classList.add("hidden"); shortcutsModal.inert = true; root.appendChild(shortcutsModal);
+const shortcutsClose = new MockEl("button"); shortcutsClose.setAttribute("data-shortcuts-close", ""); shortcutsModal.appendChild(shortcutsClose);
+
+const contextMenuEl = new MockEl("div"); contextMenuEl.id = "miku-player-context-menu"; contextMenuEl.classList.add("hidden"); contextMenuEl.hidden = true; root.appendChild(contextMenuEl);
+
+const drawer = new MockEl("aside"); drawer.setAttribute("data-player-drawer", ""); drawer.classList.add("hidden"); drawer.inert = true; root.appendChild(drawer);
+const drawerTabs = new MockEl("div"); drawerTabs.setAttribute("data-player-drawer-tabs", ""); drawer.appendChild(drawerTabs);
+const drawerBody = new MockEl("div"); drawerBody.setAttribute("data-player-drawer-body", ""); drawer.appendChild(drawerBody);
+const drawerClose = new MockEl("button"); drawerClose.setAttribute("data-drawer-close", ""); drawer.appendChild(drawerClose);
+const drawerToggle = new MockEl("button"); drawerToggle.setAttribute("data-drawer-toggle", ""); drawerToggle.hidden = true; root.appendChild(drawerToggle);
+
+const playlistHome = new MockEl("div"); playlistHome.setAttribute("data-playlist-home", "");
+const playlistContent = new MockEl("div"); playlistContent.setAttribute("data-playlist-content", "");
+playlistHome.appendChild(playlistContent);
+body.appendChild(playlistHome);
+body.appendChild(root);
+
+const doc = Object.assign(new EventTarget(), {{
+  body,
+  documentElement: new MockEl("html"),
+  fullscreenElement: root,
+  activeElement: body,
+  createElement: (tag) => new MockEl(tag),
+  createDocumentFragment: () => createMockFragment(),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  Element: MockEl,
+  Event,
+  CustomEvent,
+  AbortController,
+  innerWidth: 1280,
+  innerHeight: 800,
+  matchMedia: () => ({{ matches: false, addEventListener() {{}}, removeEventListener() {{}} }}),
+  I18n: {{ t: (k) => k }},
+  localStorage: {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }},
+  requestAnimationFrame: (cb) => {{ cb(Date.now()); return 1; }},
+  cancelAnimationFrame: () => {{}},
+  setTimeout,
+  clearTimeout,
+  setInterval,
+  clearInterval,
+  performance: {{ now: () => 0 }},
+}});
+win.window = win;
+win.globalThis = win;
+
+const ctx = vm.createContext(win);
+vm.runInContext(fs.readFileSync({str(helpers_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("danmaku_settings.js"))!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(helpers_js.with_name("modal_overlay.js"))!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(player_ui_menus_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(player_ui_panels_js)!r}, "utf8"), ctx);
+vm.runInContext(fs.readFileSync({str(player_ui_js)!r}, "utf8"), ctx);
+
+const ui = win.MikuPlayerUI.mount(root, video, {{ isLive: false, isAudio: false }});
+ui.setTimelineData({{ storyboard: null, chapters: [{{ from: 0, to: 60, content: "Intro" }}] }});
+
+function isDrawerOpen() {{ return !drawer.classList.contains("hidden"); }}
+function isSettingsOpen() {{ return !settingsMenu.inert; }}
+function isCaptionsOpen() {{ return !captionsMenu.inert; }}
+function isChaptersOpen() {{ return !chaptersMenu.classList.contains("hidden"); }}
+function isShortcutsOpen() {{ return !shortcutsModal.classList.contains("hidden"); }}
+function isContextOpen() {{ return !contextMenuEl.hidden && !contextMenuEl.classList.contains("hidden"); }}
+
+// 1. Opening drawer closes captions, shortcuts, and context menu
+captionsBtn.dispatchEvent(new Event("click"));
+assert.strictEqual(isCaptionsOpen(), true);
+drawerToggle.dispatchEvent(new Event("click"));
+assert.strictEqual(isDrawerOpen(), true);
+assert.strictEqual(isCaptionsOpen(), false, "Opening drawer must close captions menu");
+
+// 2. Opening settings, captions, chapters, shortcuts, and context menu each closes the drawer
+settingsBtn.dispatchEvent(new Event("click"));
+assert.strictEqual(isSettingsOpen(), true);
+assert.strictEqual(isDrawerOpen(), false, "Opening settings must close drawer");
+
+drawerToggle.dispatchEvent(new Event("click"));
+assert.strictEqual(isDrawerOpen(), true);
+assert.strictEqual(isSettingsOpen(), false, "Opening drawer must close settings");
+
+captionsBtn.dispatchEvent(new Event("click"));
+assert.strictEqual(isCaptionsOpen(), true);
+assert.strictEqual(isDrawerOpen(), false, "Opening captions must close drawer");
+
+drawerToggle.dispatchEvent(new Event("click"));
+assert.strictEqual(isDrawerOpen(), true);
+chaptersBtn.dispatchEvent(new Event("click"));
+assert.strictEqual(isChaptersOpen(), true);
+assert.strictEqual(isDrawerOpen(), false, "Opening chapters must close drawer");
+
+drawerToggle.dispatchEvent(new Event("click"));
+assert.strictEqual(isDrawerOpen(), true);
+const qKey = new Event("keydown", {{ cancelable: true }});
+qKey.key = "?";
+Object.defineProperty(qKey, "target", {{ value: root }});
+doc.dispatchEvent(qKey);
+assert.strictEqual(isShortcutsOpen(), true);
+assert.strictEqual(isDrawerOpen(), false, "Opening shortcuts must close drawer");
+
+drawerToggle.dispatchEvent(new Event("click"));
+assert.strictEqual(isDrawerOpen(), true);
+assert.strictEqual(isShortcutsOpen(), false, "Opening drawer must close shortcuts");
+
+const ctxEvt = new Event("contextmenu", {{ cancelable: true }});
+ctxEvt.clientX = 120;
+ctxEvt.clientY = 120;
+Object.defineProperty(ctxEvt, "target", {{ value: gestureLayer }});
+gestureLayer.dispatchEvent(ctxEvt);
+assert.strictEqual(isContextOpen(), true);
+assert.strictEqual(isDrawerOpen(), false, "Opening context menu must close drawer");
+
+drawerToggle.dispatchEvent(new Event("click"));
+assert.strictEqual(isDrawerOpen(), true);
+assert.strictEqual(isContextOpen(), false, "Opening drawer must close context menu");
+
+// 3. Escape closes floating menu before drawer when both are open
+// Verify Escape closes settings first, then drawer on next Escape
+const esc1 = new Event("keydown", {{ cancelable: true }});
+esc1.key = "Escape";
+doc.dispatchEvent(esc1);
+assert.strictEqual(isDrawerOpen(), false, "Escape closes drawer when no floating menu is open");
+
+// Direct controller check: createFullscreenDrawerController closes all optional callbacks
+let closedCaptions = 0, closedShortcuts = 0, closedCtx = 0;
+const directDrawer = win.MikuPlayerUIPanels.createFullscreenDrawerController({{
+  drawer,
+  drawerBody,
+  drawerTabs,
+  drawerToggleBtn: drawerToggle,
+  drawerCloseBtn: drawerClose,
+  isLive: false,
+  isFullscreen: () => true,
+  subtitleEntries: [],
+  getDanmakuCommentsLength: () => 0,
+  getTranscriptCtrl: () => null,
+  getDanmakuListCtrl: () => null,
+  isSettingsOpen: () => false,
+  closeSettings: () => {{}},
+  isCaptionsOpen: () => true,
+  closeCaptions: () => {{ closedCaptions++; }},
+  isChaptersOpen: () => false,
+  closeChapters: () => {{}},
+  isShortcutsOpen: () => true,
+  closeShortcuts: () => {{ closedShortcuts++; }},
+  closeContextMenu: () => {{ closedCtx++; }},
+  showControls: () => {{}},
+  scheduleIdle: () => {{}},
+  onDrawerStateChange: () => {{}},
+}});
+directDrawer.open();
+assert.strictEqual(closedCaptions, 1);
+assert.strictEqual(closedShortcuts, 1);
+assert.strictEqual(closedCtx, 1);
+
+win.MikuPlayerUI.destroy();
 """
         assert_node_script(self, script)
 

@@ -1725,6 +1725,119 @@ assert.strictEqual(viewport.scrollTop, 648, "syncFollow must use 36px stride");
 """
         assert_node_script(self, script)
 
+    def test_danmaku_list_filter_resets_scroll_and_clamps_stale_offset(self):
+        script = f"""
+const assert = require("assert");
+const fs = require("fs");
+const vm = require("vm");
+const {{ MockEl, createMockFragment }} = require({str(Path("tests/js/dom_mock.js").resolve())!r});
+
+const body = new MockEl("body");
+const card = new MockEl("div"); card.id = "danmaku-list-card";
+const toggle = new MockEl("button"); toggle.id = "danmaku-list-toggle"; card.appendChild(toggle);
+const bodyEl = new MockEl("div"); bodyEl.id = "danmaku-list-body"; bodyEl.classList.add("hidden"); card.appendChild(bodyEl);
+const countEl = new MockEl("span"); countEl.id = "danmaku-list-count"; card.appendChild(countEl);
+const searchEl = new MockEl("input"); searchEl.id = "danmaku-list-search"; bodyEl.appendChild(searchEl);
+const viewport = new MockEl("div"); viewport.id = "danmaku-list-viewport"; viewport.clientHeight = 288; viewport.scrollTop = 0; bodyEl.appendChild(viewport);
+const spacer = new MockEl("div"); spacer.id = "danmaku-list-spacer"; viewport.appendChild(spacer);
+const items = new MockEl("div"); items.id = "danmaku-list-items"; spacer.appendChild(items);
+body.appendChild(card);
+
+const doc = Object.assign(new EventTarget(), {{
+  body,
+  createElement: (tag) => new MockEl(tag),
+  createDocumentFragment: () => createMockFragment(),
+  getElementById: (id) => body.querySelector("#" + id),
+  querySelector: (sel) => body.querySelector(sel),
+  querySelectorAll: (sel) => body.querySelectorAll(sel),
+}});
+
+const win = Object.assign(new EventTarget(), {{
+  document: doc,
+  Element: MockEl,
+  Event,
+  AbortController,
+  I18n: {{ t: (k) => k }},
+  helpers: {{ formatDuration: (s) => String(s) }},
+  requestAnimationFrame: (cb) => {{ cb(Date.now()); return 1; }},
+  cancelAnimationFrame: () => {{}},
+  setTimeout: (cb) => {{ cb(); return 1; }},
+  clearTimeout: () => {{}},
+}});
+win.window = win;
+win.globalThis = win;
+
+const ctx = vm.createContext(win);
+vm.runInContext(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"), ctx);
+
+const ctrl = win.MikuPlayerUIPanels.createDanmakuListController({{
+  video: {{ currentTime: 0, duration: 1000 }},
+  signal: new AbortController().signal,
+  isLive: false,
+  isAudio: false,
+  canSeek: () => true,
+  formatTime: (s) => String(s),
+  updateScrubberVisual() {{}},
+  copyText() {{}},
+  showHud() {{}},
+  blockKeyword() {{}},
+}});
+ctrl.init();
+ctrl.toggleDesktop();
+
+const comments = Array.from({{ length: 1000 }}, (_, i) => ({{
+  time: i,
+  text: i < 3 ? "rare_needle_" + i : "common_comment_" + i,
+  mode: "rtl",
+}}));
+ctrl.setComments(comments);
+
+// Scroll deep into the 1000-item list
+viewport.scrollTop = 10800;
+ctrl.renderWindow();
+assert.ok(items.children.length > 0);
+
+// 1. Filter to 3 matches -> scrollTop resets to 0 and all 3 rows render at translateY(0px)
+searchEl.value = "rare_needle";
+searchEl.dispatchEvent(new Event("input"));
+assert.strictEqual(viewport.scrollTop, 0, "Filter update must reset scrollTop to 0");
+assert.strictEqual(items.style.transform, "translateY(0px)");
+assert.strictEqual(items.children.length, 3, "All 3 filtered rows must render");
+
+// 2. Direct renderWindow() call with stale scrollTop clamps to valid range instead of rendering 0 rows
+viewport.scrollTop = 10800;
+ctrl.renderWindow();
+assert.strictEqual(viewport.scrollTop, 0, "Stale scrollTop must be clamped when list is shorter than viewport");
+assert.strictEqual(items.style.transform, "translateY(0px)");
+assert.strictEqual(items.children.length, 3);
+
+// 3. Filter to 0 matches after scrolling -> empty message renders at translateY(0px) with scrollTop=0
+searchEl.value = "";
+searchEl.dispatchEvent(new Event("input"));
+viewport.scrollTop = 10800;
+ctrl.renderWindow();
+searchEl.value = "no_such_danmaku_xyz";
+searchEl.dispatchEvent(new Event("input"));
+assert.strictEqual(viewport.scrollTop, 0, "Empty filter must reset scrollTop to 0");
+assert.strictEqual(items.style.transform, "translateY(0px)", "Empty message must sit at translateY(0px)");
+assert.strictEqual(items.children.length, 1);
+assert.strictEqual(items.children[0].textContent, "No matching danmaku");
+
+// 4. Clearing filter restores full list at top
+searchEl.value = "";
+searchEl.dispatchEvent(new Event("input"));
+assert.strictEqual(viewport.scrollTop, 0);
+assert.strictEqual(countEl.textContent, "1000");
+assert.ok(items.children.length > 0);
+
+// 5. setComments while collapsed still resets scrollTop
+viewport.scrollTop = 9000;
+ctrl.toggleDesktop(); // collapse
+ctrl.setComments(comments.slice(0, 5));
+assert.strictEqual(viewport.scrollTop, 0, "setComments while collapsed must reset scrollTop");
+"""
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()

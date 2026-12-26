@@ -1205,15 +1205,15 @@ vm.runInContext(fs.readFileSync({str(bangumi_js)!r}, "utf8"), ctx);
 doc.dispatchEvent(new Event("DOMContentLoaded"));
 
 // 1. Short synopsis hides toggle button; resizing into overflow reveals it
-assert.strictEqual(synToggle.classList.contains("hidden"), true, "Short synopsis should hide toggle");
+assert.strictEqual(synToggle.hidden, true, "Short synopsis should hide toggle");
 synText.scrollHeight = 160;
 win.dispatchEvent(new Event("resize"));
-assert.strictEqual(synToggle.classList.contains("hidden"), false, "Overflowing synopsis after resize should reveal toggle");
+assert.strictEqual(synToggle.hidden, false, "Overflowing synopsis after resize should reveal toggle");
 synToggle.dispatchEvent(new Event("click"));
 assert.strictEqual(synToggle.getAttribute("aria-expanded"), "true");
 synText.scrollHeight = 80;
 win.dispatchEvent(new Event("resize"));
-assert.strictEqual(synToggle.classList.contains("hidden"), false, "Expanded synopsis toggle must remain visible");
+assert.strictEqual(synToggle.hidden, false, "Expanded synopsis toggle must remain visible");
 
 // 2. 51 episodes ascending -> "1–50", "51"; descending -> "51–2", "1"
 let pills = rangeContainer.querySelectorAll("button[data-ep-range]");
