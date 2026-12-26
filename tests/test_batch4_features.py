@@ -510,7 +510,7 @@ const searchInput = new MockEl("input");
 searchInput.setAttribute("data-playlist-search", "1");
 const clearBtn = new MockEl("button");
 clearBtn.setAttribute("data-playlist-search-clear", "1");
-clearBtn.classList.add("hidden");
+clearBtn.hidden = true;
 const reverseBtn = new MockEl("button");
 reverseBtn.setAttribute("data-playlist-reverse", "1");
 reverseBtn.setAttribute("aria-pressed", "false");
@@ -577,7 +577,7 @@ const items = section.querySelectorAll("[data-playlist-item]");
 if (!items[0].classList.contains("hidden") || items[1].classList.contains("hidden") || !items[2].classList.contains("hidden")) {{
   throw new Error("Expected only Beta Chorus visible after filter");
 }}
-if (clearBtn.classList.contains("hidden")) throw new Error("Expected clear button visible");
+if (clearBtn.hidden) throw new Error("Expected clear button visible");
 
 // Filter with no matches -> empty state shown
 searchInput.value = "zzzz";
@@ -586,8 +586,8 @@ if (emptyEl.classList.contains("hidden")) throw new Error("Expected empty state 
 
 // Clear button restores all
 clearBtn.click();
-if (items.some((i) => i.classList.contains("hidden")) || !emptyEl.classList.contains("hidden")) {{
-  throw new Error("Expected clear button to restore all items");
+if (items.some((i) => i.classList.contains("hidden")) || !emptyEl.classList.contains("hidden") || !clearBtn.hidden) {{
+  throw new Error("Expected clear button to restore all items and hide itself");
 }}
 
 // Reverse order preserves section heading at index 0

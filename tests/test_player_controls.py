@@ -209,7 +209,7 @@ bottomBar.setAttribute("data-skin-bottom", "");
 
 const drawerToggle = new MockEl("button");
 drawerToggle.setAttribute("data-drawer-toggle", "");
-drawerToggle.classList.add("hidden");
+drawerToggle.hidden = true;
 const drawer = new MockEl("aside");
 drawer.setAttribute("data-player-drawer", "");
 drawer.classList.add("hidden");
@@ -403,12 +403,12 @@ window.MikuPlayerUI.mount(root, video, {{ isLive: false, isAudio: false }});
 
 // Live fullscreen drawer reparenting without recreating #live-chat-container
 window.MikuPlayerUI.mount(root, video, {{ isLive: true }});
-if (!drawerToggle.classList.contains("hidden")) {{
+if (!drawerToggle.hidden) {{
   throw new Error("Expected drawer toggle to be hidden outside fullscreen");
 }}
 doc.fullscreenElement = root;
 doc.dispatchEvent(new Event("fullscreenchange"));
-if (drawerToggle.classList.contains("hidden")) {{
+if (drawerToggle.hidden) {{
   throw new Error("Expected drawer toggle to appear in fullscreen");
 }}
 if (liveChatEl.parentNode !== drawerBody) {{
@@ -2515,6 +2515,67 @@ function buildHarness() {{
 }});
 """
         assert_node_script(self, script)
+
+    def test_player_inline_flex_controls_use_native_hidden_attribute(self):
+        from bs4 import BeautifulSoup
+
+        env = create_template_env(
+            autoescape=True,
+            filters={"date": lambda s: str(s), "ugc_season": extract_ugc_season},
+        )
+        tpl = env.get_template("themes/modern/video.html")
+        base_ctx = {
+            "vid": "BV1xx411c7mD",
+            "vinfo": {
+                "bvid": "BV1xx411c7mD",
+                "title": "Concert",
+                "pic": "https://i0.hdslb.com/pic.jpg",
+                "desc": "Desc",
+                "pubdate": 1700000000,
+                "tname": "Music",
+                "stat": {"view": 100, "like": 10, "coin": 5, "favorite": 3, "share": 1},
+                "owner": {"mid": 1, "name": "Miku", "face": "https://i0.hdslb.com/f.jpg"},
+            },
+            "vset": [{"page": 1, "part": "P1", "duration": 100}],
+            "idx": 0,
+            "is_live": False,
+            "is_audio": False,
+            "is_progressive_audio": False,
+            "ato": False,
+            "vtags": [],
+            "vrelated": [],
+            "supported_src": [{"quality": 80, "ext": ".mp4", "new_description": "1080P"}],
+            "asset_version": "1",
+            "i18n_catalog": {},
+            "locale": "en",
+            "csp_nonce": "nonce",
+            "vcomments": {"page": {"count": 0}, "replies": []},
+            "site_url": "http://localhost:8000",
+        }
+
+        video_soup = BeautifulSoup(tpl.render(**base_ctx), "html.parser")
+        drawer_toggle = video_soup.select_one("[data-drawer-toggle]")
+        self.assertIsNotNone(drawer_toggle)
+        self.assertTrue(drawer_toggle.has_attr("hidden"))
+        self.assertNotIn("hidden", drawer_toggle.get("class") or [])
+        self.assertIn("inline-flex", drawer_toggle.get("class") or [])
+
+        audio_soup = BeautifulSoup(tpl.render(**{**base_ctx, "is_audio": True}), "html.parser")
+        audio_part = audio_soup.select_one("[data-audio-part]")
+        self.assertIsNotNone(audio_part)
+        self.assertTrue(audio_part.has_attr("hidden"))
+        self.assertNotIn("hidden", audio_part.get("class") or [])
+        self.assertIn("inline-flex", audio_part.get("class") or [])
+
+        video_tpl = (ROOT / "templates" / "themes" / "modern" / "video.html").read_text(encoding="utf-8")
+        clear_idx = video_tpl.index("data-playlist-search-clear")
+        clear_tag = video_tpl[clear_idx : video_tpl.index(">", clear_idx) + 1]
+        self.assertRegex(clear_tag, r"\bhidden\b")
+        self.assertNotRegex(clear_tag, r'class="[^"]*\bhidden\b[^"]*\binline-flex\b')
+
+        player_ui_src = PLAYER_UI_JS.read_text(encoding="utf-8")
+        self.assertIn("drawerToggleBtn.hidden = !(isFs && hasDrawerContent);", player_ui_src)
+        self.assertIn("pipBtn.hidden = !sup;", player_ui_src)
 
 
 if __name__ == "__main__":

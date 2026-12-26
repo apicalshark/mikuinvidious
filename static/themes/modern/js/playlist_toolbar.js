@@ -67,7 +67,7 @@
                 .toLowerCase()
             : "";
           if (clearBtn) {
-            clearBtn.classList.toggle("hidden", !query);
+            clearBtn.hidden = !query;
           }
           var panel = getActivePanel();
           var items = Array.prototype.slice.call(panel.querySelectorAll("[data-playlist-item]"));

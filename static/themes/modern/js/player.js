@@ -3300,7 +3300,7 @@ async function initMikuPlayer() {
     const partEl = controller.querySelector("[data-audio-part]");
     if (partEl && !partEl.textContent.trim() && window.media_meta.album) {
       partEl.textContent = window.media_meta.album;
-      partEl.classList.remove("hidden");
+      partEl.hidden = false;
     }
   }
 
