@@ -532,7 +532,8 @@ def _extract_live_candidates(play_data, *, cdn_route: str | None = None) -> tupl
     """Return (flv_candidates, hls_candidates) ordered with gotcha route synthesis."""
     flv_avc: list[str] = []
     flv_hevc: list[str] = []
-    hls_raw: list[str] = []
+    hls_fmp4: list[str] = []
+    hls_ts: list[str] = []
     for s in _extract_streams(play_data):
         if not isinstance(s, dict):
             continue
@@ -544,19 +545,20 @@ def _extract_live_candidates(play_data, *, cdn_route: str | None = None) -> tupl
             if not isinstance(f, dict):
                 continue
             fname = f.get("format_name", "")
-            if pname == "http_hls" and fname == "fmp4":
+            if pname == "http_hls" and fname in ("fmp4", "ts"):
+                target = hls_fmp4 if fname == "fmp4" else hls_ts
                 mu = f.get("master_url")
                 if isinstance(mu, str) and mu:
-                    hls_raw.append(mu)
+                    target.append(mu)
                 hls_avc, hls_hevc = _extract_codec_ladder(f)
-                hls_raw.extend(hls_avc or hls_hevc)
+                target.extend(hls_avc or hls_hevc)
             elif pname == "http_stream" and fname == "flv":
                 c_avc, c_hevc = _extract_codec_ladder(f)
                 flv_avc.extend(c_avc)
                 flv_hevc.extend(c_hevc)
     route = cdn_route if cdn_route is not None else _get_live_cdn_route()
     flv_cands = expand_live_url_candidates(flv_avc or flv_hevc, preferred_route=route)
-    hls_cands = expand_live_url_candidates(hls_raw, preferred_route=route)
+    hls_cands = expand_live_url_candidates(hls_fmp4 + hls_ts, preferred_route=route)
     return flv_cands, hls_cands
 
 
@@ -598,13 +600,13 @@ async def _build_live_room_data(
     except Exception:
         fallback_attempts = (
             (
-                (live.LiveProtocol.HLS, live.LiveFormat.FMP4),
+                (live.LiveProtocol.HLS, live.LiveFormat.HLS),
                 (live.LiveProtocol.FLV, live.LiveFormat.FLV),
             )
             if use_hls
             else (
                 (live.LiveProtocol.FLV, live.LiveFormat.FLV),
-                (live.LiveProtocol.HLS, live.LiveFormat.FMP4),
+                (live.LiveProtocol.HLS, live.LiveFormat.HLS),
             )
         )
         try:
@@ -689,7 +691,7 @@ async def _build_live_room_data(
 
             if not cands and live_format in (None, "hls"):
                 q_data = await room.get_room_play_info_v2(
-                    live_protocol=live.LiveProtocol.HLS, live_format=live.LiveFormat.FMP4, live_qn=wrapped_qn
+                    live_protocol=live.LiveProtocol.HLS, live_format=live.LiveFormat.HLS, live_qn=wrapped_qn
                 )
                 _, hls_cands = _extract_live_candidates(q_data, cdn_route=cdn_route)
                 hls_master = hls_cands[0] if hls_cands else None
