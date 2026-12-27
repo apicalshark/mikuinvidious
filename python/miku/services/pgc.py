@@ -13,7 +13,7 @@ import miku.state as shared
 from miku.core.singleflight import SingleflightGroup
 
 _PGC_SEASON_URL = "https://api.bilibili.com/pgc/view/web/season"
-_EPISODE_FIELDS = ("id", "bvid", "cid", "title", "long_title", "cover", "duration")
+_EPISODE_FIELDS = ("id", "aid", "bvid", "cid", "title", "long_title", "cover", "duration")
 _STAT_FIELDS = ("views", "likes", "coins", "favorites", "share")
 
 _pgc_season_sf: SingleflightGroup[PgcSeasonResult] = SingleflightGroup()

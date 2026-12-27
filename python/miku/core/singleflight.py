@@ -15,108 +15,6 @@ from typing import Any, TypeVar
 T = TypeVar("T")
 
 
-class Singleflight[T]:
-    """Coalesces concurrent async operations for the same key."""
-
-    def __init__(self) -> None:
-        self._inflight: dict[Any, list] = {}
-        self._lock = asyncio.Lock()
-
-    async def execute(
-        self,
-        key: Any,
-        fn: Callable[[], Awaitable[T]],
-        *,
-        precheck: Callable[[], tuple[bool, Any]] | None = None,
-        on_result: Callable[[T], None] | None = None,
-    ) -> T:
-        """Execute `fn()` for `key` or await in-flight execution if one is running."""
-        async with self._lock:
-            if precheck is not None:
-                hit, cached_value = precheck()
-                if hit:
-                    return cached_value
-            entry = self._inflight.get(key)
-            if entry is None:
-                loop = asyncio.get_running_loop()
-                fut = loop.create_future()
-                self._inflight[key] = [fut, 0]
-                is_owner = True
-            else:
-                entry[1] += 1
-                fut = entry[0]
-                is_owner = False
-
-        if not is_owner:
-            try:
-                return await asyncio.shield(fut)
-            except BaseException:
-                cur = self._inflight.get(key)
-                if cur is not None and cur[0] is fut and cur[1] > 0:
-                    cur[1] -= 1
-                raise
-
-        try:
-            result = await fn()
-        except asyncio.CancelledError:
-            self._settle(
-                key,
-                fut,
-                ok=False,
-                payload=RuntimeError(f"Singleflight operation for key {key!r} cancelled"),
-            )
-            raise
-        except BaseException as exc:
-            self._settle(key, fut, ok=False, payload=exc)
-            raise
-        else:
-            self._settle(key, fut, ok=True, payload=result, on_live=on_result)
-            return result
-
-    def _settle(
-        self,
-        key: Any,
-        fut: asyncio.Future,
-        ok: bool,
-        payload: Any,
-        *,
-        on_live: Callable[[T], None] | None = None,
-    ) -> None:
-        """Settle joiners and clean up state iff fut is still the live entry."""
-        entry = self._inflight.get(key)
-        if entry is not None and entry[0] is fut:
-            del self._inflight[key]
-            if ok and on_live is not None:
-                try:
-                    on_live(payload)
-                except BaseException as exc:
-                    if entry[1] and not fut.done():
-                        fut.set_exception(exc)
-                    raise
-            if entry[1] and not fut.done():
-                if ok:
-                    fut.set_result(payload)
-                else:
-                    fut.set_exception(payload)
-
-    def is_in_flight(self, key: Any) -> bool:
-        """Check whether an operation for `key` is currently executing."""
-        return key in self._inflight
-
-    @property
-    def in_flight_count(self) -> int:
-        """Number of distinct operations currently in flight."""
-        return len(self._inflight)
-
-    def clear(self) -> None:
-        """Clear all in-flight tracking and settle any waiting joiners."""
-        entries = list(self._inflight.items())
-        self._inflight.clear()
-        for key, (fut, waiters) in entries:
-            if waiters and not fut.done():
-                fut.set_exception(RuntimeError(f"Singleflight cleared for key {key!r}"))
-
-
 @dataclass(slots=True)
 class _InflightEntry[T]:
     task: asyncio.Task[T]
@@ -161,18 +59,30 @@ class SingleflightGroup[T]:
         fn: Callable[[], Awaitable[T]],
         *,
         cancel_on_empty: bool | None = None,
+        precheck: Callable[[], tuple[bool, Any]] | None = None,
+        on_result: Callable[[T], None] | None = None,
     ) -> T:
+        if precheck is not None:
+            hit, cached_value = precheck()
+            if hit:
+                return cached_value
+
         loop = asyncio.get_running_loop()
         entries = self._entries(loop)
         tasks = self._tasks(loop)
         entry = entries.get(key)
         if entry is None:
+            created_entry: _InflightEntry[T] | None = None
 
             async def _run() -> T:
-                return await fn()
+                result = await fn()
+                if on_result is not None and created_entry is not None and entries.get(key) is created_entry:
+                    on_result(result)
+                return result
 
             task = asyncio.create_task(_run())
             entry = _InflightEntry(task=task)
+            created_entry = entry
             entries[key] = entry
             tasks.add(task)
 

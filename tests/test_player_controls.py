@@ -2516,6 +2516,311 @@ function buildHarness() {{
 """
         assert_node_script(self, script)
 
+    def test_lazy_menu_open_cancellation_and_slider_pointer_drag_recovery(self):
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ MockEl, createMockElement }} = require({str(DOM_MOCK_PATH)!r});
+
+function buildEnv(deferScripts) {{
+  const doc = new globalThis.EventTarget();
+  doc.body = new MockEl("body");
+  doc.activeElement = doc.body;
+  doc.createElement = (tag) => createMockElement(tag);
+  doc.createElementNS = (_ns, tag) => createMockElement(tag);
+  doc.createDocumentFragment = () => new MockEl("fragment");
+  doc.getElementById = (id) => doc.body.querySelector("#" + id);
+  doc.querySelector = (sel) => doc.body.querySelector(sel);
+  doc.querySelectorAll = (sel) => doc.body.querySelectorAll(sel);
+
+  const root = createMockElement("div");
+  root.setAttribute("data-player-ui-menus-src", "/static/themes/modern/dist/js/player_ui_menus.min.js");
+  root.setAttribute("data-player-ui-panels-src", "/static/themes/modern/dist/js/player_ui_panels.min.js");
+  const video = createMockElement("video");
+  video.duration = 200;
+  video.currentTime = 20;
+  video.volume = 0.5;
+  video.muted = false;
+  video.paused = false;
+  video.textTracks = [];
+  video.play = () => Promise.resolve();
+  video.pause = () => {{}};
+
+  const gestureLayer = createMockElement("div");
+  gestureLayer.setAttribute("data-player-gesture-layer", "");
+  const captionsBtn = createMockElement("button");
+  captionsBtn.id = "captions-btn";
+  const captionsMenu = createMockElement("div");
+  captionsMenu.id = "captions-menu";
+  captionsMenu.className = "opacity-0 pointer-events-none scale-95";
+  const captionsList = createMockElement("div");
+  captionsList.id = "captions-list";
+  captionsMenu.appendChild(captionsList);
+
+  const settingsBtn = createMockElement("button");
+  settingsBtn.id = "quality-btn";
+  const settingsMenu = createMockElement("div");
+  settingsMenu.id = "quality-menu";
+  settingsMenu.className = "opacity-0 pointer-events-none scale-95";
+  const settingsList = createMockElement("div");
+  settingsList.id = "quality-list";
+  settingsMenu.appendChild(settingsList);
+
+  const contextMenuEl = createMockElement("div");
+  contextMenuEl.id = "miku-player-context-menu";
+  contextMenuEl.hidden = true;
+
+  const statsOverlay = createMockElement("div");
+  statsOverlay.setAttribute("data-stats-overlay", "");
+  statsOverlay.className = "hidden";
+  const mobileStatsSwitch = createMockElement("button");
+  mobileStatsSwitch.setAttribute("data-mobile-stats-switch", "");
+
+  const lockBtn = createMockElement("button");
+  lockBtn.setAttribute("data-lock-btn", "");
+
+  const scrubber = createMockElement("div");
+  scrubber.setAttribute("data-scrubber", "");
+  scrubber.getBoundingClientRect = () => ({{ left: 0, width: 200, top: 0, bottom: 20, right: 200, height: 20 }});
+  const volumeSlider = createMockElement("div");
+  volumeSlider.setAttribute("data-volume-slider", "");
+  volumeSlider.getBoundingClientRect = () => ({{ left: 0, width: 100, top: 0, bottom: 20, right: 100, height: 20 }});
+
+  const transcriptToggle = createMockElement("button");
+  transcriptToggle.id = "transcript-toggle";
+  const transcriptPanel = createMockElement("div");
+  transcriptPanel.id = "transcript-panel";
+  transcriptPanel.className = "hidden";
+
+  for (const el of [
+    video,
+    gestureLayer,
+    captionsBtn,
+    captionsMenu,
+    settingsBtn,
+    settingsMenu,
+    contextMenuEl,
+    statsOverlay,
+    mobileStatsSwitch,
+    lockBtn,
+    scrubber,
+    volumeSlider,
+  ]) {{
+    root.appendChild(el);
+  }}
+  doc.body.appendChild(root);
+  doc.body.appendChild(transcriptToggle);
+  doc.body.appendChild(transcriptPanel);
+
+  const pendingLoads = [];
+  const win = new globalThis.EventTarget();
+  win.innerWidth = 1280;
+  win.innerHeight = 720;
+  win.I18n = {{ t: (k) => k }};
+  win.location = {{ href: "https://miku.example/video/BV1test", pathname: "/video/BV1test", search: "" }};
+  win.localStorage = {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }};
+  win.requestAnimationFrame = (cb) => setTimeout(cb, 0);
+  win.cancelAnimationFrame = (id) => clearTimeout(id);
+  win.helpers = {{
+    formatDuration: (s) => `${{Math.floor(s / 60)}}:${{String(Math.floor(s % 60)).padStart(2, "0")}}`,
+    createRafScheduler: (fn) => {{
+      let scheduled = false;
+      const run = () => {{
+        if (scheduled) return;
+        scheduled = true;
+        setTimeout(() => {{
+          if (!scheduled) return;
+          scheduled = false;
+          fn();
+        }}, 0);
+      }};
+      run.cancel = () => {{ scheduled = false; }};
+      return run;
+    }},
+    loadScript: (id) => {{
+      const loadNow = () => {{
+        if (id === "miku-player-ui-menus") {{
+          if (!win.MikuPlayerUIMenus) {{
+            vm.runInContext(fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8"), vmCtx);
+          }}
+          return win.MikuPlayerUIMenus;
+        }}
+        if (!win.MikuPlayerUIPanels) {{
+          vm.runInContext(fs.readFileSync({str(PLAYER_UI_PANELS_JS)!r}, "utf8"), vmCtx);
+        }}
+        return win.MikuPlayerUIPanels;
+      }};
+      if (!deferScripts) return Promise.resolve(loadNow());
+      return new Promise((resolve) => pendingLoads.push(() => resolve(loadNow())));
+    }},
+  }};
+
+  const sandbox = {{
+    window: win,
+    document: doc,
+    Element: MockEl,
+    I18n: win.I18n,
+    localStorage: win.localStorage,
+    console,
+    Event: globalThis.Event,
+    CustomEvent: globalThis.CustomEvent,
+    AbortController: globalThis.AbortController,
+    Math,
+    Number,
+    String,
+    Array,
+    Object,
+    JSON,
+    Map,
+    Set,
+    WeakMap,
+    Promise,
+    URL,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    requestAnimationFrame: win.requestAnimationFrame,
+    cancelAnimationFrame: win.cancelAnimationFrame,
+  }};
+  sandbox.globalThis = sandbox;
+  const vmCtx = vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync({str(PLAYER_UI_JS.parent / "danmaku_settings.js")!r}, "utf8"), vmCtx);
+  vm.runInContext(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"), vmCtx);
+  const ctrl = win.MikuPlayerUI.mount(root, video, {{ isLive: false, isAudio: false }});
+
+  const flushLoads = async () => {{
+    while (pendingLoads.length) pendingLoads.shift()();
+    await new Promise((r) => setTimeout(r, 15));
+  }};
+
+  return {{
+    doc,
+    win,
+    root,
+    video,
+    ctrl,
+    gestureLayer,
+    captionsBtn,
+    captionsMenu,
+    settingsBtn,
+    settingsMenu,
+    contextMenuEl,
+    statsOverlay,
+    mobileStatsSwitch,
+    lockBtn,
+    scrubber,
+    volumeSlider,
+    transcriptToggle,
+    transcriptPanel,
+    flushLoads,
+  }};
+}}
+
+(async () => {{
+  // 1. Escape cancels pending captions open before lazy menus script resolves
+  const e1 = buildEnv(true);
+  e1.captionsBtn.dispatchEvent(new globalThis.Event("click", {{ bubbles: true }}));
+  const esc = new globalThis.Event("keydown", {{ cancelable: true }});
+  esc.key = "Escape";
+  e1.doc.dispatchEvent(esc);
+  await e1.flushLoads();
+  assert.notStrictEqual(e1.captionsBtn.getAttribute("aria-expanded"), "true");
+  e1.ctrl.destroy();
+
+  // 2. Switching Captions -> Settings before script resolves opens ONLY Settings
+  const e2 = buildEnv(true);
+  e2.captionsBtn.dispatchEvent(new globalThis.Event("click", {{ bubbles: true }}));
+  e2.settingsBtn.dispatchEvent(new globalThis.Event("click", {{ bubbles: true }}));
+  await e2.flushLoads();
+  assert.strictEqual(e2.settingsBtn.getAttribute("aria-expanded"), "true");
+  assert.notStrictEqual(e2.captionsBtn.getAttribute("aria-expanded"), "true");
+  e2.ctrl.destroy();
+
+  // 3. Double-clicking Captions toggle before script resolves cancels open
+  const e3 = buildEnv(true);
+  e3.captionsBtn.dispatchEvent(new globalThis.Event("click", {{ bubbles: true }}));
+  e3.captionsBtn.dispatchEvent(new globalThis.Event("click", {{ bubbles: true }}));
+  await e3.flushLoads();
+  assert.notStrictEqual(e3.captionsBtn.getAttribute("aria-expanded"), "true");
+  e3.ctrl.destroy();
+
+  // 4. Outside click cancels pending ContextMenu open; destroy cancels pending Stats
+  const e4 = buildEnv(true);
+  const cm = new globalThis.Event("contextmenu", {{ cancelable: true, bubbles: true }});
+  cm.clientX = 50;
+  cm.clientY = 50;
+  e4.gestureLayer.dispatchEvent(cm);
+  const outside = new globalThis.Event("pointerdown", {{ bubbles: true }});
+  Object.defineProperty(outside, "target", {{ value: e4.doc.body }});
+  e4.doc.dispatchEvent(outside);
+  await e4.flushLoads();
+  assert.strictEqual(e4.contextMenuEl.hidden, true);
+  e4.ctrl.destroy();
+
+  // 5. Slider pointer drag: setPointerCapture throwing NotFoundError does not wedge future drags
+  const e5 = buildEnv(false);
+  let throwCapture = true;
+  e5.scrubber.setPointerCapture = () => {{
+    if (throwCapture) throw new Error("NotFoundError");
+  }};
+  const pdFail = new globalThis.Event("pointerdown", {{ bubbles: true }});
+  pdFail.pointerId = 1;
+  pdFail.clientX = 100;
+  e5.scrubber.dispatchEvent(pdFail);
+  assert.strictEqual(e5.scrubber.hasAttribute("data-dragging"), false);
+
+  // Subsequent drag starts and ends via unpaired lostpointercapture without wedging
+  throwCapture = false;
+  const pd2 = new globalThis.Event("pointerdown", {{ bubbles: true }});
+  pd2.pointerId = 2;
+  pd2.clientX = 100;
+  e5.scrubber.dispatchEvent(pd2);
+  assert.strictEqual(e5.scrubber.hasAttribute("data-dragging"), true);
+  const lpc = new globalThis.Event("lostpointercapture", {{ bubbles: true }});
+  lpc.pointerId = 2;
+  e5.scrubber.dispatchEvent(lpc);
+  assert.strictEqual(e5.scrubber.hasAttribute("data-dragging"), false);
+
+  // Subsequent drag cancelled by window blur
+  const pd3 = new globalThis.Event("pointerdown", {{ bubbles: true }});
+  pd3.pointerId = 3;
+  pd3.clientX = 150;
+  e5.scrubber.dispatchEvent(pd3);
+  assert.strictEqual(e5.scrubber.hasAttribute("data-dragging"), true);
+  e5.win.dispatchEvent(new globalThis.Event("blur"));
+  assert.strictEqual(e5.scrubber.hasAttribute("data-dragging"), false);
+
+  // Volume slider also recovers from setPointerCapture failure and blur
+  let volThrow = true;
+  e5.volumeSlider.setPointerCapture = () => {{
+    if (volThrow) throw new Error("NotFoundError");
+  }};
+  const vpd1 = new globalThis.Event("pointerdown", {{ bubbles: true }});
+  vpd1.pointerId = 10;
+  vpd1.clientX = 80;
+  e5.volumeSlider.dispatchEvent(vpd1);
+  volThrow = false;
+  const vpd2 = new globalThis.Event("pointerdown", {{ bubbles: true }});
+  vpd2.pointerId = 11;
+  vpd2.clientX = 90;
+  e5.volumeSlider.dispatchEvent(vpd2);
+  assert.ok(Math.abs(e5.video.volume - 0.9) < 0.05);
+  e5.win.dispatchEvent(new globalThis.Event("blur"));
+  const vpd3 = new globalThis.Event("pointerdown", {{ bubbles: true }});
+  vpd3.pointerId = 12;
+  vpd3.clientX = 20;
+  e5.volumeSlider.dispatchEvent(vpd3);
+  assert.ok(Math.abs(e5.video.volume - 0.2) < 0.05);
+  e5.ctrl.destroy();
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()

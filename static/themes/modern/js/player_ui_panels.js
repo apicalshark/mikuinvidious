@@ -1100,7 +1100,8 @@
       canSeek,
       updateScrubberVisual,
       getDanmakuSettings,
-      normalizeDanmakuKeywords,
+      normalizeDanmakuKeywords = (list) =>
+        window.helpers.danmakuSettings.normalizeKeywordLists(list).keywords,
       updateDanmakuSettings,
       showHud,
     } = ctx;
@@ -1522,9 +1523,14 @@
 
   function createFullscreenDrawerController(ctx) {
     const {
+      root,
       drawer,
-      drawerBody,
-      drawerTabs,
+      drawerBody = drawer?.querySelector?.("[data-player-drawer-body]") ||
+        root?.querySelector?.("[data-player-drawer-body]") ||
+        null,
+      drawerTabs = drawer?.querySelector?.("[data-player-drawer-tabs]") ||
+        root?.querySelector?.("[data-player-drawer-tabs]") ||
+        null,
       drawerToggleBtn,
       drawerCloseBtn,
       isLive,

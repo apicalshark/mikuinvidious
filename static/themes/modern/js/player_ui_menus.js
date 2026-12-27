@@ -41,20 +41,22 @@
   const DEFAULT_VOLUME_BOOST_LEVELS = [1, 1.5, 2, 3];
 
   function createDanmakuSettingsController(ctx) {
+    const dmApi = window.helpers.danmakuSettings;
     const {
       settingsList,
       mobileDanmakuSettingsPanel,
       danmakuContainer,
       isLive,
       isAudio,
-      DANMAKU_SIZES,
-      DEFAULT_DANMAKU_SIZE_KEY,
+      DANMAKU_SIZES = dmApi.SIZES,
+      DEFAULT_DANMAKU_SIZE_KEY = dmApi.DEFAULT_SIZE_KEY,
       clamp,
       getDanmakuScale,
-      getDanmakuSizeLabel,
+      getDanmakuSizeLabel = (key) =>
+        key === "0.8" ? I18n.t("Small") : key === "1.25" ? I18n.t("Large") : I18n.t("Medium"),
       getDanmakuSettings,
-      normalizeDanmakuSettings,
-      normalizeDanmakuKeywords,
+      normalizeDanmakuSettings = (raw, legacySize) => dmApi.normalize(raw, legacySize),
+      normalizeDanmakuKeywords = (list) => dmApi.normalizeKeywordLists(list).keywords,
       persistDanmakuSettings,
       updateDanmakuSettings,
       applyDanmakuContainerStyle,
@@ -624,7 +626,8 @@
       CAPTION_OFFSET_STEP = 0.5,
       getCaptionOffsetSec,
       formatCaptionOffset,
-      getCaptionPositionLabel,
+      getCaptionPositionLabel = (key) =>
+        key === "raised" ? I18n.t("Raised") : key === "high" ? I18n.t("High") : I18n.t("Default"),
       updateCaptionStyle,
       applyCaptionOffset,
       resetCaptionStyle,
@@ -1789,21 +1792,23 @@
 
   function createStatsController(ctx) {
     const {
+      root,
       video,
       statsOverlay,
       statsCopyBtn,
-      statsEngineEl,
-      statsVideoCodecEl,
-      statsAudioCodecEl,
-      statsResolutionEl,
-      statsViewportEl,
-      statsDroppedFramesEl,
-      statsBufferAheadEl,
-      statsReconnectsEl,
       getStatsProvider,
       syncStatsToggleState,
       onStatsStateChange,
     } = ctx;
+    const qs = (k) => (statsOverlay || root)?.querySelector?.(`[data-${k}]`) || null;
+    const statsEngineEl = ctx.statsEngineEl || qs("stats-engine");
+    const statsVideoCodecEl = ctx.statsVideoCodecEl || qs("stats-video-codec");
+    const statsAudioCodecEl = ctx.statsAudioCodecEl || qs("stats-audio-codec");
+    const statsResolutionEl = ctx.statsResolutionEl || qs("stats-resolution");
+    const statsViewportEl = ctx.statsViewportEl || qs("stats-viewport");
+    const statsDroppedFramesEl = ctx.statsDroppedFramesEl || qs("stats-dropped-frames");
+    const statsBufferAheadEl = ctx.statsBufferAheadEl || qs("stats-buffer-ahead");
+    const statsReconnectsEl = ctx.statsReconnectsEl || qs("stats-reconnects");
 
     let statsOpen = false;
     let statsTimer = null;

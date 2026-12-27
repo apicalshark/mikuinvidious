@@ -2062,9 +2062,227 @@ class TestLiveBackendPreference(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             calls[:2],
-            [(None, None), (bili_live.LiveProtocol.HLS, bili_live.LiveFormat.FMP4)],
+            [(None, None), (bili_live.LiveProtocol.HLS, bili_live.LiveFormat.HLS)],
         )
         self.assertEqual(payload["live_format"], "hls")
+
+    async def test_extract_live_candidates_accepts_ts_hls_and_prefers_fmp4(self):
+        import miku.views.live as views_live
+
+        # 1. TS-only HLS stream without master_url assembles segment playlist URLs from codec ladder
+        ts_only_play = {
+            "play_url": {
+                "stream": [
+                    {
+                        "protocol_name": "http_hls",
+                        "format": [
+                            {
+                                "format_name": "ts",
+                                "codec": [
+                                    {
+                                        "codec_name": "avc",
+                                        "base_url": "/live-bvc/100/live_ts.m3u8",
+                                        "url_info": [{"host": "https://ts.example.com", "extra": "?token=ts1"}],
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                ]
+            }
+        }
+        flv_cands, hls_cands = views_live._extract_live_candidates(ts_only_play, cdn_route="auto")
+        self.assertEqual(flv_cands, [])
+        self.assertEqual(hls_cands, ["https://ts.example.com/live-bvc/100/live_ts.m3u8?token=ts1"])
+
+        # 2. Both TS and fMP4 present (even with TS listed first): fMP4 precedes TS; FLV preserved
+        mixed_play = {
+            "play_url": {
+                "stream": [
+                    {
+                        "protocol_name": "http_stream",
+                        "format": [
+                            {
+                                "format_name": "flv",
+                                "codec": [{"codec_name": "avc", "url": "https://flv.example.com/room.flv"}],
+                            }
+                        ],
+                    },
+                    {
+                        "protocol_name": "http_hls",
+                        "format": [
+                            {
+                                "format_name": "ts",
+                                "master_url": "https://ts.example.com/master.m3u8",
+                                "codec": [
+                                    {
+                                        "codec_name": "avc",
+                                        "base_url": "/live-bvc/ts.m3u8",
+                                        "url_info": [{"host": "https://ts.example.com", "extra": ""}],
+                                    }
+                                ],
+                            },
+                            {
+                                "format_name": "fmp4",
+                                "master_url": "https://fmp4.example.com/master.m3u8",
+                                "codec": [
+                                    {
+                                        "codec_name": "avc",
+                                        "base_url": "/live-bvc/fmp4.m3u8",
+                                        "url_info": [{"host": "https://fmp4.example.com", "extra": ""}],
+                                    }
+                                ],
+                            },
+                        ],
+                    },
+                ]
+            }
+        }
+        flv_cands, hls_cands = views_live._extract_live_candidates(mixed_play, cdn_route="auto")
+        self.assertEqual(flv_cands, ["https://flv.example.com/room.flv"])
+        self.assertEqual(
+            hls_cands,
+            [
+                "https://fmp4.example.com/master.m3u8",
+                "https://fmp4.example.com/live-bvc/fmp4.m3u8",
+                "https://ts.example.com/master.m3u8",
+                "https://ts.example.com/live-bvc/ts.m3u8",
+            ],
+        )
+        # FLV-first default selection when prefer_hls is false
+        self.assertEqual(
+            views_live._pick_live_url(flv_cands[0], hls_cands[0], prefer_hls=False),
+            "https://flv.example.com/room.flv",
+        )
+        self.assertEqual(
+            views_live._pick_live_url(flv_cands[0], hls_cands[0], prefer_hls=True),
+            "https://fmp4.example.com/master.m3u8",
+        )
+
+    async def test_build_live_room_data_and_qn_retry_resolve_ts_hls_streams(self):
+        from types import SimpleNamespace
+
+        import miku.views.live as views_live
+        from miku.api import live as bili_live
+
+        fake_info_data = {
+            "room_info": {
+                "title": "TS HLS Room",
+                "description": "Desc",
+                "cover": "",
+                "area_name": "Game",
+                "online": 10,
+                "live_start_time": 0,
+            },
+            "anchor_info": {"base_info": {"uname": "Streamer", "face": ""}},
+        }
+        ts_default_payload = {
+            "play_url": {
+                "stream": [
+                    {
+                        "protocol_name": "http_hls",
+                        "format": [
+                            {
+                                "format_name": "ts",
+                                "codec": [
+                                    {
+                                        "codec_name": "avc",
+                                        "base_url": "/live-bvc/10000_ts.m3u8",
+                                        "url_info": [{"host": "https://ts.example.com", "extra": "?q=10000"}],
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                ],
+                "g_qn_desc": [
+                    {"qn": 10000, "desc": "Original"},
+                    {"qn": 400, "desc": "BlueRay"},
+                ],
+            }
+        }
+        empty_qn400_payload = {"play_url": {"stream": []}}
+        ts_qn400_payload = {
+            "play_url": {
+                "stream": [
+                    {
+                        "protocol_name": "http_hls",
+                        "format": [
+                            {
+                                "format_name": "ts",
+                                "codec": [
+                                    {
+                                        "codec_name": "avc",
+                                        "base_url": "/live-bvc/400_ts.m3u8",
+                                        "url_info": [{"host": "https://ts.example.com", "extra": "?q=400"}],
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                ]
+            }
+        }
+
+        calls = []
+
+        async def fake_play_info(**kwargs):
+            proto = kwargs.get("live_protocol")
+            fmt = kwargs.get("live_format")
+            qn = kwargs.get("live_qn")
+            qn_val = getattr(qn, "value", None)
+            calls.append((proto, fmt, qn_val))
+            # Initial default call fails -> fallback to (HLS, LiveFormat.HLS) returns TS-only HLS
+            if qn_val is None:
+                if proto is None:
+                    raise RuntimeError("default call failed")
+                return ts_default_payload
+            # Secondary QN 400: initial DEFAULT call returns empty, retry with (HLS, LiveFormat.HLS) returns TS HLS
+            if proto is None:
+                return empty_qn400_payload
+            return ts_qn400_payload
+
+        cached_writes = []
+
+        async def fake_cache_quality(room_id, quality, url, default_url, *, live_format=None, **_kwargs):
+            cached_writes.append((quality, url, live_format))
+
+        with (
+            patch.object(views_live, "appcred", SimpleNamespace(sessdata="sess")),
+            patch("miku.views.live.cache_get", new=AsyncMock(return_value=None)),
+            patch("miku.views.live.cache_set", new=AsyncMock()),
+            patch("miku.views.live.asyncio.sleep", new=AsyncMock()),
+            patch("miku.views.live._cache_live_quality", side_effect=fake_cache_quality),
+            patch("miku.views.live._cache_live_default", new=AsyncMock()),
+            patch("miku.api.live.LiveRoom.get_room_info", new=AsyncMock(return_value=fake_info_data)),
+            patch("miku.api.live.LiveRoom.get_room_play_info_v2", side_effect=fake_play_info),
+        ):
+            payload = await views_live._build_live_room_data(4366432, "live:room:4366432:hls", prefer_hls=True)
+
+        self.assertEqual(
+            calls,
+            [
+                (None, None, None),
+                (bili_live.LiveProtocol.HLS, bili_live.LiveFormat.HLS, None),
+                (None, None, 400),
+                (bili_live.LiveProtocol.HLS, bili_live.LiveFormat.HLS, 400),
+            ],
+        )
+        self.assertEqual(payload["live_format"], "hls")
+        self.assertEqual(
+            payload["supported_src"],
+            [
+                {"quality": 10000, "new_description": "Original"},
+                {"quality": 400, "new_description": "BlueRay"},
+            ],
+        )
+        self.assertEqual(
+            cached_writes,
+            [
+                (10000, "https://ts.example.com/live-bvc/10000_ts.m3u8?q=10000", "hls"),
+                (400, "https://ts.example.com/live-bvc/400_ts.m3u8?q=400", "hls"),
+            ],
+        )
 
     async def test_live_stream_parsers_guard_non_dict_and_non_list_inputs(self):
         import miku.views.live as views_live

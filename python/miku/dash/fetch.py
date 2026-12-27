@@ -11,7 +11,7 @@ import pydantic_core
 from miku import state as shared
 from miku.api import video
 from miku.core.coercion import parse_optional_int
-from miku.core.singleflight import Singleflight, SingleflightGroup
+from miku.core.singleflight import SingleflightGroup
 from miku.dash.common import (
     DASH_CACHE_TTL,
     DASH_FETCH_TIMEOUT,
@@ -172,15 +172,16 @@ def _paywall_short_circuit(exc: Exception, ep_id) -> dict | None:
 # playurl ~immediately after; without coalescing every first view costs two
 # upstream playurl calls (double risk-control exposure). Entries live only
 # for the fetch duration — result caching stays in Redis (miku_dash_*).
-_dash_fetch_sf: Singleflight[dict] = Singleflight()
+_dash_fetch_sf: SingleflightGroup[dict] = SingleflightGroup()
 
 
 async def video_get_dash_for_qn(vi, idx, ep_id=None, cid=None) -> dict:
     """Fetch canonical DASH play info, returning a ``{"dash":..., "durl":..., "support_formats":...}`` dict.
 
     Concurrent identical fetches coalesce behind one upstream call
-    (singleflight). Cancellation-safe: a timed-out owner settles waiters
-    with a retryable error instead of leaving them hanging.
+    (singleflight). Cancellation-safe: cancelling one caller does not abort
+    concurrent joiners; the shared fetch is cancelled only when the last
+    waiter disconnects.
 
     When ``ep_id`` is known, queries the PGC playurl endpoint first
     (short-circuiting on ``-10403`` paywall, trying UGC to upgrade when a
@@ -200,7 +201,7 @@ async def video_get_dash_for_qn(vi, idx, ep_id=None, cid=None) -> dict:
     get_bvid = getattr(vi, "get_bvid", None)
     bvid = get_bvid() if callable(get_bvid) else vi
     key = (bvid, idx, ep_id, cid)
-    return await _dash_fetch_sf.execute(
+    return await _dash_fetch_sf.do(
         key,
         lambda: _video_get_dash_for_qn_uncached(vi, idx, ep_id=ep_id, cid=cid),
     )

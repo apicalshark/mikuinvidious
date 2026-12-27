@@ -1,18 +1,22 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import http.cookiejar
 import re
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+import httpx
+import miku.state as shared
 from miku.api.client import RequestSettings, normalize_proxy_url
 from miku.app import app
 from miku.core.fingerprints import CLIENT_FORWARD_HEADER_PROFILES, apply_forwarded_client_headers
 from miku.media.b23_resolver import strip_bilibili_tracking_params
 from miku.media.extra import article_to_html, opus_modules_to_html
 from miku.media.refresher import configure_proxy_from_config
+from miku.services.network import Network, close_global_client
 from node_test_helpers import DOM_MOCK_PATH, assert_node_script
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1243,3 +1247,130 @@ async function runCopyCase({{
 }});
 """
         assert_node_script(self, script)
+
+
+class TestSharedHttpClientDiscardCookies(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        self._orig_proxy_url = Network._proxy_url
+        self._orig_media_proxy_url = Network._media_proxy_url
+        await close_global_client()
+
+    async def asyncTearDown(self) -> None:
+        await close_global_client()
+        Network._proxy_url = self._orig_proxy_url
+        Network._media_proxy_url = self._orig_media_proxy_url
+
+    async def test_shared_clients_discard_upstream_set_cookie_and_allow_explicit_cookie_header(self) -> None:
+        getters = (
+            ("async", Network.get_async_client),
+            ("media", Network.get_media_async_client),
+            ("image", Network.get_image_client),
+        )
+
+        with patch.dict(shared.appconf, {"proxy": {}}, clear=False):
+            Network._proxy_url = None
+            Network._media_proxy_url = None
+
+            for label, getter in getters:
+                with self.subTest(client=label):
+                    received_cookies: list[str | None] = []
+
+                    def handler(
+                        request: httpx.Request,
+                        captured: list[str | None] = received_cookies,
+                    ) -> httpx.Response:
+                        captured.append(request.headers.get("cookie"))
+                        if request.url.path == "/set-200":
+                            return httpx.Response(
+                                200,
+                                headers=[
+                                    ("Set-Cookie", "buvid3=track-200; Domain=.bilibili.com; Path=/"),
+                                    ("Set-Cookie", "b_nut=1700000000; Path=/"),
+                                ],
+                                text="ok",
+                            )
+                        if request.url.path == "/set-302":
+                            return httpx.Response(
+                                302,
+                                headers=[
+                                    ("Location", "https://api.bilibili.com/target"),
+                                    ("Set-Cookie", "SESSDATA=track-302; Path=/; HttpOnly"),
+                                ],
+                            )
+                        return httpx.Response(200, text="ok")
+
+                    client = await getter()
+                    original_transport = client._transport
+                    client._transport = httpx.MockTransport(handler)
+                    try:
+                        resp_200 = await client.get("https://api.bilibili.com/set-200")
+                        self.assertEqual(resp_200.status_code, 200)
+                        self.assertEqual(len(client.cookies.jar), 0)
+
+                        resp_302 = await client.get("https://api.bilibili.com/set-302")
+                        self.assertEqual(resp_302.status_code, 302)
+                        self.assertEqual(len(client.cookies.jar), 0)
+
+                        # Subsequent request must not replay any upstream Set-Cookie values
+                        resp_after = await client.get("https://api.bilibili.com/check")
+                        self.assertEqual(resp_after.status_code, 200)
+                        self.assertEqual(received_cookies, [None, None, None])
+
+                        # Explicit per-request Cookie header must still transmit properly
+                        resp_explicit = await client.get(
+                            "https://api.bilibili.com/explicit",
+                            headers={"Cookie": "buvid3=explicit-1; b_nut=explicit-2"},
+                        )
+                        self.assertEqual(resp_explicit.status_code, 200)
+                        self.assertEqual(received_cookies[-1], "buvid3=explicit-1; b_nut=explicit-2")
+                        self.assertEqual(len(client.cookies.jar), 0)
+
+                        # Follow-up request without explicit Cookie header must remain clean
+                        resp_clean = await client.get("https://api.bilibili.com/clean")
+                        self.assertEqual(resp_clean.status_code, 200)
+                        self.assertIsNone(received_cookies[-1])
+                    finally:
+                        client._transport = original_transport
+
+    async def test_recreated_clients_after_close_and_proxy_reconfig_get_fresh_discard_jars(self) -> None:
+        with (
+            patch.dict(shared.appconf, {"proxy": {}}, clear=False),
+            patch("miku.services.network.configure_bilibili_api_proxy"),
+        ):
+            Network._proxy_url = None
+            Network._media_proxy_url = None
+
+            c_api_1 = await Network.get_async_client()
+            c_media_1 = await Network.get_media_async_client()
+            c_image_1 = await Network.get_image_client()
+
+            jars_1 = (c_api_1.cookies.jar, c_media_1.cookies.jar, c_image_1.cookies.jar)
+            self.assertEqual(len({id(j) for j in jars_1}), 3)
+            for jar in jars_1:
+                self.assertIsInstance(jar._policy, http.cookiejar.DefaultCookiePolicy)
+                self.assertEqual(jar._policy._allowed_domains, ())
+
+            # Recreate after close_global_client()
+            await close_global_client()
+            c_api_2 = await Network.get_async_client()
+            c_media_2 = await Network.get_media_async_client()
+            c_image_2 = await Network.get_image_client()
+
+            jars_2 = (c_api_2.cookies.jar, c_media_2.cookies.jar, c_image_2.cookies.jar)
+            for old_jar, new_jar in zip(jars_1, jars_2, strict=True):
+                self.assertIsNot(old_jar, new_jar)
+                self.assertIsInstance(new_jar._policy, http.cookiejar.DefaultCookiePolicy)
+                self.assertEqual(new_jar._policy._allowed_domains, ())
+
+            # Recreate after proxy reconfiguration
+            Network.set_proxy("http://127.0.0.1:18080")
+            Network.set_media_proxy("http://127.0.0.1:18081")
+            c_api_3 = await Network.get_async_client()
+            c_media_3 = await Network.get_media_async_client()
+            c_image_3 = await Network.get_image_client()
+
+            jars_3 = (c_api_3.cookies.jar, c_media_3.cookies.jar, c_image_3.cookies.jar)
+            for old_jar, new_jar in zip(jars_2, jars_3, strict=True):
+                self.assertIsNot(old_jar, new_jar)
+                self.assertIsInstance(new_jar._policy, http.cookiejar.DefaultCookiePolicy)
+                self.assertEqual(new_jar._policy._allowed_domains, ())

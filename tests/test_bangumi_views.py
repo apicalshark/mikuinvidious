@@ -354,6 +354,129 @@ class BangumiNullFieldTests(unittest.IsolatedAsyncioTestCase):
         err_body = await err_resp.get_data(as_text=True)
         self.assertIn("Bangumi load failed", err_body)
 
+    def test_pgc_duration_to_seconds_converts_ms_and_clamps_invalid(self):
+        self.assertEqual(views_bangumi._pgc_duration_to_seconds(1440000), 1440)
+        self.assertEqual(views_bangumi._pgc_duration_to_seconds(2874000), 2874)
+        self.assertEqual(views_bangumi._pgc_duration_to_seconds(8000), 8)
+        self.assertEqual(views_bangumi._pgc_duration_to_seconds(500), 0)
+        self.assertEqual(views_bangumi._pgc_duration_to_seconds(0), 0)
+        self.assertEqual(views_bangumi._pgc_duration_to_seconds(-5000), 0)
+        self.assertEqual(views_bangumi._pgc_duration_to_seconds(True), 0)
+        self.assertEqual(views_bangumi._pgc_duration_to_seconds(False), 0)
+        self.assertEqual(views_bangumi._pgc_duration_to_seconds(None), 0)
+        self.assertEqual(views_bangumi._pgc_duration_to_seconds("not-a-number"), 0)
+
+    async def test_bangumi_play_renders_episode_durations_in_seconds_and_video_meta(self):
+        from types import SimpleNamespace
+
+        pgc_result = SimpleNamespace(
+            season={
+                "season_id": 124,
+                "title": "Duration Season",
+                "evaluate": "Desc",
+                "cover": "https://i0.hdslb.com/bfs/bangumi/cover.jpg",
+                "stat": {},
+                "episodes": [
+                    {
+                        "id": 99991,
+                        "bvid": "BV1xx411c7mD",
+                        "cid": 701,
+                        "title": "1",
+                        "long_title": "Ep 1",
+                        "duration": 1440000,
+                    },
+                    {
+                        "id": 99992,
+                        "bvid": "BV1xx411c7mD",
+                        "cid": 702,
+                        "title": "2",
+                        "long_title": "Ep 2",
+                        "duration": 2874000,
+                    },
+                ],
+            },
+            episode={
+                "id": 99991,
+                "bvid": "BV1xx411c7mD",
+                "cid": 701,
+                "title": "1",
+                "long_title": "Ep 1",
+                "duration": 1440000,
+            },
+        )
+        client = miku.app.app.test_client()
+        with patch.object(views_bangumi, "get_pgc_season_by_ep", AsyncMock(return_value=pgc_result)):
+            resp = await client.get("/bangumi/play/ep99991")
+
+        self.assertEqual(resp.status_code, 200)
+        body = await resp.get_data(as_text=True)
+        self.assertIn("0:24:00", body)
+        self.assertIn("0:47:54", body)
+        self.assertNotIn("days,", body)
+        self.assertRegex(body, r'"?duration"?:\s*1440\b')
+
+    async def test_bangumi_play_resolves_bvid_from_aid_and_rejects_unresolvable_episode(self):
+        from types import SimpleNamespace
+
+        from miku.api.bvid import av2bv
+
+        expected_bvid = av2bv(170001)
+        pgc_with_aid = SimpleNamespace(
+            season={
+                "season_id": 125,
+                "title": "Aid Fallback Season",
+                "evaluate": "Desc",
+                "cover": "https://i0.hdslb.com/bfs/bangumi/cover.jpg",
+                "stat": {},
+                "episodes": [
+                    {
+                        "id": 88881,
+                        "aid": 170001,
+                        "cid": 801,
+                        "title": "1",
+                        "long_title": "Ep 1",
+                        "duration": 1440000,
+                    }
+                ],
+            },
+            episode={
+                "id": 88881,
+                "aid": 170001,
+                "cid": 801,
+                "title": "1",
+                "long_title": "Ep 1",
+                "duration": 1440000,
+            },
+        )
+        client = miku.app.app.test_client()
+        with patch.object(views_bangumi, "get_pgc_season_by_ep", AsyncMock(return_value=pgc_with_aid)):
+            resp = await client.get("/bangumi/play/ep88881")
+
+        self.assertEqual(resp.status_code, 200)
+        body = await resp.get_data(as_text=True)
+        self.assertIn(expected_bvid, body)
+        self.assertNotIn("/video/None", body)
+        self.assertNotIn("current_vid = 'None'", body)
+
+        pgc_unresolvable = SimpleNamespace(
+            season={
+                "season_id": 126,
+                "title": "Broken Season",
+                "evaluate": "Desc",
+                "cover": "https://i0.hdslb.com/bfs/bangumi/cover.jpg",
+                "stat": {},
+                "episodes": [{"id": 88882, "cid": 802, "title": "1"}],
+            },
+            episode={"id": 88882, "cid": 802, "title": "1"},
+        )
+        with patch.object(views_bangumi, "get_pgc_season_by_ep", AsyncMock(return_value=pgc_unresolvable)):
+            err_resp = await client.get("/bangumi/play/ep88882")
+
+        self.assertEqual(err_resp.status_code, 500)
+        err_body = await err_resp.get_data(as_text=True)
+        self.assertIn("Bangumi load failed", err_body)
+        self.assertNotIn("/video/None", err_body)
+
     async def test_api_component_player_bangumi_audio_mode_links_back_to_ep_id(self):
         import miku.dash.fetch as dash_fetch
         import miku.services.pgc as pgc_service

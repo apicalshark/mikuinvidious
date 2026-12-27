@@ -22,6 +22,7 @@ def _make_connected_conn(url: str, headers: dict | None = None) -> tuple[CdnConn
     writer = MagicMock()
     writer.write = MagicMock()
     writer.drain = AsyncMock()
+    writer.is_closing.return_value = False
     conn._connected = True
     conn._writer = writer
     return conn, writer
@@ -428,6 +429,127 @@ class TestCdnProtocolValidation(unittest.IsolatedAsyncioTestCase):
                 conn._response = resp
                 with self.assertRaises(CdnTimeoutError):
                     _ = [c async for c in conn.iter_chunks()]
+
+    async def test_transfer_encoding_takes_precedence_over_content_length_and_disables_reuse(self):
+        from miku.media.proxy import _hls_conn_reusable
+        from miku.media.stream import cdn_conn_is_live
+
+        reader = asyncio.StreamReader()
+        reader.feed_data(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n"
+        )
+        conn, _ = _make_connected_conn("https://upos-sz-mirrorcos.bilivideo.com/seg.m4s")
+        conn._reader = reader
+        conn._read_timeout = 0.2
+
+        resp = await conn.read_response_headers()
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(_hls_conn_reusable(conn, resp))
+        body = b"".join([c async for c in conn.iter_chunks()])
+        self.assertEqual(body, b"hello")
+        self.assertFalse(cdn_conn_is_live(conn))
+        self.assertFalse(_hls_conn_reusable(conn, resp))
+
+    async def test_multi_token_and_duplicate_transfer_encoding_keepalive_reuse(self):
+        from miku.media.proxy import _hls_conn_reusable
+        from miku.media.stream import cdn_conn_is_live
+
+        cases = (
+            ("single_header", b"Transfer-Encoding: identity, chunked\r\n"),
+            ("duplicate_headers", b"Transfer-Encoding: identity\r\nTransfer-Encoding: chunked\r\n"),
+        )
+        for label, te_bytes in cases:
+            with self.subTest(case=label):
+                reader = asyncio.StreamReader()
+                reader.feed_data(b"HTTP/1.1 200 OK\r\n" + te_bytes + b"\r\n5\r\nhello\r\n0\r\n\r\n")
+                conn, _ = _make_connected_conn("https://upos-sz-mirrorcos.bilivideo.com/seg1.m4s")
+                conn._reader = reader
+                conn._read_timeout = 0.2
+
+                resp1 = await conn.read_response_headers()
+                self.assertEqual(resp1.headers["transfer-encoding"].lower(), "identity, chunked")
+                self.assertEqual(b"".join([c async for c in conn.iter_chunks()]), b"hello")
+                self.assertTrue(_hls_conn_reusable(conn, resp1))
+
+                reader.feed_data(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                resp2 = await conn.next_request({"Host": "upos-sz-mirrorcos.bilivideo.com"}, path="/seg2.m4s")
+                self.assertEqual(resp2.status_code, 200)
+                self.assertEqual(b"".join([c async for c in conn.iter_chunks()]), b"ok")
+                self.assertTrue(cdn_conn_is_live(conn))
+                self.assertTrue(_hls_conn_reusable(conn, resp2))
+
+    async def test_unsupported_and_non_terminal_transfer_encodings(self):
+        from miku.media.proxy import _hls_conn_reusable
+        from miku.media.stream import CdnResponse, cdn_conn_is_live
+
+        bad_reader = asyncio.StreamReader()
+        bad_reader.feed_data(b"5\r\nhello\r\n0\r\n\r\n")
+        bad_reader.feed_eof()
+        bad_conn, _ = _make_connected_conn("https://upos-sz-mirrorcos.bilivideo.com/seg.m4s")
+        bad_conn._reader = bad_reader
+        bad_resp = CdnResponse()
+        bad_resp.http_version = "HTTP/1.1"
+        bad_resp.status_code = 200
+        bad_resp.headers = {"transfer-encoding": "gzip, chunked"}
+        bad_conn._response = bad_resp
+        self.assertFalse(_hls_conn_reusable(bad_conn, bad_resp))
+        with self.assertRaises(CdnProtocolError):
+            _ = [c async for c in bad_conn.iter_chunks()]
+
+        eof_reader = asyncio.StreamReader()
+        eof_reader.feed_data(b"raw-eof-body")
+        eof_reader.feed_eof()
+        eof_conn, _ = _make_connected_conn("https://upos-sz-mirrorcos.bilivideo.com/seg.m4s")
+        eof_conn._reader = eof_reader
+        eof_resp = CdnResponse()
+        eof_resp.http_version = "HTTP/1.1"
+        eof_resp.status_code = 200
+        eof_resp.headers = {"transfer-encoding": "identity"}
+        eof_conn._response = eof_resp
+        self.assertFalse(_hls_conn_reusable(eof_conn, eof_resp))
+        self.assertEqual(b"".join([c async for c in eof_conn.iter_chunks()]), b"raw-eof-body")
+        self.assertFalse(cdn_conn_is_live(eof_conn))
+
+    async def test_interim_1xx_responses_skipped_and_overflow_rejected(self):
+        from miku.media.stream import CdnTimeoutError
+
+        reader = asyncio.StreamReader()
+        reader.feed_data(
+            b"HTTP/1.1 103 Early Hints\r\nLink: </a.m4s>; rel=preload\r\n\r\n"
+            b"HTTP/1.1 100 Continue\r\n\r\n"
+            b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nX-Final: yes\r\n\r\nhello"
+        )
+        conn, _ = _make_connected_conn("https://upos-sz-mirrorcos.bilivideo.com/seg.m4s")
+        conn._reader = reader
+        conn._read_timeout = 0.2
+
+        resp = await conn.read_response_headers()
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers.get("x-final"), "yes")
+        self.assertNotIn("link", resp.headers)
+        self.assertEqual(b"".join([c async for c in conn.iter_chunks()]), b"hello")
+
+        r101 = asyncio.StreamReader()
+        r101.feed_data(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n")
+        c101, _ = _make_connected_conn("https://upos-sz-mirrorcos.bilivideo.com/ws")
+        c101._reader = r101
+        resp101 = await c101.read_response_headers()
+        self.assertEqual(resp101.status_code, 101)
+
+        overflow_reader = asyncio.StreamReader()
+        overflow_reader.feed_data(b"HTTP/1.1 103 Early Hints\r\n\r\n" * 11 + b"HTTP/1.1 200 OK\r\n\r\n")
+        overflow_conn, _ = _make_connected_conn("https://upos-sz-mirrorcos.bilivideo.com/seg.m4s")
+        overflow_conn._reader = overflow_reader
+        with self.assertRaises(CdnProtocolError):
+            await overflow_conn.read_response_headers()
+
+        timeout_reader = asyncio.StreamReader()
+        timeout_reader.feed_data(b"HTTP/1.1 103 Early Hints\r\n\r\n")
+        timeout_conn, _ = _make_connected_conn("https://upos-sz-mirrorcos.bilivideo.com/seg.m4s")
+        timeout_conn._reader = timeout_reader
+        timeout_conn._read_timeout = 0.02
+        with self.assertRaises(CdnTimeoutError):
+            await timeout_conn.read_response_headers()
 
 
 class TestDiscardedConnCleanup(unittest.IsolatedAsyncioTestCase):

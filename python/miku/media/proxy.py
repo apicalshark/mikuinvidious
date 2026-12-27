@@ -51,7 +51,9 @@ from miku.media.stream import (
     CdnTimeoutError,
     cdn_conn_is_live,
     finalize_stream_generator,
+    is_supported_chunked_transfer,
     origin_pool_key,
+    parse_transfer_encodings,
     quiet_close_conn,
     schedule_discarded_conn_close,
     url_request_path,
@@ -118,8 +120,12 @@ def _hls_conn_reusable(conn, resp_headers) -> bool:
     if status_code in (204, 304):
         return True
     has_cl = _has_declared_content_length(hdrs)
-    is_chunked = str(hdrs.get("transfer-encoding", "")).lower().strip() == "chunked"
-    return has_cl or is_chunked
+    if "transfer-encoding" in hdrs:
+        if has_cl:
+            return False
+        codings = parse_transfer_encodings(hdrs.get("transfer-encoding"))
+        return is_supported_chunked_transfer(codings)
+    return has_cl
 
 
 hls_keepalive_pool = CdnKeepAlivePool(

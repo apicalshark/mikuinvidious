@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any
@@ -171,6 +171,25 @@ async def _lookup_cached_entry[T](
     return None, parsed
 
 
+async def _run_comment_singleflight[T](
+    sf: SingleflightGroup[T],
+    cache_key: str,
+    loader: Callable[[], Awaitable[T]],
+    *,
+    timeout: float | None,
+    stale_fallback: T | None,
+) -> T:
+    try:
+        if timeout is not None:
+            async with asyncio.timeout(timeout):
+                return await sf.do(cache_key, loader)
+        return await sf.do(cache_key, loader)
+    except Exception:
+        if stale_fallback is not None:
+            return stale_fallback
+        raise
+
+
 async def get_comments_cached(
     oid: Any,
     type_: Any,
@@ -199,8 +218,6 @@ async def get_comments_cached(
         kwargs: dict[str, Any] = {}
         if offset_str:
             kwargs["next_offset"] = offset_str
-        if timeout is not None:
-            kwargs["timeout"] = timeout
         if locale_norm:
             kwargs["bili_locale"] = locale_norm
         if credential is not None:
@@ -231,8 +248,6 @@ async def get_comments_cached(
                     from_cache=False,
                     stale=False,
                 )
-            if stale_result is not None:
-                return stale_result
             raise
 
         normalized = normalize_main_comments_payload(raw)
@@ -255,7 +270,13 @@ async def get_comments_cached(
             stale=False,
         )
 
-    return await _comments_sf.do(cache_key, _load)
+    return await _run_comment_singleflight(
+        _comments_sf,
+        cache_key,
+        _load,
+        timeout=timeout,
+        stale_fallback=stale_result,
+    )
 
 
 async def get_sub_comments_cached(
@@ -288,24 +309,21 @@ async def get_sub_comments_cached(
         if credential is not None:
             kwargs["credential"] = credential
 
-        try:
-            if timeout is not None:
-                async with asyncio.timeout(timeout):
-                    raw = await comment.get_sub_comments(oid_numeric, root_int, type_value, page_num, **kwargs)
-            else:
-                raw = await comment.get_sub_comments(oid_numeric, root_int, type_value, page_num, **kwargs)
-            if not isinstance(raw, dict):
-                raise ValueError("Invalid sub-comment payload")
-        except Exception:
-            if stale_data is not None:
-                return stale_data
-            raise
+        raw = await comment.get_sub_comments(oid_numeric, root_int, type_value, page_num, **kwargs)
+        if not isinstance(raw, dict):
+            raise ValueError("Invalid sub-comment payload")
 
         if ttl_seconds > 0 and _is_cacheable_comments_payload(raw, first_page=page_num == 1):
             await cache_set(cache_key, {"comments": raw}, ttl_seconds)
         return raw
 
-    return await _sub_comments_sf.do(cache_key, _load)
+    return await _run_comment_singleflight(
+        _sub_comments_sf,
+        cache_key,
+        _load,
+        timeout=timeout,
+        stale_fallback=stale_data,
+    )
 
 
 def clear_comment_singleflight() -> None:

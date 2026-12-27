@@ -62,6 +62,7 @@ class LiveFormat(Enum):
     FLV = 0
     TS = 1
     FMP4 = 2
+    HLS = "1,2"
     DEFAULT = "0,1,2"
 
 

@@ -302,6 +302,96 @@ class TestDownloadJobs(unittest.IsolatedAsyncioTestCase):
         fake_proc.kill.assert_called_once()
         fake_proc.wait.assert_awaited_once()
 
+    async def test_mux_tracks_job_timeout_kills_hung_ffmpeg(self):
+        from types import SimpleNamespace
+
+        fake_proc = MagicMock()
+        fake_proc.returncode = None
+        fake_proc.kill = MagicMock()
+
+        async def slow_communicate():
+            await asyncio.sleep(5)
+            return b"", b""
+
+        fake_proc.communicate = slow_communicate
+        fake_proc.wait = AsyncMock(return_value=-9)
+        job = SimpleNamespace(cancel_event=asyncio.Event(), ffmpeg_proc=None)
+
+        with (
+            patch.object(download_track, "_MUX_TIMEOUT", 0.02),
+            patch.object(download_track.shutil, "which", return_value="/test/ffmpeg"),
+            patch.object(download_track.asyncio, "create_subprocess_exec", AsyncMock(return_value=fake_proc)),
+        ):
+            with self.assertRaises(RuntimeError) as ctx:
+                await download_track._mux_tracks("/tmp/v.m4s", "/tmp/a.m4s", "/tmp/out.mp4", job=job)
+
+        self.assertIn("timed out", str(ctx.exception))
+        fake_proc.kill.assert_called_once()
+        fake_proc.wait.assert_awaited_once()
+        self.assertIsNone(job.ffmpeg_proc)
+
+    async def test_mux_tracks_job_cancelled_before_timeout(self):
+        from types import SimpleNamespace
+
+        fake_proc = MagicMock()
+        fake_proc.returncode = None
+        fake_proc.kill = MagicMock(side_effect=lambda: setattr(fake_proc, "returncode", -9))
+
+        async def slow_communicate():
+            await asyncio.sleep(5)
+            return b"", b""
+
+        fake_proc.communicate = slow_communicate
+        fake_proc.wait = AsyncMock(return_value=-9)
+        job = SimpleNamespace(cancel_event=asyncio.Event(), ffmpeg_proc=None)
+
+        async def trigger_cancel():
+            await asyncio.sleep(0.01)
+            job.cancel_event.set()
+
+        cancel_trigger = asyncio.create_task(trigger_cancel())
+        try:
+            with (
+                patch.object(download_track, "_MUX_TIMEOUT", 1.0),
+                patch.object(download_track.shutil, "which", return_value="/test/ffmpeg"),
+                patch.object(download_track.asyncio, "create_subprocess_exec", AsyncMock(return_value=fake_proc)),
+            ):
+                with self.assertRaises(download_track._JobCancelled):
+                    await download_track._mux_tracks("/tmp/v.m4s", "/tmp/a.m4s", "/tmp/out.mp4", job=job)
+        finally:
+            await cancel_trigger
+
+        fake_proc.kill.assert_called_once()
+        fake_proc.wait.assert_awaited_once()
+        self.assertIsNone(job.ffmpeg_proc)
+
+    async def test_run_download_job_releases_slot_and_cleans_tmpdir_on_mux_timeout(self):
+        job = download_job._DownloadJob("BV1xx411c7mD", 0, 80)
+        tmpdir = tempfile.mkdtemp(prefix="miku_mux_timeout_")
+        job.tmpdir = tmpdir
+        slots_before = download_job._job_slots._value
+        download_job._download_jobs["mux-timeout"] = job
+        try:
+            with (
+                patch.object(download_job, "_load_dash_data", AsyncMock(return_value={"dash": {"video": [{}]}})),
+                patch.object(download_job, "has_valid_dash_tracks", return_value=True),
+                patch.object(
+                    download_job,
+                    "_run_dash_job",
+                    AsyncMock(side_effect=RuntimeError("ffmpeg mux timed out")),
+                ),
+            ):
+                await download_job._run_download_job(job)
+
+            self.assertEqual(job.state, "error")
+            self.assertIn("timed out", job.error)
+            self.assertEqual(download_job._job_slots._value, slots_before)
+            self.assertFalse(os.path.exists(tmpdir))
+        finally:
+            download_job._download_jobs.pop("mux-timeout", None)
+            if os.path.exists(tmpdir):
+                shutil.rmtree(tmpdir, ignore_errors=True)
+
     async def test_fetch_supports_av_id_active_cred_and_pgc_no_redirects(self):
         import miku.api.client as bili_client
 

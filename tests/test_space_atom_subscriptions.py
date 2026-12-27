@@ -90,6 +90,35 @@ class SpaceJsonFeedTests(unittest.IsolatedAsyncioTestCase):
                 resp = await views_space.space_json_feed("notanumber")
         self.assertEqual(resp.status_code, 404)
 
+    async def test_space_json_feed_normalizes_duration_fields(self):
+        uinfo = {"mid": 12345, "name": "FeedCreator", "sign": "bio"}
+        uvids = {
+            "list": {
+                "vlist": [
+                    {"bvid": "BV1aa411c7m1", "title": "Primary", "length": "05:23", "play": 10, "created": 100},
+                    {"bvid": "BV1aa411c7m2", "title": "Cursor", "duration": 323, "play": 20, "created": 200},
+                    {"bvid": "BV1aa411c7m3", "title": "Long", "duration": 3661, "play": 30, "created": 300},
+                    {"bvid": "BV1aa411c7m4", "title": "Missing", "duration": 0, "play": 40, "created": 400},
+                ]
+            },
+            "page": {"count": 4, "pn": 1, "ps": 28},
+        }
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(
+                views_space,
+                "_fetch_space_feed_data",
+                AsyncMock(return_value=(uinfo, uvids, 60, True, False, False)),
+            ),
+        ):
+            async with app.test_request_context("/space/12345/json"):
+                resp = await views_space.space_json_feed("12345")
+
+        self.assertEqual(resp.status_code, 200)
+        data = await resp.get_json()
+        durations = [item["_duration"] for item in data["items"]]
+        self.assertEqual(durations, ["05:23", "05:23", "1:01:01", ""])
+
     async def test_json_feed_sets_degraded_header_when_throttled(self):
         uinfo = {"mid": 12345, "name": "Creator", "sign": "", "face": ""}
         uvids = {"list": {"vlist": []}, "page": {"count": 0, "pn": 1, "ps": 30}}

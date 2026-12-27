@@ -2318,6 +2318,155 @@ assert.strictEqual(loadedListeners.length, 0);
 """
         assert_node_script(self, script)
 
+    def test_native_recovery_setup_failure_and_seek_error_lifecycle(self):
+        player_js = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
+        dom_mock = ROOT / "tests" / "js" / "dom_mock.js"
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ MockEl, createMockElement, createMockFragment }} = require({str(dom_mock)!r});
+
+function runCase(mode) {{
+  const doc = new globalThis.EventTarget();
+  doc.readyState = "complete";
+  doc.body = new MockEl("body");
+  doc.head = new MockEl("head");
+  doc.documentElement = new MockEl("html");
+  doc.createElement = (tag) => createMockElement(tag);
+  doc.createElementNS = (_ns, tag) => createMockElement(tag);
+  doc.createDocumentFragment = () => createMockFragment();
+  doc.getElementById = (id) => doc.body.querySelector("#" + id);
+  doc.querySelector = (sel) => doc.body.querySelector(sel) || doc.head.querySelector(sel);
+  doc.querySelectorAll = (sel) => doc.body.querySelectorAll(sel);
+
+  const video = createMockElement("video");
+  video.id = "player";
+  video.src = mode === "bad-url" ? "http://[::1" : "/proxy/video/BV1test_0_64.mp4";
+  video.currentTime = 25;
+  video.paused = false;
+  video.error = {{ code: 2 }};
+  video.loadCalls = 0;
+  video.playCalls = 0;
+  video.load = () => {{
+    video.loadCalls += 1;
+    if (mode === "seek-error") {{
+      setTimeout(() => video.dispatchEvent(new globalThis.Event("loadedmetadata")), 5);
+      setTimeout(() => video.dispatchEvent(new globalThis.Event("error")), 15);
+    }} else if (mode === "seek-success") {{
+      setTimeout(() => video.dispatchEvent(new globalThis.Event("loadedmetadata")), 5);
+      setTimeout(() => video.dispatchEvent(new globalThis.Event("seeked")), 15);
+    }}
+  }};
+  video.play = () => {{
+    video.playCalls += 1;
+    return Promise.resolve();
+  }};
+  video.pause = () => {{}};
+  doc.body.appendChild(video);
+
+  const win = new globalThis.EventTarget();
+  win.location = {{ href: "https://miku.example/video/BV1test", pathname: "/video/BV1test", search: "", protocol: "https:" }};
+  win.current_vid = "BV1test";
+  win.idx = 0;
+  win.is_live = false;
+  win.is_dash = false;
+  win.is_audio = false;
+  win.supported_src = [{{ quality: 64, new_description: "720P", ext: ".mp4" }}];
+
+  const timers = [];
+  const origSetTimeout = setTimeout;
+  let fakeNow = Date.now();
+  const MockDate = class extends Date {{
+    static now() {{
+      return fakeNow;
+    }}
+  }};
+  const ctx = {{
+    console,
+    Promise,
+    Map,
+    Set,
+    URL,
+    Date: MockDate,
+    Math,
+    Number,
+    String,
+    Array,
+    Object,
+    JSON,
+    Error,
+    Event: globalThis.Event,
+    CustomEvent: globalThis.CustomEvent,
+    setTimeout: (fn, ms, ...args) => {{
+      const delay = ms > 100 ? 10 : ms;
+      const id = origSetTimeout(fn, delay, ...args);
+      timers.push(id);
+      return id;
+    }},
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    document: doc,
+    window: win,
+    location: win.location,
+    localStorage: {{ getItem: () => null, setItem: () => {{}}, removeItem: () => {{}} }},
+  }};
+  ctx.globalThis = ctx;
+
+  const vmCtx = vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"), vmCtx);
+  const exported = vm.runInContext(
+    fs.readFileSync({str(player_js)!r}, "utf8") +
+      "\\n;({{ attachNativeErrorRecovery, setAbort: (fn) => {{ abortVideoLoad = fn; }} }});",
+    vmCtx
+  );
+  if (mode === "abort-reject") {{
+    exported.setAbort(() => Promise.reject(new Error("abort failed")));
+  }}
+  exported.attachNativeErrorRecovery(video);
+  return {{ video, win, timers, advanceNow: (ms) => {{ fakeNow += ms; }} }};
+}}
+
+(async () => {{
+  // 1. Malformed URL setup error must not wedge recovering flag; next recovery with valid URL runs
+  const c1 = runCase("bad-url");
+  c1.video.onerror();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.strictEqual(c1.win.isNativeRecovering, false, "setup error must release isNativeRecovering");
+  c1.advanceNow(60000);
+  c1.video.src = "/proxy/video/BV1test_0_64.mp4";
+  c1.video.onerror();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.ok(c1.video.loadCalls >= 1, "subsequent recovery must not be wedged after setup failure");
+
+  // 2. Rejected abortVideoLoad must release recovering flag
+  const c2 = runCase("abort-reject");
+  c2.video.onerror();
+  await new Promise((r) => setTimeout(r, 60));
+  assert.strictEqual(c2.win.isNativeRecovering, false, "rejected abortVideoLoad must clear isNativeRecovering");
+
+  // 3. Error during post-load seek phase must be caught and fail cleanly (releasing lock for retry)
+  const c3 = runCase("seek-error");
+  c3.video.onerror();
+  await new Promise((r) => setTimeout(r, 120));
+  assert.strictEqual(c3.win.isNativeRecovering, false, "seek-phase error must clear isNativeRecovering");
+  assert.ok(c3.video.loadCalls >= 1);
+
+  // 4. Normal seeked completes recovery cleanly and resumes playback
+  const c4 = runCase("seek-success");
+  c4.video.onerror();
+  await new Promise((r) => setTimeout(r, 80));
+  assert.ok(c4.video.loadCalls >= 1);
+  assert.strictEqual(c4.video.playCalls, 1);
+  assert.strictEqual(c4.win.isNativeRecovering, false);
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()

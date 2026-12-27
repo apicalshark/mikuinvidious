@@ -36,6 +36,7 @@ from miku.media.extra import (
     opus_detail_to_arinfo,
     opus_modules_to_html,
 )
+from miku.media.transformers import format_optional_duration
 from miku.services.comments import empty_comments_payload, get_comments_cached
 from miku.services.user_profile import get_user_profile_cached
 from miku.state import (
@@ -361,8 +362,21 @@ async def space_view(mid):
     dict_vlist = [v for v in raw_vlist if isinstance(v, dict)] if isinstance(raw_vlist, list) else []
     vlist = dict_vlist[:28] if pn == 1 else dict_vlist
     uname = uinfo.get("name", "")
-    if uname:
-        vlist = [{**v, "author": uname} if not v.get("author") else v for v in vlist]
+    normalized_vlist = []
+    for v in vlist:
+        formatted_dur = format_optional_duration(v.get("duration") or v.get("length"))
+        need_author = bool(uname and not v.get("author"))
+        need_duration = v.get("duration", "") != formatted_dur
+        if need_author or need_duration:
+            updated = dict(v)
+            if need_author:
+                updated["author"] = uname
+            if need_duration:
+                updated["duration"] = formatted_dur
+            normalized_vlist.append(updated)
+        else:
+            normalized_vlist.append(v)
+    vlist = normalized_vlist
     list_obj["vlist"] = vlist
     uvids["list"] = list_obj
 
@@ -528,7 +542,7 @@ async def space_json_feed(mid):
                 "title": title,
                 "content_text": title,
                 "date_published": _iso_utc_from_ts(v.get("created", 0)),
-                "_duration": v.get("duration", ""),
+                "_duration": format_optional_duration(v.get("duration") or v.get("length")),
                 "_views": v.get("play", 0),
                 "_created": v.get("created", 0),
             }

@@ -10,6 +10,7 @@ get_videos and get_articles as used by MikuInvidious.
 from enum import Enum
 
 from miku.core.bili_locale import build_bili_locale_params
+from miku.media.transformers import format_optional_duration
 
 from .client import Api, build_chrome_headers
 from .cooldown import (
@@ -235,6 +236,11 @@ class User:
                         lst = result.get("list")
                         vlist = lst.get("vlist") if isinstance(lst, dict) else None
                         if isinstance(vlist, list) and vlist:
+                            for item in vlist:
+                                if isinstance(item, dict):
+                                    item["duration"] = format_optional_duration(
+                                        item.get("duration") or item.get("length")
+                                    )
                             lease.record_success()
                             return result
                         if result.get("v_voucher") or not isinstance(vlist, list):
@@ -384,7 +390,7 @@ class User:
                             "bvid": bvid,
                             "title": item.get("title", ""),
                             "pic": (item.get("cover") or "").replace("http://", "https://", 1),
-                            "duration": item.get("duration", 0),
+                            "duration": format_optional_duration(item.get("duration")),
                             "created": item.get("ctime", 0),
                             "play": item.get("play", 0),
                             "comment": item.get("danmaku", 0),
@@ -466,7 +472,7 @@ class User:
                     "bvid": a.get("bvid", ""),
                     "title": a.get("title", ""),
                     "pic": (a.get("pic") or "").replace("http:", "https:"),
-                    "duration": a.get("duration", 0),
+                    "duration": format_optional_duration(a.get("duration")),
                     "created": a.get("pubdate", a.get("ctime", 0)),
                     "play": stat.get("view", 0),
                     "comment": stat.get("reply", 0),

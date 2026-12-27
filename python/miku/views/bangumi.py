@@ -14,7 +14,7 @@ from zhconv_rs import zhconv
 
 import miku.state as shared
 from miku.api import bangumi
-from miku.api.bvid import av2bv
+from miku.api.bvid import av2bv, is_valid_bvid
 from miku.api.exceptions import ArgsException
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
 from miku.core.singleflight import SingleflightGroup
@@ -153,21 +153,15 @@ async def bangumi_home():
 
 
 def _normalize_hub_episode(ep_item: dict) -> dict:
-    bvid = ep_item.get("bvid")
     aid = ep_item.get("aid")
-    if not bvid and aid and not isinstance(aid, bool):
-        try:
-            bvid = av2bv(aid)
-        except ArgsException, TypeError, ValueError:
-            bvid = None
     return {
         "title": str(ep_item.get("title") or "").strip(),
         "long_title": str(ep_item.get("long_title") or "").strip(),
-        "bvid": bvid or None,
+        "bvid": _resolve_episode_bvid(ep_item),
         "aid": aid,
         "ep_id": ep_item.get("id") if ep_item.get("id") is not None else ep_item.get("ep_id"),
         "cover": _normalize_pic_url(ep_item.get("cover")),
-        "duration": _safe_int(ep_item.get("duration")),
+        "duration": _pgc_duration_to_seconds(ep_item.get("duration")),
     }
 
 
@@ -363,6 +357,32 @@ def _safe_int(v, default=0) -> int:
         return default
 
 
+def _pgc_duration_to_seconds(value) -> int:
+    if isinstance(value, bool):
+        return 0
+    ms = _safe_int(value, 0)
+    if ms <= 0:
+        return 0
+    return ms // 1000
+
+
+def _resolve_episode_bvid(ep: dict) -> str | None:
+    bvid = ep.get("bvid")
+    if isinstance(bvid, str):
+        bvid = bvid.strip()
+        if is_valid_bvid(bvid):
+            return bvid
+    aid = ep.get("aid")
+    if aid and not isinstance(aid, bool):
+        try:
+            resolved = av2bv(aid)
+        except ArgsException, TypeError, ValueError:
+            return None
+        if is_valid_bvid(resolved):
+            return resolved
+    return None
+
+
 def _normalize_pic_url(url) -> str:
     if not isinstance(url, str):
         return ""
@@ -401,12 +421,12 @@ def _build_bangumi_season(res: dict, ep_id: int, current_ep: dict) -> dict:
             items.append(
                 {
                     "ep_id": eid_int,
-                    "bvid": ep.get("bvid") or "",
+                    "bvid": _resolve_episode_bvid(ep) or "",
                     "title": _format_bangumi_ep_title(ep, eid_int),
                     "short_title": str(ep.get("title") or "").strip(),
                     "long_title": str(ep.get("long_title") or "").strip(),
                     "pic": pic,
-                    "duration": _safe_int(ep.get("duration")),
+                    "duration": _pgc_duration_to_seconds(ep.get("duration")),
                 }
             )
             flat_ep_ids.append(eid_int)
@@ -465,7 +485,9 @@ async def bangumi_play(ep_id):
         if not current_ep:
             raise Exception("Episode not found in season data")
 
-        bvid = current_ep.get("bvid")
+        bvid = _resolve_episode_bvid(current_ep)
+        if not bvid:
+            raise ValueError(f"Episode {ep_id} has no valid bvid or aid")
         cid = current_ep.get("cid")
         ssid = res.get("season_id")
 
@@ -495,7 +517,7 @@ async def bangumi_play(ep_id):
             "pubdate": pub_ts,
             "bvid": bvid,
             "cid": cid,
-            "duration": _safe_int(current_ep.get("duration")),
+            "duration": _pgc_duration_to_seconds(current_ep.get("duration")),
         }
 
         vset = [{"page": 1, "part": current_ep.get("long_title", current_ep.get("title"))}]
