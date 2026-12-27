@@ -990,12 +990,15 @@ async def _peek_content_length(
                 last_exc = RuntimeError(f"HTTP {resp_headers.status_code}")
                 continue
             _note_mirror_ok(cand_host)
+            resp_hdrs = resp_headers.headers or {}
             size = 0
             if resp_headers.status_code == 206:
-                _, _, total = _parse_content_range_full(resp_headers.headers.get("content-range"))
-                size = total or 0
-            if not size:
-                cl = (resp_headers.headers or {}).get("content-length")
+                _, _, total = _parse_content_range_full(resp_hdrs.get("content-range"))
+                if not total or total <= 0:
+                    continue
+                size = total
+            else:
+                cl = resp_hdrs.get("content-length")
                 if not cl:
                     return 0
                 try:

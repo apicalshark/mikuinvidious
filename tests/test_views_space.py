@@ -2208,6 +2208,7 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
                 views_space, "opus_detail_to_arinfo", return_value={"title": "Opus Export Title", "author": {}}
             ),
             patch.object(views_space, "_export_article_cached", AsyncMock(return_value="# Export body\n")),
+            patch.object(views_space, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "TEST-BUVID3"})),
             patch.object(views_space.asyncio, "sleep", AsyncMock()),
         ):
             client = app.test_client()
@@ -2231,6 +2232,7 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
                 views_space, "opus_detail_to_arinfo", return_value={"title": "Opus Export Title", "author": {}}
             ),
             patch.object(views_space, "_export_article_cached", AsyncMock(return_value="# Export body\n")),
+            patch.object(views_space, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "TEST-BUVID3"})),
             patch.object(views_space.asyncio, "sleep", AsyncMock()),
         ):
             client = app.test_client()
@@ -2260,6 +2262,7 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
                 views_space, "opus_detail_to_arinfo", return_value={"title": "Opus Export Title", "author": {}}
             ),
             patch.object(views_space, "_export_article_cached", AsyncMock(return_value="# Export body\n")),
+            patch.object(views_space, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "TEST-BUVID3"})),
             patch.object(views_space.asyncio, "sleep", AsyncMock()),
         ):
             client = app.test_client()
@@ -2287,12 +2290,82 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
             patch.object(views_space.opus, "Opus", _FakeOpus),
             patch.object(views_space.article.Article, "get_info", article_meta_mock),
             patch.object(views_space, "_export_article_cached", AsyncMock(return_value="# Parsed OK\n")),
+            patch.object(views_space, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "TEST-BUVID3"})),
         ):
             client = app.test_client()
             resp4 = await client.get("/read/cv42345?format=markdown")
         self.assertEqual(resp4.status_code, 200)
         self.assertEqual(opus_ids_called, [666555])
         article_meta_mock.assert_not_awaited()
+
+    async def test_space_video_durations_normalized_across_api_tiers_and_view(self):
+        from miku.media.transformers import format_optional_duration
+
+        self.assertEqual(format_optional_duration("05:23"), "05:23")
+        self.assertEqual(format_optional_duration(" 3:00 "), "3:00")
+        self.assertEqual(format_optional_duration(323), "05:23")
+        self.assertEqual(format_optional_duration("323"), "05:23")
+        self.assertEqual(format_optional_duration(3661), "1:01:01")
+        for empty_val in (None, "", "  ", 0, "0", -5, True, False, "invalid"):
+            self.assertEqual(format_optional_duration(empty_val), "")
+
+        uinfo = {"mid": 12345, "name": "DurCreator", "face": "", "sign": ""}
+        legacy_cached_uvids = {
+            "list": {
+                "vlist": [
+                    {"bvid": "BV1aa411c7m1", "title": "Primary Length", "length": "05:23", "play": 10, "created": 1},
+                    {"bvid": "BV1aa411c7m2", "title": "Int Seconds", "duration": 323, "play": 10, "created": 1},
+                    {"bvid": "BV1aa411c7m3", "title": "Long Video", "duration": 3661, "play": 10, "created": 1},
+                    {"bvid": "BV1aa411c7m4", "title": "Zero Duration", "duration": 0, "play": 10, "created": 1},
+                ]
+            },
+            "page": {"pn": 1, "ps": 28, "count": 4},
+        }
+        with (
+            patch.object(views_space, "cache_minutes", return_value=10),
+            patch.object(views_space, "_read_space_data", AsyncMock(return_value=(uinfo, legacy_cached_uvids))),
+        ):
+            client = app.test_client()
+            resp = await client.get("/space/12345")
+
+        self.assertEqual(resp.status_code, 200)
+        body = await resp.get_data(as_text=True)
+        self.assertIn('data-duration="05:23"', body)
+        self.assertIn('data-duration="1:01:01"', body)
+        self.assertNotIn('data-duration="323"', body)
+        self.assertNotIn('data-duration="3661"', body)
+        self.assertNotIn(">00:00<", body)
+
+        u = user.User(12345)
+        user.reset_risk_cooldowns()
+        primary_payload = {
+            "list": {"vlist": [{"bvid": "BV1aa411c7m1", "title": "Primary", "length": "05:23"}]},
+            "page": {"count": 1, "pn": 1, "ps": 20},
+        }
+        with patch.object(user, "Api", FakeApi.factory(response=primary_payload)):
+            res_primary = await u.get_videos(pn=1, ps=20)
+        self.assertEqual(res_primary["list"]["vlist"][0]["duration"], "05:23")
+
+        cursor_payload = {
+            "count": 1,
+            "has_next": False,
+            "item": [
+                {"goto": "av", "param": "170001", "bvid": "BV1aa411c7m2", "title": "Cursor", "duration": 323},
+            ],
+        }
+        with patch.object(user, "Api", FakeApi.factory(response=cursor_payload)):
+            res_cursor = await u.get_videos_app_cursor(ps=20)
+        self.assertEqual(res_cursor["list"]["vlist"][0]["duration"], "05:23")
+
+        fallback_payload = {
+            "archives": [
+                {"aid": 170002, "bvid": "BV1aa411c7m3", "title": "Fallback", "duration": 3661, "stat": {}},
+            ],
+            "page": {"total": 1},
+        }
+        with patch.object(user, "Api", FakeApi.factory(response=fallback_payload)):
+            res_fallback = await u.get_videos_fallback(pn=1, ps=20)
+        self.assertEqual(res_fallback["list"]["vlist"][0]["duration"], "1:01:01")
 
 
 if __name__ == "__main__":

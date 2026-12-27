@@ -42,7 +42,7 @@ from miku.core.fingerprints import (
 from miku.core.fingerprints import (
     get_cdn_headers as build_cdn_headers,
 )
-from miku.core.singleflight import Singleflight
+from miku.core.singleflight import SingleflightGroup
 
 from .credential import Credential
 from .exceptions import NetworkException, ResponseCodeException
@@ -274,12 +274,12 @@ _loop_fallback_clients: WeakKeyDictionary[asyncio.AbstractEventLoop, dict[tuple[
 )
 _loop_client_locks: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = WeakKeyDictionary()
 _loop_wbi_locks: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = WeakKeyDictionary()
-_loop_anon_sf: WeakKeyDictionary[asyncio.AbstractEventLoop, Singleflight] = WeakKeyDictionary()
+_anon_sf: SingleflightGroup[dict[str, str]] = SingleflightGroup()
 
 
 def _prune_closed_loops_locked() -> None:
     """Drop entries for closed event loops (caller must hold _registry_lock)."""
-    for reg in (_loop_clients, _loop_fallback_clients, _loop_client_locks, _loop_wbi_locks, _loop_anon_sf):
+    for reg in (_loop_clients, _loop_fallback_clients, _loop_client_locks, _loop_wbi_locks):
         for lp in list(reg.keys()):
             if lp.is_closed():
                 reg.pop(lp, None)
@@ -297,17 +297,6 @@ def _get_loop_lock(
             lock = asyncio.Lock()
             registry[target] = lock
         return lock
-
-
-def _get_anon_sf(loop: asyncio.AbstractEventLoop | None = None) -> Singleflight:
-    target = asyncio.get_running_loop() if loop is None else loop
-    with _registry_lock:
-        _prune_closed_loops_locked()
-        sf = _loop_anon_sf.get(target)
-        if sf is None:
-            sf = Singleflight()
-            _loop_anon_sf[target] = sf
-        return sf
 
 
 def _is_client_closed(client: AsyncSession) -> bool:
@@ -597,7 +586,8 @@ async def close_bili_client(loop: asyncio.AbstractEventLoop | None = None) -> No
             fallback_entries = _loop_fallback_clients.pop(target_loop, None)
             _loop_client_locks.pop(target_loop, None)
             _loop_wbi_locks.pop(target_loop, None)
-            _loop_anon_sf.pop(target_loop, None)
+    if target_loop is running_loop and not target_loop.is_closed():
+        _anon_sf.clear()
     if entry is not None and not _is_client_closed(entry.client):
         await entry.client.close()
     if fallback_entries:
@@ -864,7 +854,7 @@ async def _fetch_anonymous_cookies(now: float) -> tuple[dict[str, str], float]:
 async def rotate_anonymous_cookies() -> dict[str, str] | None:
     """Force-refresh anonymous cookies at most once per cooldown window.
 
-    Coalesces concurrent rotations through ``_get_anon_sf()`` and returns
+    Coalesces concurrent rotations through ``_anon_sf`` and returns
     the refreshed cookie dict, or ``None`` when throttled by cooldown.
     """
     now_mono = time.monotonic()
@@ -888,7 +878,7 @@ async def rotate_anonymous_cookies() -> dict[str, str] | None:
         _anonymous_cookies_last_rotated = time.monotonic()
         return cookies
 
-    return await _get_anon_sf().execute("anon_cookies", _rotate)
+    return await _anon_sf.do("anon_cookies", _rotate)
 
 
 async def _get_anonymous_cookies() -> dict[str, str]:
@@ -934,7 +924,7 @@ async def _get_anonymous_cookies() -> dict[str, str]:
         _anonymous_session_expires = fetch_now + request_settings.get_anonymous_session_ttl()
         return cookies
 
-    return await _get_anon_sf().execute("anon_cookies", _fetch)
+    return await _anon_sf.do("anon_cookies", _fetch)
 
 
 # ---------------------------------------------------------------------------

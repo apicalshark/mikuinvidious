@@ -635,16 +635,33 @@ async def _run_ffmpeg_cmd(args: list[str], job=None) -> None:
             comm_task = asyncio.ensure_future(proc.communicate())
             cancel_task = asyncio.ensure_future(job.cancel_event.wait())
             try:
-                done, _ = await asyncio.wait({comm_task, cancel_task}, return_when=asyncio.FIRST_COMPLETED)
-                if comm_task not in done:
-                    proc.kill()
-                    await proc.wait()
+                done, _ = await asyncio.wait(
+                    {comm_task, cancel_task},
+                    timeout=_MUX_TIMEOUT,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if not done:
+                    if proc.returncode is None:
+                        try:
+                            proc.kill()
+                        except ProcessLookupError:
+                            pass
+                        await proc.wait()
+                    raise RuntimeError("ffmpeg mux timed out")
+                if cancel_task in done:
+                    if proc.returncode is None:
+                        try:
+                            proc.kill()
+                        except ProcessLookupError:
+                            pass
+                        await proc.wait()
                     raise _JobCancelled()
                 _, stderr = await comm_task
             finally:
                 for t in (comm_task, cancel_task):
                     if not t.done():
                         t.cancel()
+                await asyncio.gather(comm_task, cancel_task, return_exceptions=True)
                 job.ffmpeg_proc = None
         else:
             try:

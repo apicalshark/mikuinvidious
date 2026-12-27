@@ -1533,6 +1533,95 @@ class SubCommentsAndNullAuthorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(parsed.data["replies"][0]["rcount"], 3)
         self.assertEqual(valid_reply["rcount"], "3")
 
+    async def test_comment_singleflight_caller_timeout_isolation_and_stale_fallback(self):
+        import miku.services.comments as comment_service
+
+        started = asyncio.Event()
+        release = asyncio.Event()
+        fetch_calls = 0
+
+        async def slow_fetch(*_args, **_kwargs):
+            nonlocal fetch_calls
+            fetch_calls += 1
+            started.set()
+            await release.wait()
+            return {
+                "page": {"count": 1},
+                "replies": [{"rpid": 1, "content": {"message": "fresh"}}],
+                "is_end": True,
+            }
+
+        with (
+            patch.object(comment_service, "cache_get_stale", AsyncMock(return_value=(None, False))),
+            patch.object(comment_service, "cache_set", AsyncMock()),
+            patch.object(comment_service.comment, "get_comments", side_effect=slow_fetch),
+        ):
+            leader = asyncio.create_task(comment_service.get_comments_cached(101, 1, next_offset="", timeout=0.05))
+            await started.wait()
+            waiter = asyncio.create_task(comment_service.get_comments_cached(101, 1, next_offset="", timeout=1.0))
+            with self.assertRaises(TimeoutError):
+                await leader
+            self.assertFalse(waiter.done())
+
+            release.set()
+            waiter_res = await waiter
+            self.assertFalse(waiter_res.stale)
+            self.assertEqual(waiter_res.data["replies"][0]["content"]["message"], "fresh")
+            self.assertEqual(fetch_calls, 1)
+
+        stale_entry = {
+            "comments": {"page": {"count": 1}, "replies": [{"rpid": 2, "content": {"message": "stale"}}]},
+            "comments_closed": False,
+        }
+        started2 = asyncio.Event()
+        release2 = asyncio.Event()
+        cache_returns = iter([(None, False), (stale_entry, True)])
+
+        async def slow_fetch2(*_args, **_kwargs):
+            started2.set()
+            await release2.wait()
+            return {"page": {"count": 1}, "replies": [{"rpid": 3, "content": {"message": "fresh2"}}]}
+
+        with (
+            patch.object(
+                comment_service,
+                "cache_get_stale",
+                AsyncMock(side_effect=lambda _key, _ttl: next(cache_returns, (None, False))),
+            ),
+            patch.object(comment_service, "cache_set", AsyncMock()),
+            patch.object(comment_service.comment, "get_comments", side_effect=slow_fetch2),
+        ):
+            leader2 = asyncio.create_task(comment_service.get_comments_cached(102, 1, next_offset="", timeout=1.0))
+            await started2.wait()
+            waiter2 = asyncio.create_task(comment_service.get_comments_cached(102, 1, next_offset="", timeout=0.05))
+            waiter2_res = await waiter2
+            self.assertTrue(waiter2_res.stale)
+            self.assertEqual(waiter2_res.data["replies"][0]["content"]["message"], "stale")
+            release2.set()
+            leader2_res = await leader2
+            self.assertFalse(leader2_res.stale)
+            self.assertEqual(leader2_res.data["replies"][0]["content"]["message"], "fresh2")
+
+        sub_started = asyncio.Event()
+        sub_cancelled = asyncio.Event()
+
+        async def cancellable_sub(*_args, **_kwargs):
+            sub_started.set()
+            try:
+                await asyncio.sleep(10)
+            except asyncio.CancelledError:
+                sub_cancelled.set()
+                raise
+
+        with (
+            patch.object(comment_service, "cache_get_stale", AsyncMock(return_value=(None, False))),
+            patch.object(comment_service, "cache_set", AsyncMock()),
+            patch.object(comment_service.comment, "get_sub_comments", side_effect=cancellable_sub),
+        ):
+            with self.assertRaises(TimeoutError):
+                await comment_service.get_sub_comments_cached(201, 99, 1, 1, timeout=0.05)
+            await asyncio.wait_for(sub_cancelled.wait(), timeout=1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

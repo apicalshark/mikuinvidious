@@ -31,7 +31,7 @@ import time
 from collections.abc import Awaitable, Callable
 from urllib.parse import urlsplit
 
-from miku.core.singleflight import Singleflight
+from miku.core.singleflight import SingleflightGroup
 
 _UNSAFE_URL_CHAR_RE = re.compile(r"[\s\x00-\x1f\x7f]")
 
@@ -59,7 +59,7 @@ UNSET_PROXY = object()
 
 _cache: dict[str, tuple[float, list]] = {}
 _validated_ips: dict[str, tuple[list, tuple[str, ...] | None]] = {}
-_dns_sf: Singleflight[list] = Singleflight()
+_dns_sf: SingleflightGroup[list] = SingleflightGroup()
 _refreshing: dict[str, asyncio.Task] = {}
 _pinned_host_ips: contextvars.ContextVar[dict[str, tuple[str, ...]] | None] = contextvars.ContextVar(
     "miku_pinned_host_ips",
@@ -243,7 +243,7 @@ async def _lookup(hostname: str, *, force_refresh: bool = False):
                 _cache.pop(oldest, None)
                 _validated_ips.pop(oldest, None)
 
-    return await _dns_sf.execute(
+    return await _dns_sf.do(
         hostname,
         lambda: asyncio.to_thread(socket.getaddrinfo, hostname, None, socket.AF_UNSPEC, socket.SOCK_STREAM),
         precheck=None if force_refresh else _fresh_hit,

@@ -237,6 +237,24 @@ class TestPgcSeasonCacheAndSingleflight(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(ep_doc["cid"], expected_cid)
             self.assertEqual(ep_doc["season_id"], 42001)
 
+    def test_normalize_episode_preserves_aid_when_present(self):
+        with_aid = svc_pgc._normalize_episode(
+            {
+                "id": 99999,
+                "aid": 170001,
+                "cid": 5001,
+                "title": "1",
+                "long_title": "Ep 1",
+                "cover": "https://i0.hdslb.com/ep.jpg",
+                "duration": 1440000,
+                "extra_dropped": "ignored",
+            }
+        )
+        self.assertEqual(with_aid["aid"], 170001)
+        self.assertNotIn("extra_dropped", with_aid)
+        without_aid = svc_pgc._normalize_episode({"id": 99998, "bvid": "BV1xx411c7mD"})
+        self.assertNotIn("aid", without_aid)
+
     async def test_concurrent_cold_requests_coalesce_across_bangumi_play_and_player_component(self):
         fake_redis = FakeRedis()
         started = asyncio.Event()

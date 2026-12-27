@@ -25,6 +25,25 @@ def format_duration(seconds):
         return "00:00"
 
 
+def format_optional_duration(value) -> str:
+    if value is None or isinstance(value, bool):
+        return ""
+    if isinstance(value, str):
+        stripped = value.strip()
+        if not stripped:
+            return ""
+        if ":" in stripped:
+            return stripped
+        value = stripped
+    try:
+        seconds = int(value)
+    except TypeError, ValueError:
+        return ""
+    if seconds <= 0:
+        return ""
+    return format_duration(seconds)
+
+
 def strip_search_highlight(text):
     """Remove Bilibili search keyword highlight tags.
 

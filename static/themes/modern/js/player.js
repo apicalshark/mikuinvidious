@@ -2880,23 +2880,26 @@ async function triggerNativeRecovery(video) {
   window._mikuNativeReconnectCount = (window._mikuNativeReconnectCount || 0) + 1;
 
   const currentTime = Number.isFinite(video.currentTime) ? video.currentTime : 0;
-  const recoveryUrl = new URL(sourceUrl, window.location.href);
-  recoveryUrl.searchParams.set("_r", String(now));
-  video.dataset.recoverySrc = recoveryUrl.href;
-
-  console.log("[Player] Triggering native recovery at:", currentTime.toFixed(2));
-
-  await abortVideoLoad(video);
 
   let settled = false;
   let metadataTimer = null;
+  let seekTimer = null;
+  let onSeeked = null;
 
   const cleanup = () => {
     video.removeEventListener("loadedmetadata", onLoaded);
     video.removeEventListener("error", onError);
+    if (onSeeked) {
+      video.removeEventListener("seeked", onSeeked);
+      onSeeked = null;
+    }
     if (metadataTimer) {
       clearTimeout(metadataTimer);
       metadataTimer = null;
+    }
+    if (seekTimer) {
+      clearTimeout(seekTimer);
+      seekTimer = null;
     }
   };
 
@@ -2923,29 +2926,50 @@ async function triggerNativeRecovery(video) {
 
   const onLoaded = () => {
     if (settled) return;
-    cleanup();
-    const onSeeked = () => {
+    video.removeEventListener("loadedmetadata", onLoaded);
+    if (metadataTimer) {
+      clearTimeout(metadataTimer);
+      metadataTimer = null;
+    }
+    onSeeked = () => {
+      if (settled) return;
       video.play().catch(() => {});
       finish("[Player] Native recovery successful.");
     };
     video.addEventListener("seeked", onSeeked, { once: true });
-    video.currentTime = currentTime;
-    setTimeout(() => {
+    try {
+      video.currentTime = currentTime;
+    } catch (err) {
+      fail("[Player] Native recovery seek error: " + (err && err.message ? err.message : err));
+      return;
+    }
+    seekTimer = setTimeout(() => {
       if (settled || !window.isNativeRecovering) return;
-      video.removeEventListener("seeked", onSeeked);
       video.play().catch(() => {});
       finish("[Player] Native recovery successful (seek timeout).");
     }, 2000);
   };
 
-  video.addEventListener("loadedmetadata", onLoaded, { once: true });
-  video.addEventListener("error", onError, { once: true });
-  metadataTimer = setTimeout(() => {
-    fail("[Player] Native recovery timed out waiting for metadata.");
-  }, 15000);
+  try {
+    const recoveryUrl = new URL(sourceUrl, window.location.href);
+    recoveryUrl.searchParams.set("_r", String(now));
+    video.dataset.recoverySrc = recoveryUrl.href;
 
-  video.src = recoveryUrl.href;
-  video.load();
+    console.log("[Player] Triggering native recovery at:", currentTime.toFixed(2));
+
+    await abortVideoLoad(video);
+
+    video.addEventListener("loadedmetadata", onLoaded, { once: true });
+    video.addEventListener("error", onError, { once: true });
+    metadataTimer = setTimeout(() => {
+      fail("[Player] Native recovery timed out waiting for metadata.");
+    }, 15000);
+
+    video.src = recoveryUrl.href;
+    video.load();
+  } catch (err) {
+    fail("[Player] Native recovery setup error: " + (err && err.message ? err.message : err));
+  }
 }
 
 class VodBufferController {

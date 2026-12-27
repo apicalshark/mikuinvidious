@@ -545,19 +545,17 @@ class DashSingleflightCancellationTests(unittest.IsolatedAsyncioTestCase):
                 joiner = asyncio.create_task(dash_fetch.video_get_dash_for_qn(self.vid, 0))
                 await asyncio.sleep(0)
 
-                entry = dash_fetch._dash_fetch_sf._inflight[key]
-                self.assertEqual(entry[1], 1)
+                self.assertTrue(dash_fetch._dash_fetch_sf.is_in_flight(key))
 
                 joiner.cancel()
                 with self.assertRaises(asyncio.CancelledError):
                     await joiner
 
-                self.assertEqual(entry[1], 0)
+                self.assertTrue(dash_fetch._dash_fetch_sf.is_in_flight(key))
                 release.set()
                 with self.assertRaises(UpstreamError):
                     await owner
 
-            del entry
             await asyncio.sleep(0)
             gc.collect()
             self.assertEqual(loop_errors, [])
@@ -565,18 +563,21 @@ class DashSingleflightCancellationTests(unittest.IsolatedAsyncioTestCase):
         finally:
             loop.set_exception_handler(old_handler)
 
-    async def test_video_get_dash_for_qn_owner_cancel_settles_joiners_with_runtime_error(self):
+    async def test_video_get_dash_for_qn_owner_cancel_preserves_joiners(self):
         dash_fetch._dash_fetch_sf.clear()
         self.addCleanup(dash_fetch._dash_fetch_sf.clear)
 
         started = asyncio.Event()
+        release = asyncio.Event()
+        payload = {"dash": {"video": []}, "durl": None, "support_formats": []}
 
-        async def hanging_fetch(vi, idx, ep_id=None, cid=None):
+        async def slow_fetch(vi, idx, ep_id=None, cid=None):
             started.set()
-            await asyncio.sleep(3600)
+            await release.wait()
+            return payload
 
         key = (self.vid, 0, None, None)
-        with patch.object(dash_fetch, "_video_get_dash_for_qn_uncached", hanging_fetch):
+        with patch.object(dash_fetch, "_video_get_dash_for_qn_uncached", slow_fetch):
             owner = asyncio.create_task(dash_fetch.video_get_dash_for_qn(self.vid, 0))
             await started.wait()
             joiner = asyncio.create_task(dash_fetch.video_get_dash_for_qn(self.vid, 0))
@@ -585,8 +586,9 @@ class DashSingleflightCancellationTests(unittest.IsolatedAsyncioTestCase):
             owner.cancel()
             with self.assertRaises(asyncio.CancelledError):
                 await owner
-            with self.assertRaises(RuntimeError):
-                await asyncio.wait_for(joiner, 5)
+            self.assertTrue(dash_fetch._dash_fetch_sf.is_in_flight(key))
+            release.set()
+            self.assertEqual(await asyncio.wait_for(joiner, 5), payload)
             self.assertFalse(dash_fetch._dash_fetch_sf.is_in_flight(key))
 
 
@@ -923,6 +925,95 @@ class DashAudioOptimizationTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(size, 4389592)
             self.assertEqual(sent_headers.get("range"), "bytes=0-0")
+
+    async def test_peek_content_length_ignores_content_length_on_206_unknown_total(self):
+        dash_common._mirror_health.clear()
+        urls = [
+            "https://upos-sz-mirroraliov.bilivideo.com/track.m4s",
+            "https://upos-sz-mirrorcosov.bilivideo.com/track.m4s",
+        ]
+
+        async def fake_open_unknown_star(url, headers, proxy_url):
+            return (
+                AsyncMock(),
+                SimpleNamespace(
+                    status_code=206,
+                    headers={"content-range": "bytes 0-0/*", "content-length": "1"},
+                ),
+            )
+
+        with patch.object(dash_download_job, "_open_cdn_track", side_effect=fake_open_unknown_star):
+            size = await dash_download_job._peek_content_length(urls[0], {}, "")
+            self.assertEqual(size, 0)
+
+        async def fake_open_missing_cr(url, headers, proxy_url):
+            return (
+                AsyncMock(),
+                SimpleNamespace(
+                    status_code=206,
+                    headers={"content-length": "1"},
+                ),
+            )
+
+        with patch.object(dash_download_job, "_open_cdn_track", side_effect=fake_open_missing_cr):
+            size = await dash_download_job._peek_content_length(urls[0], {}, "")
+            self.assertEqual(size, 0)
+
+        seen_urls = []
+
+        async def fake_open_failover(url, headers, proxy_url):
+            seen_urls.append(url)
+            if len(seen_urls) == 1:
+                return (
+                    AsyncMock(),
+                    SimpleNamespace(
+                        status_code=206,
+                        headers={"content-range": "bytes 0-0/*", "content-length": "1"},
+                    ),
+                )
+            return (
+                AsyncMock(),
+                SimpleNamespace(
+                    status_code=206,
+                    headers={"content-range": "bytes 0-0/98765", "content-length": "1"},
+                ),
+            )
+
+        with patch.object(dash_download_job, "_open_cdn_track", side_effect=fake_open_failover):
+            size = await dash_download_job._peek_content_length(urls, {}, "")
+            self.assertEqual(size, 98765)
+            self.assertEqual(len(seen_urls), 2)
+
+        async def fake_open_200(url, headers, proxy_url):
+            return (
+                AsyncMock(),
+                SimpleNamespace(
+                    status_code=200,
+                    headers={"content-length": "54321"},
+                ),
+            )
+
+        with patch.object(dash_download_job, "_open_cdn_track", side_effect=fake_open_200):
+            size = await dash_download_job._peek_content_length(urls[0], {}, "")
+            self.assertEqual(size, 54321)
+
+    async def test_download_track_file_falls_back_when_peek_returns_zero(self):
+        fallback_mock = AsyncMock(return_value=12345)
+        segmented_mock = AsyncMock(side_effect=AssertionError("should not use segmented download for unknown size"))
+        with (
+            patch.object(dash_download_track, "_download_track_to_file", fallback_mock),
+            patch.object(dash_download_track, "_download_track_segmented", segmented_mock),
+        ):
+            written = await dash_download_track._download_track_file(
+                ["https://upos-sz-mirrorcosov.bilivideo.com/audio.m4s"],
+                {},
+                None,
+                "/tmp/unused.m4s",
+                total_size=0,
+                label="audio",
+            )
+        self.assertEqual(written, 12345)
+        fallback_mock.assert_awaited_once()
 
     async def test_partial_403_demotes_failing_mirror_but_all_403_does_not(self):
         dash_common._mirror_health.clear()

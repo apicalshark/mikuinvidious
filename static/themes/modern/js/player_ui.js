@@ -106,12 +106,6 @@
     position: "default",
   };
 
-  function getCaptionPositionLabel(key) {
-    if (key === "raised") return I18n.t("Raised");
-    if (key === "high") return I18n.t("High");
-    return I18n.t("Default");
-  }
-
   function loadCaptionStyle() {
     const raw = storageGet(CAPTIONS_STYLE_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_CAPTION_STYLE };
@@ -141,12 +135,6 @@
   const danmakuFontBaselines = new WeakMap();
   const danmakuListeners = new Set();
   let cachedDanmakuSettings = null;
-
-  function getDanmakuSizeLabel(key) {
-    if (key === "0.8") return I18n.t("Small");
-    if (key === "1.25") return I18n.t("Large");
-    return I18n.t("Medium");
-  }
 
   const mkHudIcon = (body) =>
     `<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
@@ -256,14 +244,6 @@
     } catch {}
   }
 
-  function normalizeDanmakuKeywords(list) {
-    return dmSettingsApi.normalizeKeywordLists(list).keywords;
-  }
-
-  function normalizeDanmakuSettings(raw, legacySize) {
-    return dmSettingsApi.normalize(raw, legacySize);
-  }
-
   function loadDanmakuSettings() {
     const normalized = dmSettingsApi.load();
     cachedDanmakuSettings = normalized;
@@ -334,7 +314,7 @@
         ...patchTypes,
       },
     };
-    const normalized = normalizeDanmakuSettings(merged, cur.size);
+    const normalized = dmSettingsApi.normalize(merged, cur.size);
     const effectiveReason = reason || "update";
     if (options?.persist !== false) {
       persistDanmakuSettings(normalized);
@@ -716,8 +696,6 @@
     const drawerToggleBtn = qd("drawer-toggle");
     const drawer = qd("player-drawer");
     const drawerCloseBtn = qd("drawer-close");
-    const drawerTabs = qd("player-drawer-tabs");
-    const drawerBody = qd("player-drawer-body");
     const pipBtn = qd("pip-btn");
     const theaterBtn = qd("theater-btn");
     const iconTheaterEnter = qd("icon-theater-enter");
@@ -766,44 +744,48 @@
     const mobileLoopValue = qd("mobile-loop-value");
     const mobileLoopPanel = qd("mobile-loop-panel");
     const mobileActionPip = qd("mobile-action-pip");
-    const mobileQualitySection = qd("mobile-quality-section");
-    const mobileQualityRow = qd("mobile-quality-row");
-    const mobileQualityValue = qd("mobile-quality-value");
-    const mobileQualityChevron = qd("mobile-quality-chevron");
-    const mobileQualityOptions = qd("mobile-quality-options");
-    const mobileCodecSection = qd("mobile-codec-section");
-    const mobileCodecRow = qd("mobile-codec-row");
-    const mobileCodecValue = qd("mobile-codec-value");
-    const mobileCodecChevron = qd("mobile-codec-chevron");
-    const mobileCodecOptions = qd("mobile-codec-options");
-    const mobileAudioSection = qd("mobile-audio-section");
-    const mobileAudioRow = qd("mobile-audio-row");
-    const mobileAudioValue = qd("mobile-audio-value");
-    const mobileAudioChevron = qd("mobile-audio-chevron");
-    const mobileAudioOptions = qd("mobile-audio-options");
-    const mobileDanmakuSwitch = qd("mobile-danmaku-switch");
-    const mobileDanmakuKnob = qd("mobile-danmaku-knob");
-    const mobileDanmakuCheck = qd("mobile-danmaku-check");
-    const mobileLoopSwitch = qd("mobile-loop-switch");
-    const mobileLoopKnob = qd("mobile-loop-knob");
-    const mobileLoopCheck = qd("mobile-loop-check");
+    const qMobile = (k) => [
+      qd(`mobile-${k}-section`),
+      qd(`mobile-${k}-row`),
+      qd(`mobile-${k}-value`),
+      qd(`mobile-${k}-options`),
+      qd(`mobile-${k}-chevron`),
+    ];
+    const [
+      mobileQualitySection,
+      mobileQualityRow,
+      mobileQualityValue,
+      mobileQualityOptions,
+      mobileQualityChevron,
+    ] = qMobile("quality");
+    const [
+      mobileCodecSection,
+      mobileCodecRow,
+      mobileCodecValue,
+      mobileCodecOptions,
+      mobileCodecChevron,
+    ] = qMobile("codec");
+    const [
+      mobileAudioSection,
+      mobileAudioRow,
+      mobileAudioValue,
+      mobileAudioOptions,
+      mobileAudioChevron,
+    ] = qMobile("audio");
+    const qSwitch = (k) => [
+      qd(`mobile-${k}-switch`),
+      qd(`mobile-${k}-knob`),
+      qd(`mobile-${k}-check`),
+    ];
+    const [mobileDanmakuSwitch, mobileDanmakuKnob, mobileDanmakuCheck] = qSwitch("danmaku");
+    const [mobileLoopSwitch, mobileLoopKnob, mobileLoopCheck] = qSwitch("loop");
     const mobileDanmakuSettingsRow = qd("mobile-danmaku-settings-row");
     const mobileDanmakuSettingsChevron = qd("mobile-danmaku-settings-chevron");
     const mobileDanmakuSettingsPanel = qd("mobile-danmaku-settings-panel");
-    const mobileStatsSwitch = qd("mobile-stats-switch");
-    const mobileStatsKnob = qd("mobile-stats-knob");
-    const mobileStatsCheck = qd("mobile-stats-check");
+    const [mobileStatsSwitch, mobileStatsKnob, mobileStatsCheck] = qSwitch("stats");
     const statsOverlay = qd("stats-overlay");
     const statsCopyBtn = qd("stats-copy");
     const statsCloseBtn = qd("stats-close");
-    const statsEngineEl = qd("stats-engine");
-    const statsVideoCodecEl = qd("stats-video-codec");
-    const statsAudioCodecEl = qd("stats-audio-codec");
-    const statsResolutionEl = qd("stats-resolution");
-    const statsViewportEl = qd("stats-viewport");
-    const statsDroppedFramesEl = qd("stats-dropped-frames");
-    const statsBufferAheadEl = qd("stats-buffer-ahead");
-    const statsReconnectsEl = qd("stats-reconnects");
 
     let statsOpen = false;
     let destroyed = false;
@@ -814,18 +796,29 @@
     let contextMenuCtrl = null;
     let statsCtrl = null;
 
-    function withLazyModule(globalKey, ensureFn, fn) {
-      if (window[globalKey]) {
-        fn(window[globalKey]);
-        return;
+    const lazyEpoch = { m: 0, s: 0, t: 0, d: 0 };
+    const lazyPend = { m: 0, s: 0, t: 0 };
+    const cancelLazy = (k, tag) => {
+      if (!tag || lazyPend[k] === tag) {
+        lazyEpoch[k] += 1;
+        lazyPend[k] = 0;
       }
-      ensureFn(root).then((mod) => {
-        if (destroyed || !mod) return;
+    };
+    const withLazyModule = (globalKey, ensureFn, fn, k, tag) => {
+      const tok = k ? ++lazyEpoch[k] : 0;
+      if (k && tag) lazyPend[k] = tag;
+      const run = (mod) => {
+        if (destroyed || !mod || (k && tok !== lazyEpoch[k])) return;
+        if (k && tag && lazyPend[k] === tag) lazyPend[k] = 0;
         fn(mod);
-      });
-    }
-    const withPanels = (fn) => withLazyModule("MikuPlayerUIPanels", ensurePanelsModule, fn);
-    const withMenus = (fn) => withLazyModule("MikuPlayerUIMenus", ensureMenusModule, fn);
+      };
+      if (window[globalKey]) run(window[globalKey]);
+      else ensureFn(root).then(run);
+    };
+    const withPanels = (fn, k, tag) =>
+      withLazyModule("MikuPlayerUIPanels", ensurePanelsModule, fn, k, tag);
+    const withMenus = (fn, k, tag) =>
+      withLazyModule("MikuPlayerUIMenus", ensureMenusModule, fn, k, tag);
     const mobileCaptionsTracks = qd("mobile-captions-tracks");
     const mobileCaptionSettingsRow = qd("mobile-caption-settings-row");
     const mobileCaptionSettingsChevron = qd("mobile-caption-settings-chevron");
@@ -1120,6 +1113,7 @@
       screenLocked = !screenLocked;
       syncLockState();
       if (screenLocked) {
+        cancelLazy("m");
         closeSettings();
         if (captionsOpen) closeCaptions();
         if (chaptersOpen) closeChapters(false);
@@ -1922,7 +1916,6 @@
         canSeek,
         updateScrubberVisual,
         getDanmakuSettings,
-        normalizeDanmakuKeywords,
         updateDanmakuSettings,
         showHud,
       });
@@ -2578,9 +2571,13 @@
 
     function openTranscriptPanel() {
       if (subtitleEntries.length === 0) return;
-      withPanels(() => {
-        getTranscriptCtrl()?.openPanel();
-      });
+      withPanels(
+        () => {
+          getTranscriptCtrl()?.openPanel();
+        },
+        "t",
+        1
+      );
     }
 
     function initTranscriptUI() {
@@ -2606,9 +2603,17 @@
           toggle.addEventListener(
             "click",
             () => {
-              withPanels(() => {
-                getTranscriptCtrl()?.toggleDesktop();
-              });
+              if (lazyPend.t) {
+                cancelLazy("t");
+                return;
+              }
+              withPanels(
+                () => {
+                  getTranscriptCtrl()?.toggleDesktop();
+                },
+                "t",
+                1
+              );
             },
             { signal }
           );
@@ -3044,17 +3049,10 @@
       if (statsCtrl) return statsCtrl;
       if (!window.MikuPlayerUIMenus) return null;
       statsCtrl = window.MikuPlayerUIMenus.createStatsController({
+        root,
         video,
         statsOverlay,
         statsCopyBtn,
-        statsEngineEl,
-        statsVideoCodecEl,
-        statsAudioCodecEl,
-        statsResolutionEl,
-        statsViewportEl,
-        statsDroppedFramesEl,
-        statsBufferAheadEl,
-        statsReconnectsEl,
         getStatsProvider: () => statsProvider,
         syncStatsToggleState,
         onStatsStateChange: (open) => {
@@ -3084,12 +3082,17 @@
 
     function openStats() {
       if (!statsOverlay) return;
-      withMenus(() => {
-        getStatsCtrl()?.open();
-      });
+      withMenus(
+        () => {
+          getStatsCtrl()?.open();
+        },
+        "s",
+        1
+      );
     }
 
     function closeStats() {
+      cancelLazy("s");
       if (statsCtrl) {
         statsCtrl.close();
         return;
@@ -3105,7 +3108,7 @@
     }
 
     function toggleStats() {
-      if (statsOpen) closeStats();
+      if (statsOpen || lazyPend.s) closeStats();
       else openStats();
     }
 
@@ -3305,14 +3308,9 @@
         danmakuContainer,
         isLive,
         isAudio,
-        DANMAKU_SIZES,
-        DEFAULT_DANMAKU_SIZE_KEY,
         clamp,
         getDanmakuScale,
-        getDanmakuSizeLabel,
         getDanmakuSettings,
-        normalizeDanmakuSettings,
-        normalizeDanmakuKeywords,
         persistDanmakuSettings,
         updateDanmakuSettings,
         applyDanmakuContainerStyle,
@@ -3476,6 +3474,7 @@
     }
 
     function closeContextMenu(restoreFocus) {
+      cancelLazy("m", 3);
       if (!isContextMenuOpen()) return;
       contextMenuCtrl?.close(restoreFocus);
       scheduleIdle();
@@ -3488,9 +3487,13 @@
         clearTimeout(idleTimer);
         idleTimer = null;
       }
-      withMenus(() => {
-        getContextMenuCtrl()?.open(clientX, clientY, invoker);
-      });
+      withMenus(
+        () => {
+          getContextMenuCtrl()?.open(clientX, clientY, invoker);
+        },
+        "m",
+        3
+      );
     }
 
     function appendCommonSettingsRows(main, { includeDanmaku, extraRow }) {
@@ -3597,9 +3600,17 @@
           : null;
 
       settingsList.innerHTML = "";
-      const main = document.createElement("div");
-      main.dataset.menuView = "main";
-      main.className = "flex flex-col gap-0.5";
+      const mkView = (name, title, back) => {
+        const v = document.createElement("div");
+        v.dataset.menuView = name;
+        v.className = "flex flex-col gap-0.5";
+        if (title) {
+          v.hidden = true;
+          v.appendChild(makeSubmenuHeader(I18n.t(title), back));
+        }
+        return v;
+      };
+      const main = mkView("main");
       if (!audioOnly) {
         main.appendChild(
           makeMenuNavRow("resolution", I18n.t("Resolution"), "data-resolution-value", "video")
@@ -3623,11 +3634,7 @@
       settingsList.appendChild(main);
 
       if (!audioOnly) {
-        const videoView = document.createElement("div");
-        videoView.dataset.menuView = "video";
-        videoView.className = "flex flex-col gap-0.5";
-        videoView.hidden = true;
-        videoView.appendChild(makeSubmenuHeader(I18n.t("Resolution"), "main"));
+        const videoView = mkView("video", "Resolution", "main");
         const codecRowWrap = document.createElement("div");
         codecRowWrap.dataset.videoCodecRow = "1";
         codecRowWrap.className = "hidden";
@@ -3664,11 +3671,7 @@
         settingsList.appendChild(videoView);
 
         if (isDash) {
-          const videoCodecView = document.createElement("div");
-          videoCodecView.dataset.menuView = "video-codec";
-          videoCodecView.className = "flex flex-col gap-0.5";
-          videoCodecView.hidden = true;
-          videoCodecView.appendChild(makeSubmenuHeader(I18n.t("Codec"), "video"));
+          const videoCodecView = mkView("video-codec", "Codec", "video");
           const codecOpts = document.createElement("div");
           codecOpts.dataset.videoCodecOptions = "1";
           codecOpts.className = "flex flex-col gap-0.5";
@@ -3678,11 +3681,7 @@
       }
 
       if (isDash) {
-        const audioView = document.createElement("div");
-        audioView.dataset.menuView = "audio";
-        audioView.className = "flex flex-col gap-0.5";
-        audioView.hidden = true;
-        audioView.appendChild(makeSubmenuHeader(I18n.t("Audio"), "main"));
+        const audioView = mkView("audio", "Audio", "main");
         const audioOpts = document.createElement("div");
         audioOpts.dataset.audioOptions = "1";
         audioOpts.className = "flex flex-col gap-0.5";
@@ -4064,6 +4063,8 @@
       closeContextMenu(false);
       if (!isCap && captionsOpen && !mobileSheetOpen) closeCaptions();
       if (isCap && settingsOpen && !mobileSheetOpen) closeSettings();
+      cancelLazy("m");
+      const sheetTok = lazyEpoch.m;
       mobileSheetMode = nextMode;
       showControls(false);
       const sheetLabel = isCap ? I18n.t("Captions") : I18n.t("Player Controls");
@@ -4089,6 +4090,7 @@
       }
       if (isCap) {
         withMenus(() => {
+          if (sheetTok !== lazyEpoch.m) return;
           getCaptionsMenuCtrl()?.buildMobileCaptionsContent();
           syncCaptionsState();
           syncCaptionStyleUI();
@@ -4100,6 +4102,7 @@
         syncLoopState();
         syncMobileQualityOptions();
         withMenus(() => {
+          if (sheetTok !== lazyEpoch.m) return;
           syncBoostUI();
           syncMirrorState();
           syncSleepUI();
@@ -4126,6 +4129,7 @@
     }
 
     function closeMobileSheet() {
+      cancelLazy("m");
       if (!mobileSheet) return;
       const prevMode = mobileSheetMode;
       const opener = mobileSheetOpener;
@@ -4179,7 +4183,6 @@
         CAPTION_POSITIONS,
         getCaptionOffsetSec: () => playbackExtrasCtrl?.getCaptionOffset?.() || 0,
         formatCaptionOffset,
-        getCaptionPositionLabel,
         updateCaptionStyle,
         applyCaptionOffset,
         resetCaptionStyle,
@@ -4219,6 +4222,14 @@
       });
     }
 
+    function closeMenus(except) {
+      if (except !== 2 && settingsOpen) closeSettings();
+      if (except !== 1 && captionsOpen) closeCaptions();
+      if (except !== 5 && chaptersOpen) closeChapters(false);
+      if (except !== 4 && shortcutsOpen) closeShortcuts(false);
+      if (except !== 3) closeContextMenu(false);
+    }
+
     function openChapters() {
       if (!timelineData.chapters.length) return;
       if (isMobileViewport() && mobileSheet) {
@@ -4226,10 +4237,8 @@
         return;
       }
       if (!chaptersMenu || !chaptersBtn) return;
-      if (settingsOpen) closeSettings();
-      if (captionsOpen) closeCaptions();
-      if (shortcutsOpen) closeShortcuts(false);
-      closeContextMenu(false);
+      cancelLazy("m");
+      closeMenus(5);
       showControls(false);
       syncActiveChapter(video.currentTime, false);
       chaptersMenu.classList.remove("hidden");
@@ -4265,70 +4274,69 @@
       else openChapters();
     }
 
+    function setPopoverOpen(menu, btn, open) {
+      menu.classList.toggle("opacity-0", !open);
+      menu.classList.toggle("pointer-events-none", !open);
+      menu.classList.toggle("scale-95", !open);
+      menu.classList.toggle("opacity-100", open);
+      menu.classList.toggle("scale-100", open);
+      menu.classList.toggle("pointer-events-auto", open);
+      if (!open && menu.contains?.(document.activeElement)) {
+        btn.focus?.();
+      }
+      menu.inert = !open;
+      btn.setAttribute("aria-expanded", String(open));
+    }
+
     function openCaptions() {
       if (isMobileViewport() && mobileSheet) {
         openMobileSheet("captions");
         return;
       }
       if (!captionsMenu || !captionsBtn) return;
-      withMenus(() => {
-        getCaptionsMenuCtrl()?.buildCaptionsMenu();
-        if (settingsOpen) closeSettings();
-        if (chaptersOpen) closeChapters(false);
-        closeContextMenu(false);
-        captionsMenuInvoker = null;
-        showControls(false);
-        syncCaptionsState();
-        syncCaptionStyleUI();
-        captionsMenu.classList.remove("opacity-0", "pointer-events-none", "scale-95");
-        captionsMenu.classList.add("opacity-100", "scale-100", "pointer-events-auto");
-        captionsMenu.inert = false;
-        captionsBtn.setAttribute("aria-expanded", "true");
-        captionsOpen = true;
-        switchCaptionsView("main");
-      });
+      withMenus(
+        () => {
+          getCaptionsMenuCtrl()?.buildCaptionsMenu();
+          closeMenus(1);
+          captionsMenuInvoker = null;
+          showControls(false);
+          syncCaptionsState();
+          syncCaptionStyleUI();
+          setPopoverOpen(captionsMenu, captionsBtn, true);
+          captionsOpen = true;
+          switchCaptionsView("main");
+        },
+        "m",
+        1
+      );
     }
 
     function closeCaptions() {
+      cancelLazy("m", 1);
       if (mobileSheetOpen && mobileSheetMode === "captions") {
         closeMobileSheet();
         return;
       }
       if (!captionsMenu || !captionsBtn) return;
-      captionsMenu.classList.add("opacity-0", "pointer-events-none", "scale-95");
-      captionsMenu.classList.remove("opacity-100", "scale-100", "pointer-events-auto");
-      if (
-        typeof captionsMenu.contains === "function" &&
-        captionsMenu.contains(document.activeElement)
-      ) {
-        captionsBtn.focus?.();
-      }
-      captionsMenu.inert = true;
-      captionsBtn.setAttribute("aria-expanded", "false");
+      setPopoverOpen(captionsMenu, captionsBtn, false);
       captionsOpen = false;
       scheduleIdle();
     }
 
     function toggleCaptionsMenu() {
-      if (captionsOpen) closeCaptions();
+      if (captionsOpen || lazyPend.m === 1) closeCaptions();
       else openCaptions();
     }
 
     function finishOpenSettings() {
-      if (shortcutsOpen) closeShortcuts(false);
-      if (captionsOpen) closeCaptions();
-      if (chaptersOpen) closeChapters(false);
-      closeContextMenu(false);
+      closeMenus(2);
       menuInvoker = null;
       showControls(false);
       syncSpeedMenu();
       syncDanmakuControls();
       syncLoopState();
       positionSettingsMenu("main");
-      settingsMenu.classList.remove("opacity-0", "pointer-events-none", "scale-95");
-      settingsMenu.classList.add("opacity-100", "scale-100", "pointer-events-auto");
-      settingsMenu.inert = false;
-      settingsBtn.setAttribute("aria-expanded", "true");
+      setPopoverOpen(settingsMenu, settingsBtn, true);
       settingsOpen = true;
       switchMenuView("main");
     }
@@ -4340,32 +4348,28 @@
       }
       if (!settingsMenu || !settingsBtn) return;
       if (settingsList && settingsList.children.length > 0) {
+        cancelLazy("m");
         finishOpenSettings();
         return;
       }
-      withMenus(() => {
-        const dmCtrl = getDanmakuSettingsCtrl();
-        dmCtrl?.ensureDefaultSettingsMenu();
-        finishOpenSettings();
-      });
+      withMenus(
+        () => {
+          getDanmakuSettingsCtrl()?.ensureDefaultSettingsMenu();
+          finishOpenSettings();
+        },
+        "m",
+        2
+      );
     }
 
     function closeSettings() {
+      cancelLazy("m", 2);
       menuNavToken += 1;
       if (mobileSheetOpen) {
         closeMobileSheet();
       }
       if (!settingsMenu || !settingsBtn) return;
-      settingsMenu.classList.add("opacity-0", "pointer-events-none", "scale-95");
-      settingsMenu.classList.remove("opacity-100", "scale-100", "pointer-events-auto");
-      if (
-        typeof settingsMenu.contains === "function" &&
-        settingsMenu.contains(document.activeElement)
-      ) {
-        settingsBtn.focus?.();
-      }
-      settingsMenu.inert = true;
-      settingsBtn.setAttribute("aria-expanded", "false");
+      setPopoverOpen(settingsMenu, settingsBtn, false);
       settingsOpen = false;
       scheduleIdle();
     }
@@ -4373,7 +4377,7 @@
     function toggleSettings() {
       if (mobileSheetOpen && mobileSheetMode === "captions") {
         openSettings();
-      } else if (settingsOpen || mobileSheetOpen) {
+      } else if (settingsOpen || mobileSheetOpen || lazyPend.m === 2) {
         closeSettings();
       } else {
         openSettings();
@@ -4383,10 +4387,8 @@
     function openShortcuts() {
       if (shortcutsOpen) return;
       shortcutsOpen = true;
-      if (settingsOpen) closeSettings();
-      if (captionsOpen) closeCaptions();
-      if (chaptersOpen) closeChapters(false);
-      closeContextMenu(false);
+      closeMenus(4);
+      cancelLazy("m");
       shortcutsInvoker = document.activeElement instanceof Element ? document.activeElement : null;
       showControls(false);
       scheduleIdle();
@@ -4398,21 +4400,26 @@
         syncOverlay(shortcutsModal, true);
         shortcutsCloseBtn?.focus?.();
       } else {
-        withMenus((mod) => {
-          if (!shortcutsOpen) return;
-          if (!helpDialog) {
-            helpDialog = mod.createHelpDialog({ closeShortcuts, signal, isLive, isAudio });
-            root.appendChild(helpDialog);
-          }
-          helpDialog.hidden = false;
-          helpDialog.classList.remove("hidden");
-          syncOverlay(helpDialog, true);
-          helpDialog.querySelector("[data-shortcuts-close]")?.focus?.();
-        });
+        withMenus(
+          (mod) => {
+            if (!shortcutsOpen) return;
+            if (!helpDialog) {
+              helpDialog = mod.createHelpDialog({ closeShortcuts, signal, isLive, isAudio });
+              root.appendChild(helpDialog);
+            }
+            helpDialog.hidden = false;
+            helpDialog.classList.remove("hidden");
+            syncOverlay(helpDialog, true);
+            helpDialog.querySelector("[data-shortcuts-close]")?.focus?.();
+          },
+          "m",
+          4
+        );
       }
     }
 
     function closeShortcuts(restoreFocus = true) {
+      cancelLazy("m", 4);
       if (!shortcutsOpen) return;
       const activeDialog = shortcutsModal || helpDialog;
       if (shortcutsModal) {
@@ -4529,9 +4536,8 @@
       if (drawerCtrl) return drawerCtrl;
       if (!window.MikuPlayerUIPanels) return null;
       drawerCtrl = window.MikuPlayerUIPanels.createFullscreenDrawerController({
+        root,
         drawer,
-        drawerBody,
-        drawerTabs,
         drawerToggleBtn,
         drawerCloseBtn,
         isLive,
@@ -4561,19 +4567,16 @@
       drawerCtrl?.restoreContent();
     }
 
-    let fullscreenDrawerToken = 0;
-
     function openDrawer(panelKey) {
       if (!drawer || !drawerToggleBtn || !isFullscreen()) return;
-      const token = fullscreenDrawerToken;
       withPanels(() => {
-        if (token !== fullscreenDrawerToken || !isFullscreen()) return;
+        if (!isFullscreen()) return;
         getDrawerCtrl()?.open(panelKey);
-      });
+      }, "d");
     }
 
     function closeDrawer(restoreFocus) {
-      fullscreenDrawerToken += 1;
+      cancelLazy("d");
       if (drawerCtrl) {
         drawerCtrl.close(restoreFocus);
         return;
@@ -4594,7 +4597,7 @@
       closeContextMenu(false);
       const isFs = isFullscreen();
       if (isFs !== lastFullscreenState) {
-        fullscreenDrawerToken += 1;
+        cancelLazy("d");
       }
       if (!isFs && screenLocked) {
         screenLocked = false;
@@ -4608,11 +4611,10 @@
         drawerToggleBtn.classList.toggle("hidden", !(isFs && hasDrawerContent));
       }
       if (isFs && hasDrawerContent) {
-        const token = fullscreenDrawerToken;
         withPanels(() => {
-          if (token !== fullscreenDrawerToken || !isFullscreen()) return;
+          if (!isFullscreen()) return;
           getDrawerCtrl()?.mountContent();
-        });
+        }, "d");
       } else if (!isFs) {
         if (drawerOpen) closeDrawer(false);
         restoreDrawerContent();
@@ -4773,42 +4775,95 @@
       }
     }
 
-    if (playBtn) {
-      playBtn.addEventListener(
+    const onClick = (el, fn) =>
+      el?.addEventListener(
         "click",
         (e) => {
           e.stopPropagation();
-          togglePlay(false);
+          fn(e);
         },
         { signal }
       );
-    }
+    onClick(playBtn, () => togglePlay(false));
+    onClick(muteBtn, () => {
+      if (isMobileViewport() && mobileSheet) openMobileSheet();
+      else toggleMute(false);
+    });
+    onClick(lockBtn, toggleScreenLock);
 
-    if (muteBtn) {
-      muteBtn.addEventListener(
-        "click",
+    function bindPointerDrag(
+      el,
+      { getPointerId, setPointerId, onStart, onMove, onBeforeEnd, onEnd }
+    ) {
+      let cap = false;
+      const finish = (e, commit) => {
+        const id = getPointerId();
+        if (id === null || (e && typeof e.pointerId === "number" && e.pointerId !== id)) return;
+        onBeforeEnd?.(e, commit);
+        setPointerId(null);
+        if (cap) {
+          cap = false;
+          try {
+            if (!el.hasPointerCapture || el.hasPointerCapture(id)) {
+              el.releasePointerCapture?.(id);
+            }
+          } catch {
+            cap = false;
+          }
+        }
+        onEnd(e, commit);
+      };
+      dragCancelCallbacks.push(() => finish(null, false));
+      el.addEventListener(
+        "pointerdown",
         (e) => {
           e.stopPropagation();
-          if (isMobileViewport() && mobileSheet) {
-            openMobileSheet();
-          } else {
-            toggleMute(false);
+          if (getPointerId() !== null) return;
+          setPointerId(e.pointerId);
+          cap = false;
+          if (typeof el.setPointerCapture === "function") {
+            try {
+              el.setPointerCapture(e.pointerId);
+              cap = true;
+            } catch {
+              setPointerId(null);
+              onEnd(e, false);
+              return;
+            }
+          }
+          try {
+            onStart(e);
+          } catch {
+            finish(e, false);
           }
         },
         { signal }
       );
-    }
-
-    if (lockBtn) {
-      lockBtn.addEventListener(
-        "click",
+      el.addEventListener(
+        "pointermove",
         (e) => {
-          e.stopPropagation();
-          toggleScreenLock();
+          if (getPointerId() === e.pointerId) onMove(e);
+        },
+        { signal }
+      );
+      el.addEventListener("pointerup", (e) => finish(e, true), { signal });
+      el.addEventListener("pointercancel", (e) => finish(e, false), { signal });
+      el.addEventListener(
+        "lostpointercapture",
+        (e) => {
+          cap = false;
+          finish(e, false);
         },
         { signal }
       );
     }
+    window.addEventListener?.(
+      "blur",
+      () => {
+        for (let i = 0; i < dragCancelCallbacks.length; i++) dragCancelCallbacks[i]();
+      },
+      { signal }
+    );
 
     function bindVolumeSlider(
       slider,
@@ -4832,60 +4887,36 @@
         },
         { signal }
       );
-      dragCancelCallbacks.push(() => {
-        scheduleVolMove.cancel();
-        pendingClientX = null;
-        cachedSliderRect = null;
-      });
-      slider.addEventListener(
-        "pointerdown",
-        (e) => {
-          e.stopPropagation();
-          if (getPointerId() !== null) return;
-          setPointerId(e.pointerId);
-          if (typeof slider.setPointerCapture === "function") {
-            slider.setPointerCapture(e.pointerId);
-          }
+      bindPointerDrag(slider, {
+        getPointerId,
+        setPointerId,
+        onStart: (e) => {
           scheduleVolMove.cancel();
           pendingClientX = null;
           cachedSliderRect = slider.getBoundingClientRect();
           applyVolClientX(e.clientX, false);
           if (onDragStart) onDragStart();
         },
-        { signal }
-      );
-      slider.addEventListener(
-        "pointermove",
-        (e) => {
-          if (getPointerId() !== e.pointerId) return;
+        onMove: (e) => {
           pendingClientX = e.clientX;
           scheduleVolMove();
         },
-        { signal }
-      );
-      const endVolDrag = (e) => {
-        if (getPointerId() !== e.pointerId) return;
-        setPointerId(null);
-        scheduleVolMove.cancel();
-        if (pendingClientX !== null) {
-          const finalX = pendingClientX;
-          pendingClientX = null;
-          applyVolClientX(finalX, false);
-        }
-        cachedSliderRect = null;
-        if (volumeStorageDirty) {
-          persistVolumeState();
-        }
-        if (
-          typeof slider.releasePointerCapture === "function" &&
-          slider.hasPointerCapture?.(e.pointerId)
-        ) {
-          slider.releasePointerCapture(e.pointerId);
-        }
-        if (onDragEnd) onDragEnd();
-      };
-      slider.addEventListener("pointerup", endVolDrag, { signal });
-      slider.addEventListener("pointercancel", endVolDrag, { signal });
+        onEnd: (_e, commit) => {
+          scheduleVolMove.cancel();
+          if (commit && pendingClientX !== null) {
+            const finalX = pendingClientX;
+            pendingClientX = null;
+            applyVolClientX(finalX, false);
+          } else {
+            pendingClientX = null;
+          }
+          cachedSliderRect = null;
+          if (volumeStorageDirty) {
+            persistVolumeState();
+          }
+          if (onDragEnd) onDragEnd();
+        },
+      });
       slider.addEventListener(
         "keydown",
         (e) => {
@@ -4984,31 +5015,14 @@
       bindMobileAccordion(mobileCodecRow, mobileCodecOptions, mobileCodecChevron);
       bindMobileAccordion(mobileAudioRow, mobileAudioOptions, mobileAudioChevron);
       bindMobileAccordion(mobileLoopRow, mobileLoopPanel, mobileLoopChevron);
-      if (mobileLoopSwitch) {
-        mobileLoopSwitch.addEventListener(
-          "click",
-          (e) => {
-            e.stopPropagation();
-            toggleLoop(false);
-          },
-          { signal }
-        );
-      }
-      if (mobileDanmakuSwitch) {
-        mobileDanmakuSwitch.addEventListener(
-          "click",
-          (e) => {
-            e.stopPropagation();
-            if (typeof window.toggleDanmaku === "function") {
-              window.toggleDanmaku();
-            } else {
-              const next = mobileDanmakuSwitch.getAttribute("aria-checked") !== "true";
-              setDanmakuEnabled(next, true);
-            }
-          },
-          { signal }
-        );
-      }
+      onClick(mobileLoopSwitch, () => toggleLoop(false));
+      onClick(mobileDanmakuSwitch, () => {
+        if (typeof window.toggleDanmaku === "function") {
+          window.toggleDanmaku();
+        } else {
+          setDanmakuEnabled(mobileDanmakuSwitch.getAttribute("aria-checked") !== "true", true);
+        }
+      });
       if (mobileDanmakuSettingsRow && mobileDanmakuSettingsPanel) {
         bindMobileAccordion(
           mobileDanmakuSettingsRow,
@@ -5040,41 +5054,14 @@
         buildMobileSleepOptions();
         bindMobileAccordion(mobileSleepRow, mobileSleepOptions, mobileSleepChevron, syncSleepUI);
       }
-      if (mobileStatsSwitch) {
-        mobileStatsSwitch.addEventListener(
-          "click",
-          (e) => {
-            e.stopPropagation();
-            toggleStats();
-          },
-          { signal }
-        );
-      }
+      onClick(mobileStatsSwitch, toggleStats);
       if (statsOverlay) {
-        statsOverlay.addEventListener("click", (e) => e.stopPropagation(), { signal });
-        statsOverlay.addEventListener("dblclick", (e) => e.stopPropagation(), { signal });
-        statsOverlay.addEventListener("pointerdown", (e) => e.stopPropagation(), { signal });
-      }
-      if (statsCloseBtn) {
-        statsCloseBtn.addEventListener(
-          "click",
-          (e) => {
-            e.stopPropagation();
-            closeStats();
-          },
-          { signal }
+        ["click", "dblclick", "pointerdown"].forEach((ev) =>
+          statsOverlay.addEventListener(ev, (e) => e.stopPropagation(), { signal })
         );
       }
-      if (statsCopyBtn) {
-        statsCopyBtn.addEventListener(
-          "click",
-          (e) => {
-            e.stopPropagation();
-            copyStats();
-          },
-          { signal }
-        );
-      }
+      onClick(statsCloseBtn, closeStats);
+      onClick(statsCopyBtn, copyStats);
       bindMobileAccordion(
         mobileCaptionSettingsRow,
         mobileCaptionSettingsPanel,
@@ -5318,69 +5305,58 @@
         { signal }
       );
 
-      scrubber.addEventListener(
-        "pointerdown",
-        (e) => {
-          e.stopPropagation();
-          if (scrubPointerId !== null) return;
+      bindPointerDrag(scrubber, {
+        getPointerId: () => scrubPointerId,
+        setPointerId: (id) => {
+          scrubPointerId = id;
+        },
+        onStart: (e) => {
           cancelScrubberMoveFrame();
           const rect = refreshScrubberRect();
           const ratio = ratioFromRect(rect, e.clientX);
           const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
-          scrubPointerId = e.pointerId;
           pendingSeekTime = ratio * dur;
           updateScrubberTooltip(ratio, rect ? rect.width : 0);
           scrubber.setAttribute("data-dragging", "");
           scrubber.setAttribute("data-pointing", "");
-          if (typeof scrubber.setPointerCapture === "function") {
-            scrubber.setPointerCapture(e.pointerId);
-          }
           updateScrubberVisual(pendingSeekTime, dur);
           showControls(false);
         },
-        { signal }
-      );
+        onMove: (e) => {
+          scheduleScrubberPointerMove(e.clientX);
+        },
+        onBeforeEnd: (_e, commit) => {
+          const pendingX = pendingPointerClientX;
+          cancelScrubberMoveFrame();
+          if (commit && pendingX !== null) {
+            applyScrubberPointerMove(pendingX);
+          }
+        },
+        onEnd: function finishScrub(e, commit) {
+          scrubber.removeAttribute("data-dragging");
+          if (!e || e.pointerType !== "mouse") {
+            scrubber.removeAttribute("data-pointing");
+          }
+          if (commit && pendingSeekTime !== null && Number.isFinite(pendingSeekTime)) {
+            const target = pendingSeekTime;
+            pendingSeekTime = null;
+            video.currentTime = target;
+          } else {
+            pendingSeekTime = null;
+            updateScrubberVisual(video.currentTime, video.duration);
+          }
+          scheduleIdle();
+        },
+      });
 
       scrubber.addEventListener(
         "pointermove",
         (e) => {
-          if (scrubPointerId !== null && scrubPointerId !== e.pointerId) return;
+          if (scrubPointerId !== null) return;
           scheduleScrubberPointerMove(e.clientX);
         },
         { signal }
       );
-
-      const finishScrub = (e, commit) => {
-        if (scrubPointerId !== e.pointerId) return;
-        const pendingX = pendingPointerClientX;
-        cancelScrubberMoveFrame();
-        if (commit && pendingX !== null) {
-          applyScrubberPointerMove(pendingX);
-        }
-        scrubPointerId = null;
-        scrubber.removeAttribute("data-dragging");
-        if (e.pointerType !== "mouse") {
-          scrubber.removeAttribute("data-pointing");
-        }
-        if (
-          typeof scrubber.releasePointerCapture === "function" &&
-          scrubber.hasPointerCapture?.(e.pointerId)
-        ) {
-          scrubber.releasePointerCapture(e.pointerId);
-        }
-        if (commit && pendingSeekTime !== null && Number.isFinite(pendingSeekTime)) {
-          const target = pendingSeekTime;
-          pendingSeekTime = null;
-          video.currentTime = target;
-        } else {
-          pendingSeekTime = null;
-          updateScrubberVisual(video.currentTime, video.duration);
-        }
-        scheduleIdle();
-      };
-
-      scrubber.addEventListener("pointerup", (e) => finishScrub(e, true), { signal });
-      scrubber.addEventListener("pointercancel", (e) => finishScrub(e, false), { signal });
       scrubber.addEventListener(
         "keydown",
         (e) => {
@@ -5522,7 +5498,7 @@
       document.addEventListener(
         "click",
         (e) => {
-          if (!captionsOpen || mobileSheetOpen) return;
+          if ((!captionsOpen && lazyPend.m !== 1) || mobileSheetOpen) return;
           if (!captionsBtn.contains(e.target) && !captionsMenu.contains(e.target)) {
             closeCaptions();
           }
@@ -5585,7 +5561,7 @@
       document.addEventListener(
         "click",
         (e) => {
-          if (!settingsOpen || mobileSheetOpen) return;
+          if ((!settingsOpen && lazyPend.m !== 2) || mobileSheetOpen) return;
           if (
             !settingsBtn.contains(e.target) &&
             !settingsMenu.contains(e.target) &&
@@ -5602,71 +5578,14 @@
       );
     }
 
-    if (loopBtn && !isLive) {
-      loopBtn.addEventListener(
-        "click",
-        (e) => {
-          e.stopPropagation();
-          toggleLoop(false);
-        },
-        { signal }
-      );
+    if (!isLive) onClick(loopBtn, () => toggleLoop(false));
+    if (drawer) {
+      onClick(drawerToggleBtn, toggleDrawer);
+      onClick(drawerCloseBtn, () => closeDrawer(true));
     }
-
-    if (drawerToggleBtn && drawer) {
-      drawerToggleBtn.addEventListener(
-        "click",
-        (e) => {
-          e.stopPropagation();
-          toggleDrawer();
-        },
-        { signal }
-      );
-    }
-
-    if (drawerCloseBtn && drawer) {
-      drawerCloseBtn.addEventListener(
-        "click",
-        (e) => {
-          e.stopPropagation();
-          closeDrawer(true);
-        },
-        { signal }
-      );
-    }
-
-    if (pipBtn) {
-      pipBtn.addEventListener(
-        "click",
-        (e) => {
-          e.stopPropagation();
-          togglePip();
-        },
-        { signal }
-      );
-    }
-
-    if (theaterBtn) {
-      theaterBtn.addEventListener(
-        "click",
-        (e) => {
-          e.stopPropagation();
-          toggleTheater();
-        },
-        { signal }
-      );
-    }
-
-    if (fullscreenBtn) {
-      fullscreenBtn.addEventListener(
-        "click",
-        (e) => {
-          e.stopPropagation();
-          toggleFullscreen();
-        },
-        { signal }
-      );
-    }
+    onClick(pipBtn, togglePip);
+    onClick(theaterBtn, toggleTheater);
+    onClick(fullscreenBtn, toggleFullscreen);
 
     if (bottomBar) {
       bottomBar.addEventListener(
@@ -5911,7 +5830,7 @@
         document.addEventListener(
           "pointerdown",
           (e) => {
-            if (isContextMenuOpen() && !contextMenuEl.contains(e.target)) {
+            if ((isContextMenuOpen() || lazyPend.m === 3) && !contextMenuEl.contains(e.target)) {
               suppressGesturePointerUp =
                 (e.pointerType === "touch" || e.button === 0) &&
                 Boolean(e.target === gestureLayer || gestureLayer.contains?.(e.target));
@@ -6142,17 +6061,25 @@
             return;
           }
         }
-        if (e.key === "Escape" && !e.defaultPrevented && isContextMenuOpen()) {
+        if (
+          e.key === "Escape" &&
+          !e.defaultPrevented &&
+          (isContextMenuOpen() || lazyPend.m === 3)
+        ) {
           e.preventDefault();
           closeContextMenu(true);
           return;
         }
-        if (e.key === "Escape" && !e.defaultPrevented && (settingsOpen || mobileSheetOpen)) {
+        if (
+          e.key === "Escape" &&
+          !e.defaultPrevented &&
+          (settingsOpen || mobileSheetOpen || lazyPend.m === 2)
+        ) {
           e.preventDefault();
           closeSettings();
           return;
         }
-        if (e.key === "Escape" && !e.defaultPrevented && captionsOpen) {
+        if (e.key === "Escape" && !e.defaultPrevented && (captionsOpen || lazyPend.m === 1)) {
           e.preventDefault();
           closeCaptions();
           return;
@@ -6571,6 +6498,10 @@
     return {
       destroy() {
         destroyed = true;
+        cancelLazy("m");
+        cancelLazy("s");
+        cancelLazy("t");
+        cancelLazy("d");
         transcriptCtrl?.destroy();
         danmakuListCtrl?.destroy();
         cancelScrubberMoveFrame();

@@ -574,7 +574,7 @@ class TicketCooldownTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ticket, "ticket-value")
         self.assertEqual(shared.TicketManager._fail_until, 0.0)
 
-    async def test_owner_cancellation_does_not_poison_cooldown_or_wedged_inflight(self):
+    async def test_owner_cancellation_delivers_ticket_to_surviving_waiters(self):
         manager = shared.TicketManager
         started = asyncio.Event()
         release = asyncio.Event()
@@ -583,9 +583,8 @@ class TicketCooldownTests(unittest.IsolatedAsyncioTestCase):
         async def fetch(*_args):
             nonlocal attempts
             attempts += 1
-            if attempts == 1:
-                started.set()
-                await release.wait()
+            started.set()
+            await release.wait()
             return "recovered-ticket", int(time.time()) + 3600
 
         pipe = MagicMock()
@@ -604,13 +603,61 @@ class TicketCooldownTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(asyncio.CancelledError):
                 await owner
 
-            self.assertIsNone(await asyncio.wait_for(joiner, 1))
+            release.set()
+            self.assertEqual(await asyncio.wait_for(joiner, 1), "recovered-ticket")
             self.assertIsNone(manager._inflight)
             self.assertEqual(manager._fail_until, 0.0)
+            self.assertEqual(attempts, 1)
 
             ticket = await asyncio.wait_for(manager.get_ticket(), 1)
             self.assertEqual(ticket, "recovered-ticket")
-            self.assertEqual(attempts, 2)
+            self.assertEqual(attempts, 1)
+
+    async def test_force_refresh_delayed_delete_does_not_erase_fresh_redis_write(self):
+        manager = shared.TicketManager
+        redis_store: dict[str, str] = {
+            "miku_bili_ticket": "stale-ticket",
+            "miku_bili_ticket_expiry": str(int(time.time()) + 100),
+        }
+        delayed_coros: list = []
+
+        class FakeRedis:
+            async def delete(self, *keys):
+                for k in keys:
+                    redis_store.pop(k, None)
+
+            def pipeline(self, transaction=False):
+                del transaction
+                ops: list[tuple[str, str]] = []
+
+                class Pipe:
+                    def setex(self, key, _ttl, value):
+                        ops.append((key, value))
+
+                    async def execute(self):
+                        for k, v in ops:
+                            redis_store[k] = v
+                        return [True] * len(ops)
+
+                return Pipe()
+
+        def capture_spawn(coro):
+            delayed_coros.append(coro)
+            return asyncio.create_task(asyncio.sleep(0))
+
+        fresh_expiry = int(time.time()) + 3600
+        with (
+            patch.object(manager, "_spawn_redis_task", side_effect=capture_spawn),
+            patch.object(manager, "_fetch_new_ticket", AsyncMock(return_value=("fresh-ticket", fresh_expiry))),
+        ):
+            ticket = await manager.get_ticket(force_refresh=True, redis_client=FakeRedis())
+
+        self.assertEqual(ticket, "fresh-ticket")
+        self.assertEqual(len(delayed_coros), 2)
+        await delayed_coros[1]
+        await delayed_coros[0]
+        self.assertEqual(redis_store.get("miku_bili_ticket"), "fresh-ticket")
+        self.assertEqual(redis_store.get("miku_bili_ticket_expiry"), str(fresh_expiry))
 
     async def test_corrupt_cached_expiry_falls_through_to_upstream_fetch(self):
         manager = shared.TicketManager
@@ -696,7 +743,7 @@ class DnsStaleWhileRevalidateTests(unittest.IsolatedAsyncioTestCase):
             await self._settle_refresh()
         self.assertEqual(self.lookups, 2)
 
-    async def test_owner_cancellation_settles_joiner_and_clears_inflight(self):
+    async def test_owner_cancellation_preserves_joiner_and_clears_inflight(self):
         import threading
 
         thread_started = threading.Event()
@@ -717,12 +764,12 @@ class DnsStaleWhileRevalidateTests(unittest.IsolatedAsyncioTestCase):
             owner.cancel()
             with self.assertRaises(asyncio.CancelledError):
                 await owner
-            with self.assertRaises(RuntimeError):
-                await asyncio.wait_for(joiner, 1)
-            self.assertFalse(dns_cache._dns_sf.is_in_flight(self.HOST))
+            self.assertTrue(dns_cache._dns_sf.is_in_flight(self.HOST))
             thread_release.set()
+            self.assertEqual(await asyncio.wait_for(joiner, 1), self.info)
+            self.assertFalse(dns_cache._dns_sf.is_in_flight(self.HOST))
 
-    async def test_clear_cache_settles_pending_inflight_waiters(self):
+    async def test_clear_cache_cancels_pending_inflight_and_skips_stale_store(self):
         import threading
 
         thread_started = threading.Event()
@@ -741,11 +788,14 @@ class DnsStaleWhileRevalidateTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0)
 
             dns_cache.clear_cache()
-            with self.assertRaises(RuntimeError):
-                await asyncio.wait_for(joiner, 1)
             self.assertEqual(dns_cache._dns_sf.in_flight_count, 0)
+            with self.assertRaises(asyncio.CancelledError):
+                await asyncio.wait_for(joiner, 1)
+            with self.assertRaises(asyncio.CancelledError):
+                await asyncio.wait_for(owner, 1)
             thread_release.set()
-            await owner
+            await asyncio.sleep(0)
+            self.assertNotIn(self.HOST, dns_cache._cache)
 
 
 class TestSSRFHelpers(unittest.IsolatedAsyncioTestCase):
@@ -848,7 +898,8 @@ class TestDNSClearOwnership(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await dns_cache.resolve_host("test.example"), ["new"])
                 stamp = dns_cache._cache["test.example"][0]
                 release.set()
-                self.assertEqual(await old, ["old"])
+                with self.assertRaises(asyncio.CancelledError):
+                    await old
                 self.assertEqual(dns_cache._cache["test.example"], (stamp, ["new"]))
         finally:
             dns_cache.clear_cache()
