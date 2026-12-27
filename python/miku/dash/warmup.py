@@ -501,10 +501,15 @@ async def _fetch_range_into_cache(
 
             from miku.dash import fetch as dash_fetch
             from miku.dash.stream import (
+                _DASH_SNIFF_SAMPLE_BYTES,
                 _dash_conn_bankable,
                 _fetch_dash_track,
+                _is_markup_error_payload,
                 _is_non_media_content_type,
+                _is_non_media_payload,
+                _is_sniffable_non_media_content_type,
                 _prepare_dash_candidates,
+                _unwrap_dash_conn,
                 playback_pool,
             )
 
@@ -540,10 +545,11 @@ async def _fetch_range_into_cache(
                 preordered=True,
                 url_hosts=url_hosts,
             )
+            suspicious_ct = _is_non_media_content_type(resp_headers.headers) if resp_headers is not None else False
             if (
                 conn is None
                 or resp_headers.status_code not in (200, 206)
-                or _is_non_media_content_type(resp_headers.headers)
+                or (suspicious_ct and not _is_sniffable_non_media_content_type(resp_headers.headers))
             ):
                 return None
 
@@ -578,12 +584,15 @@ async def _fetch_range_into_cache(
             if len(buf) != expected_len:
                 return None
 
-            head = bytes(buf[:32]).lstrip().lower()
-            if head.startswith((b"<!doctype", b"<html", b"<?xml")):
+            sample = bytes(buf[:_DASH_SNIFF_SAMPLE_BYTES])
+            if suspicious_ct:
+                if _is_non_media_payload(sample):
+                    return None
+            elif _is_markup_error_payload(sample):
                 return None
 
             if _dash_conn_bankable(conn, resp_headers, len(buf)):
-                handed_off = conn
+                handed_off = _unwrap_dash_conn(conn)
                 conn = None
                 await playback_pool.give(used_url, proxy_url, handed_off)
 

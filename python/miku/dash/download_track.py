@@ -42,6 +42,7 @@ from miku.dash.stream import (
     _has_safe_dash_candidate_url,
     _ResumedDashConn,
     _SlowDashBody,
+    _unwrap_dash_conn,
     _yield_dash_body,
 )
 from miku.media.stream import (
@@ -1089,7 +1090,7 @@ async def _download_track_segmented(
                             and exact_206
                             and _dash_conn_bankable(conn, resp_headers, conn_bytes)
                         ):
-                            keepalive = (conn, used)
+                            keepalive = (_unwrap_dash_conn(conn), used)
                         else:
                             schedule_discarded_conn_close(asyncio.get_running_loop(), use_conn)
                 except (

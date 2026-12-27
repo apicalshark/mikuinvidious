@@ -361,6 +361,12 @@ playback_pool = CdnKeepAlivePool(
 )
 
 
+def _unwrap_dash_conn(conn):
+    if isinstance(conn, _PeekedDashConn):
+        return conn._conn
+    return conn
+
+
 def _dash_conn_bankable(conn, resp_headers, served: int) -> bool:
     """True when *conn* sits exactly at the next request boundary.
 
@@ -372,6 +378,10 @@ def _dash_conn_bankable(conn, resp_headers, served: int) -> bool:
     """
     if resp_headers is None or resp_headers.status_code != 206:
         return False
+    if isinstance(conn, _PeekedDashConn):
+        if conn._prefix:
+            return False
+        conn = conn._conn
     if isinstance(conn, _ResumedDashConn):
         return False
     headers = resp_headers.headers or {}
@@ -580,6 +590,36 @@ async def _yield_dash_body(conn, floor_watchdog: bool = True):
                     return
                 continue
         yield chunk
+
+
+class _PeekedDashConn:
+    def __init__(self, conn, prefix: bytes, iterator):
+        self._conn = conn
+        self._prefix = bytes(prefix) if prefix else b""
+        self._iterator = iterator
+
+    @property
+    def _writer(self):
+        return getattr(self._conn, "_writer", None)
+
+    async def iter_chunks(self):
+        if self._prefix:
+            chunk = self._prefix
+            self._prefix = b""
+            yield chunk
+        source = self._iterator
+        self._iterator = None
+        if source is not None:
+            async for chunk in source:
+                yield chunk
+
+    async def close(self):
+        self._prefix = b""
+        self._iterator = None
+        try:
+            await self._conn.close()
+        except Exception:
+            pass
 
 
 class _ResumedDashConn:
@@ -1062,23 +1102,150 @@ _NON_MEDIA_EXACT_CONTENT_TYPES = frozenset(
     }
 )
 
+_ISOBMFF_BOX_TYPES = frozenset(
+    {
+        b"ftyp",
+        b"styp",
+        b"sidx",
+        b"moov",
+        b"moof",
+        b"mdat",
+        b"free",
+        b"skip",
+        b"emsg",
+        b"prft",
+        b"pdin",
+        b"meta",
+        b"udta",
+        b"mfra",
+        b"ssix",
+    }
+)
 
-def _is_non_media_content_type(headers: dict | None) -> bool:
+_MARKUP_ERROR_PREFIXES = (
+    b"<!doctype",
+    b"<html",
+    b"<head",
+    b"<body",
+    b"<title",
+    b"<script",
+    b"<?xml",
+    b"<xml",
+    b"<error",
+    b"<response",
+)
+
+_DASH_SNIFF_MIN_BYTES = 64
+_DASH_SNIFF_SAMPLE_BYTES = 512
+
+
+def _extract_media_type(headers: dict | None) -> str:
     if not headers:
-        return False
+        return ""
     raw = None
     for k, v in headers.items():
         if str(k).lower() == "content-type":
             raw = v
             break
     if not raw:
-        return False
-    media_type = str(raw).split(";", 1)[0].strip().lower()
+        return ""
+    return str(raw).split(";", 1)[0].strip().lower()
+
+
+def _is_non_media_content_type(headers: dict | None) -> bool:
+    media_type = _extract_media_type(headers)
     if not media_type:
         return False
     if media_type.startswith(("text/", "image/", "font/")):
         return True
     return media_type in _NON_MEDIA_EXACT_CONTENT_TYPES or media_type.endswith(("+xml", "+json"))
+
+
+def _is_sniffable_non_media_content_type(headers: dict | None) -> bool:
+    media_type = _extract_media_type(headers)
+    if not media_type:
+        return False
+    if media_type.startswith("text/"):
+        return True
+    return media_type in _NON_MEDIA_EXACT_CONTENT_TYPES or media_type.endswith(("+xml", "+json"))
+
+
+def _looks_like_isobmff_box(sample: bytes) -> bool:
+    if len(sample) < 8:
+        return False
+    box_type = sample[4:8]
+    if box_type not in _ISOBMFF_BOX_TYPES:
+        return False
+    box_size = int.from_bytes(sample[:4], "big")
+    return box_size in (0, 1) or 8 <= box_size < 0x20000000
+
+
+def _is_markup_error_payload(sample: bytes) -> bool:
+    if not sample:
+        return False
+    stripped = sample.removeprefix(b"\xef\xbb\xbf").lstrip(b" \t\r\n")
+    return stripped[:32].lower().startswith(_MARKUP_ERROR_PREFIXES)
+
+
+def _is_valid_utf8_prefix(sample: bytes) -> bool:
+    try:
+        sample.decode("utf-8")
+        return True
+    except UnicodeDecodeError as exc:
+        if exc.start >= len(sample) - 3 and exc.start > 0:
+            try:
+                sample[: exc.start].decode("utf-8")
+                return True
+            except UnicodeDecodeError:
+                return False
+        return False
+
+
+def _is_non_media_payload(sample: bytes) -> bool:
+    if not sample:
+        return True
+    if _looks_like_isobmff_box(sample):
+        return False
+    if _is_markup_error_payload(sample):
+        return True
+    for byte in sample:
+        if byte == 0x7F or (byte < 0x20 and byte not in (0x09, 0x0A, 0x0D)):
+            return False
+    return _is_valid_utf8_prefix(sample)
+
+
+async def _peek_dash_media_payload(conn, timeout: float) -> tuple[bool, bytes, object | None]:
+    buf = bytearray()
+    try:
+        iterator = conn.iter_chunks()
+        if not hasattr(iterator, "__anext__"):
+            return False, b"", None
+    except Exception:
+        return False, b"", None
+    try:
+        async with asyncio.timeout(timeout):
+            while len(buf) < _DASH_SNIFF_MIN_BYTES:
+                try:
+                    chunk = await iterator.__anext__()
+                except StopAsyncIteration:
+                    iterator = None
+                    break
+                if chunk:
+                    buf.extend(chunk)
+    except (
+        CdnConnectError,
+        CdnProtocolError,
+        CdnTimeoutError,
+        OSError,
+        TimeoutError,
+        TypeError,
+        AttributeError,
+    ):
+        return False, b"", None
+    peeked = bytes(buf)
+    if _is_non_media_payload(peeked[:_DASH_SNIFF_SAMPLE_BYTES]):
+        return False, b"", None
+    return True, peeked, iterator
 
 
 def _is_usable_dash_response(resp_headers, headers: dict, *, allow_earlier_start: bool = False) -> bool:
@@ -1488,17 +1655,6 @@ async def _fetch_dash_track(
                         last_error = RuntimeError(f"CDN returned 416 for {cand_url}")
                         continue
                     if cand_resp.status_code in (200, 206):
-                        if _is_non_media_content_type(cand_resp.headers):
-                            unclaimed_conns.pop(out_idx, None)
-                            await _close_loser(cand_conn)
-                            _note_mirror_bad(cand_hostname)
-                            if failed_urls is not None:
-                                failed_urls.add(cand_url)
-                            last_error = RuntimeError("CDN returned non-media content-type")
-                            print(
-                                f"[DashProxy] {label} {cand_host} returned non-media content-type, trying next mirror"
-                            )
-                            continue
                         content_length, content_range = _dash_response_lengths(cand_resp)
                         if content_length is None:
                             unclaimed_conns.pop(out_idx, None)
@@ -1545,6 +1701,26 @@ async def _fetch_dash_track(
                                 f"({content_range} for {headers.get('range')}), trying next mirror"
                             )
                             continue
+                        if _is_non_media_content_type(cand_resp.headers):
+                            is_media = False
+                            peeked_bytes = b""
+                            peeked_iter = None
+                            if _is_sniffable_non_media_content_type(cand_resp.headers):
+                                is_media, peeked_bytes, peeked_iter = await _peek_dash_media_payload(
+                                    cand_conn, handshake_timeout
+                                )
+                            if not is_media:
+                                unclaimed_conns.pop(out_idx, None)
+                                await _close_loser(cand_conn)
+                                _note_mirror_bad(cand_hostname)
+                                if failed_urls is not None:
+                                    failed_urls.add(cand_url)
+                                last_error = RuntimeError("CDN returned non-media content-type")
+                                print(
+                                    f"[DashProxy] {label} {cand_host} returned non-media content-type, trying next mirror"
+                                )
+                                continue
+                            cand_conn = _PeekedDashConn(cand_conn, peeked_bytes, peeked_iter)
                         if seen_403_hosts:
                             if (
                                 upstream_urls is not None
@@ -2002,7 +2178,7 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
                     if clean and _dash_conn_bankable(conn, resp_headers, yielded):
                         # Socket sits exactly at the next boundary: hand it to the
                         # next fragment instead of paying another handshake.
-                        await playback_pool.give(used_url, proxy_url, conn)
+                        await playback_pool.give(used_url, proxy_url, _unwrap_dash_conn(conn))
                     else:
                         schedule_discarded_conn_close(asyncio.get_running_loop(), conn)
                     return
