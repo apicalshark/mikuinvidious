@@ -3172,5 +3172,292 @@ class DashIfRangeAndOversized200Tests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(saved, full_payload)
 
 
+class DashContentTypeSniffingTests(unittest.IsolatedAsyncioTestCase):
+    def test_is_non_media_payload_distinguishes_media_from_error_bodies(self):
+        ftyp_init = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2avc1mp41"
+        moof_seg = b"\x00\x00\x00\x40moof\x00\x00\x00\x10mfhd\x00\x00\x00\x00\x00\x00\x00\x01"
+        sidx_box = b"\x00\x00\x00\x2csidx\x00\x00\x00\x00\x00\x00\x00\x01"
+        styp_box = b"\x00\x00\x00\x18stypmsdh\x00\x00\x00\x00msdhmsix"
+        mdat_box = b"\x00\x00\x01\x00mdat\x9a\x00\xff\x81\x12"
+        mid_binary = b"{\x00\xff\x8a\x12\x9b\x03\xfe\x11\x80\x00\x7f" + bytes(range(32))
+
+        for media_sample in (ftyp_init, moof_seg, sidx_box, styp_box, mdat_box, mid_binary):
+            self.assertFalse(dash_stream._is_non_media_payload(media_sample))
+
+        error_samples = (
+            b"",
+            b'{"code": -403, "message": "Forbidden"}',
+            b'  \r\n[{"error": "rate limited"}]',
+            b'{"code": -403, "msg": "\xe6\x8b\x92\xe7\xbb',
+            b"<!doctype html><html><body>blocked</body></html>",
+            b"<html><head><title>403</title></head></html>",
+            b'<?xml version="1.0" encoding="UTF-8"?><Error><Code>AccessDenied</Code></Error>',
+            b"403 Forbidden: invalid signature",
+            b"\xef\xbb\xbfAccess Denied",
+        )
+        for err_sample in error_samples:
+            self.assertTrue(dash_stream._is_non_media_payload(err_sample))
+
+    async def test_fetch_dash_track_accepts_mislabeled_json_fmp4_and_preserves_bytes(self):
+        dash_common._mirror_health.clear()
+        url_edge = "https://cn-hk-eq-01-03.bilivideo.com/upgcxcode/1.m4s"
+        url_backup = "https://upos-sz-mirrorok.bilivideo.com/upgcxcode/1.m4s"
+        chunks = [
+            b"\x00\x00\x00\x18ftyp",
+            b"isom\x00\x00\x02\x00isomiso2avc1mp41" + b"\x00\x01\x02\x03" * 16,
+            b"\xaa\xbb\xcc\xdd" * 20,
+        ]
+        full_body = b"".join(chunks)
+        resp_json_206 = SimpleNamespace(
+            status_code=206,
+            headers={
+                "content-type": "application/json",
+                "content-length": str(len(full_body)),
+                "content-range": f"bytes 0-{len(full_body) - 1}/10000",
+            },
+        )
+        raw_conn = FakeCdnConnection(chunks=chunks)
+        attempted: list[str] = []
+
+        async def fake_attempt(url, headers, proxy_url, timeout=None):
+            attempted.append(url)
+            return raw_conn, resp_json_206
+
+        try:
+            with patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt):
+                conn, resp, used, cl, cr = await dash_stream._fetch_dash_track(
+                    [url_edge, url_backup],
+                    {"range": f"bytes=0-{len(full_body) - 1}"},
+                    "",
+                    "BV1WWDWYGEkh:0 video/64/7",
+                )
+            self.assertEqual(used, url_edge)
+            self.assertEqual(attempted, [url_edge])
+            self.assertEqual(resp.status_code, 206)
+            self.assertEqual(cl, str(len(full_body)))
+            self.assertEqual(cr, f"bytes 0-{len(full_body) - 1}/10000")
+            self.assertNotIn("cn-hk-eq-01-03.bilivideo.com", dash_common._mirror_health)
+            self.assertFalse(dash_stream._dash_conn_bankable(conn, resp, len(full_body)))
+            streamed = b"".join([c async for c in dash_stream._yield_dash_body(conn)])
+            self.assertEqual(streamed, full_body)
+            self.assertTrue(dash_stream._dash_conn_bankable(conn, resp, len(streamed)))
+            self.assertIs(dash_stream._unwrap_dash_conn(conn), raw_conn)
+        finally:
+            dash_common._mirror_health.clear()
+
+    async def test_fetch_dash_track_accepts_mislabeled_json_200_mid_range_binary(self):
+        dash_common._mirror_health.clear()
+        url_edge = "https://cn-hk-eq-01-05.bilivideo.com/upgcxcode/2.m4s"
+        chunks = [b"\x81\x00\xfe\x12\x00\x99" * 12, b"\x10\x20\x30\x00" * 10]
+        full_body = b"".join(chunks)
+        resp_json_200 = SimpleNamespace(
+            status_code=200,
+            headers={
+                "Content-Type": "application/json; charset=utf-8",
+                "content-length": str(len(full_body)),
+            },
+        )
+        raw_conn = FakeCdnConnection(chunks=chunks)
+
+        async def fake_attempt(url, headers, proxy_url, timeout=None):
+            return raw_conn, resp_json_200
+
+        try:
+            with patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt):
+                conn, resp, used, cl, cr = await dash_stream._fetch_dash_track(
+                    [url_edge],
+                    {"range": f"bytes=1024-{1024 + len(full_body) - 1}"},
+                    "",
+                    "BV1WWDWYGEkh:0 audio/30280/0",
+                )
+            self.assertEqual(used, url_edge)
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(cl, str(len(full_body)))
+            self.assertIsNone(cr)
+            self.assertNotIn("cn-hk-eq-01-05.bilivideo.com", dash_common._mirror_health)
+            streamed = b"".join([c async for c in dash_stream._yield_dash_body(conn)])
+            self.assertEqual(streamed, full_body)
+        finally:
+            dash_common._mirror_health.clear()
+
+    async def test_fetch_dash_track_rejects_json_xml_plain_error_payloads_and_cools_down(self):
+        cases = [
+            ("application/json", b'{"code": -403, "message": "Forbidden"}', 206),
+            ("application/json", b'{"code": -404, "message": "Not Found"}', 200),
+            ("text/html; charset=utf-8", b"<!doctype html><html><body>blocked</body></html>", 206),
+            ("application/xml", b'<?xml version="1.0"?><Error><Code>AccessDenied</Code></Error>', 200),
+            ("text/plain", b"403 Forbidden: access denied", 206),
+        ]
+        url_bad = "https://upos-sz-mirrorbad.bilivideo.com/upgcxcode/1.m4s"
+        url_ok = "https://upos-sz-mirrorok.bilivideo.com/upgcxcode/1.m4s"
+        media_body = b"\x00\x00\x00\x18ftypisom" + b"\x00\x01" * 40
+
+        for content_type, err_body, status in cases:
+            with self.subTest(content_type=content_type, status=status):
+                dash_common._mirror_health.clear()
+                bad_headers = {"content-type": content_type, "content-length": str(len(err_body))}
+                if status == 206:
+                    bad_headers["content-range"] = f"bytes 0-{len(err_body) - 1}/1000"
+                bad_resp = SimpleNamespace(status_code=status, headers=bad_headers)
+                ok_resp = SimpleNamespace(
+                    status_code=206,
+                    headers={
+                        "content-type": "video/mp4",
+                        "content-length": str(len(err_body)),
+                        "content-range": f"bytes 0-{len(err_body) - 1}/1000",
+                    },
+                )
+                conn_bad = FakeCdnConnection(chunks=[err_body])
+                conn_ok = FakeCdnConnection(chunks=[media_body[: len(err_body)]])
+
+                async def fake_attempt(
+                    url, headers, proxy_url, timeout=None, *, _cb=conn_bad, _br=bad_resp, _co=conn_ok, _or=ok_resp
+                ):
+                    if url == url_bad:
+                        return _cb, _br
+                    return _co, _or
+
+                try:
+                    with patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt):
+                        conn, resp, used, cl, cr = await dash_stream._fetch_dash_track(
+                            [url_bad, url_ok],
+                            {"range": f"bytes=0-{len(err_body) - 1}"},
+                            "",
+                            "BV1WWDWYGEkh:0 video/64/7",
+                        )
+                    self.assertIs(conn, conn_ok)
+                    self.assertEqual(used, url_ok)
+                    self.assertEqual(resp.status_code, 206)
+                    self.assertTrue(conn_bad.closed)
+                    self.assertIn("upos-sz-mirrorbad.bilivideo.com", dash_common._mirror_health)
+                finally:
+                    dash_common._mirror_health.clear()
+
+    async def test_proxy_dash_streams_mislabeled_json_media_with_media_content_type(self):
+        dash_common._mirror_health.clear()
+        url_edge = "https://upos-sz-mirror08h.bilivideo.com/upgcxcode/1.m4s"
+        chunks = [
+            b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2",
+            b"avc1mp41\x00\x00\x00\x20moof\x00\x00\x00\x10mfhd",
+            b"\x00\x01\x02\x03\xff\xfe\xfd\xfc" * 8,
+        ]
+        full_body = b"".join(chunks)
+
+        async def fake_attempt(url, headers, proxy_url, timeout=None):
+            return FakeCdnConnection(chunks=chunks), SimpleNamespace(
+                status_code=206,
+                headers={
+                    "content-type": "application/json",
+                    "content-length": str(len(full_body)),
+                    "content-range": f"bytes 0-{len(full_body) - 1}/10000",
+                },
+            )
+
+        for media_type, expected_ct in (("video", "video/mp4"), ("audio", "audio/mp4")):
+            with self.subTest(media_type=media_type):
+                try:
+                    with (
+                        patch.object(dash_stream, "_load_dash_data", AsyncMock(return_value={"dash": {}})),
+                        patch.object(dash_stream, "_lookup_track", return_value={"id": 64}),
+                        patch.object(dash_stream, "_dash_candidate_urls", return_value=[url_edge]),
+                        patch.object(dash_stream, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+                        patch.object(dash_stream, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+                        patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt),
+                        patch.object(dash_stream.playback_pool, "take", AsyncMock(return_value=None)),
+                        patch.object(dash_stream.playback_pool, "give", AsyncMock()) as give_mock,
+                        patch.object(dash_stream, "_get_dash_warmup_enabled", return_value=False),
+                    ):
+                        async with app.test_request_context(
+                            f"/proxy/dash/BV1WWDWYGEkh/0/{media_type}/64/7",
+                            headers={"Range": f"bytes=0-{len(full_body) - 1}"},
+                        ):
+                            resp = await dash_stream._proxy_dash_impl.__wrapped__("BV1WWDWYGEkh", 0, media_type, 64, 7)
+                            body = await resp.get_data()
+                    self.assertEqual(resp.status_code, 206)
+                    self.assertEqual(resp.headers.get("Content-Type"), expected_ct)
+                    self.assertEqual(resp.headers.get("Content-Length"), str(len(full_body)))
+                    self.assertEqual(resp.headers.get("Content-Range"), f"bytes 0-{len(full_body) - 1}/10000")
+                    self.assertEqual(body, full_body)
+                    give_mock.assert_awaited_once()
+                    self.assertIsInstance(give_mock.await_args.args[2], FakeCdnConnection)
+                    self.assertNotIn("upos-sz-mirror08h.bilivideo.com", dash_common._mirror_health)
+                finally:
+                    dash_common._mirror_health.clear()
+
+    async def test_warmup_accepts_mislabeled_json_fmp4_and_rejects_json_text_xml_errors(self):
+        from miku.dash import warmup as dash_warmup
+
+        track_key = ("BV1WWDWYGEkh", 0, "audio", 30280, 0)
+        track = {"base_url": "https://cn-hk-eq-01-03.bilivideo.com/upgcxcode/1.m4s"}
+        media_chunks = [b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isom", b"iso2mp41\x00\x01\x02\x03" * 6]
+        media_body = b"".join(media_chunks)
+        resp_json_media = SimpleNamespace(
+            status_code=206,
+            headers={
+                "content-type": "application/json",
+                "content-length": str(len(media_body)),
+                "content-range": f"bytes 0-{len(media_body) - 1}/10000",
+            },
+        )
+        raw_conn = FakeCdnConnection(chunks=media_chunks)
+
+        async def fake_attempt(url, headers, proxy_url, timeout=None):
+            return raw_conn, resp_json_media
+
+        dash_common._mirror_health.clear()
+        await dash_warmup.dash_warmup_cache.close()
+        try:
+            with (
+                patch.object(dash_stream, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+                patch.object(dash_warmup, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+                patch.object(dash_stream, "_fetch_dash_attempt", side_effect=fake_attempt),
+                patch.object(dash_stream.playback_pool, "take", AsyncMock(return_value=None)),
+                patch.object(dash_stream.playback_pool, "give", AsyncMock()) as give_mock,
+            ):
+                res = await dash_warmup._fetch_range_into_cache(track_key, track, 0, len(media_body) - 1)
+            self.assertEqual(res, media_body)
+            self.assertEqual(dash_warmup.dash_warmup_cache.get(track_key, 0, len(media_body) - 1), (media_body, 10000))
+            give_mock.assert_awaited_once()
+            self.assertIs(give_mock.await_args.args[2], raw_conn)
+            self.assertNotIn("cn-hk-eq-01-03.bilivideo.com", dash_common._mirror_health)
+        finally:
+            await dash_warmup.dash_warmup_cache.close()
+            dash_common._mirror_health.clear()
+
+        for ct, err_body in (
+            ("application/json", b'{"code": -403, "message": "Forbidden"}'),
+            ("application/xml", b'<?xml version="1.0"?><Error>Denied</Error>'),
+            ("text/plain", b"403 Forbidden"),
+        ):
+            with self.subTest(content_type=ct):
+                err_resp = SimpleNamespace(
+                    status_code=206,
+                    headers={
+                        "content-type": ct,
+                        "content-length": str(len(err_body)),
+                        "content-range": f"bytes 0-{len(err_body) - 1}/1000",
+                    },
+                )
+                with (
+                    patch.object(dash_warmup, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+                    patch.object(
+                        dash_stream,
+                        "_fetch_dash_track",
+                        AsyncMock(
+                            return_value=(
+                                FakeCdnConnection(chunks=[err_body]),
+                                err_resp,
+                                track["base_url"],
+                                str(len(err_body)),
+                                f"bytes 0-{len(err_body) - 1}/1000",
+                            )
+                        ),
+                    ),
+                ):
+                    res = await dash_warmup._fetch_range_into_cache(track_key, track, 0, len(err_body) - 1)
+                self.assertIsNone(res)
+                self.assertIsNone(dash_warmup.dash_warmup_cache.get(track_key, 0, len(err_body) - 1))
+
+
 if __name__ == "__main__":
     unittest.main()
