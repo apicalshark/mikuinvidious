@@ -2426,5 +2426,239 @@ class TestLiveRoomResponseValidation(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(req_mock.await_count, 1)
 
 
+class TestLiveArea(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        from miku.api import live_area
+
+        live_area._webid_value = ""
+        live_area._webid_expires = 0.0
+
+    def tearDown(self):
+        from miku.api import live_area
+
+        live_area._webid_value = ""
+        live_area._webid_expires = 0.0
+
+    @staticmethod
+    def _make_render_html(access_id: str, *, encoded: bool = True) -> str:
+        from urllib.parse import quote
+
+        payload = json.dumps({"access_id": access_id})
+        body = quote(payload) if encoded else payload
+        return f'<html><head><script id="__RENDER_DATA__" type="application/json">{body}</script></head></html>'
+
+    @staticmethod
+    def _make_html_resp(html: str, status_code: int = 200):
+        resp = MagicMock()
+        resp.status_code = status_code
+        resp.text = html
+        return resp
+
+    async def test_parent_area_map_and_area_id_param_with_w_webid(self):
+        from miku.api import live_area
+
+        self.assertEqual(live_area._PARENT_AREA[9], 9)
+
+        captured_calls: list[tuple[str, dict, bool]] = []
+
+        async def fake_api_request(api_self, *args, **kwargs):
+            captured_calls.append((api_self.url, dict(api_self.params), api_self.wbi))
+            return {"list": [{"roomid": 3939}], "has_more": 1}
+
+        html_resp = self._make_html_resp(self._make_render_html("webid-token-1"))
+        raw_mock = AsyncMock(return_value=html_resp)
+
+        with (
+            patch.object(live_area, "get_bili_client", AsyncMock(return_value=MagicMock())),
+            patch.object(live_area, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
+            patch.object(live_area, "request_raw", raw_mock),
+            patch.object(live_area.Api, "request", new=fake_api_request),
+        ):
+            res_parent = await live_area.get_list_by_area(area_id=9, page=2)
+            res_sub = await live_area.get_list_by_area(area_id=13, page=1)
+
+        self.assertEqual(res_parent, {"list": [{"roomid": 3939}], "has_more": 1})
+        self.assertEqual(res_sub, {"list": [{"roomid": 3939}], "has_more": 1})
+        self.assertEqual(raw_mock.await_count, 1)
+        self.assertIn("buvid3=b3", raw_mock.await_args.kwargs["headers"]["Cookie"])
+
+        self.assertEqual(len(captured_calls), 2)
+        url_9, params_9, wbi_9 = captured_calls[0]
+        self.assertEqual(url_9, live_area._SECOND_GET_LIST_URL)
+        self.assertTrue(wbi_9)
+        self.assertEqual(params_9["parent_area_id"], 9)
+        self.assertEqual(params_9["area_id"], 0)
+        self.assertEqual(params_9["page"], 2)
+        self.assertEqual(params_9["w_webid"], "webid-token-1")
+
+        _, params_13, _ = captured_calls[1]
+        self.assertEqual(params_13["parent_area_id"], 3)
+        self.assertEqual(params_13["area_id"], 13)
+        self.assertEqual(params_13["w_webid"], "webid-token-1")
+
+    async def test_w_webid_bootstrap_coalesces_concurrent_cold_misses(self):
+        from miku.api import live_area
+
+        started = asyncio.Event()
+        release = asyncio.Event()
+        bootstrap_calls = 0
+
+        async def slow_request_raw(*args, **kwargs):
+            nonlocal bootstrap_calls
+            bootstrap_calls += 1
+            started.set()
+            await release.wait()
+            return self._make_html_resp(self._make_render_html("shared-webid"))
+
+        seen_webids: list[str] = []
+
+        async def fake_api_request(api_self, *args, **kwargs):
+            seen_webids.append(api_self.params.get("w_webid"))
+            return {"list": [{"roomid": 1001}], "has_more": 1}
+
+        with (
+            patch.object(live_area, "get_bili_client", AsyncMock(return_value=MagicMock())),
+            patch.object(live_area, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
+            patch.object(live_area, "request_raw", side_effect=slow_request_raw),
+            patch.object(live_area.Api, "request", new=fake_api_request),
+        ):
+            tasks = [asyncio.create_task(live_area.get_list_by_area(area_id=9, page=i)) for i in range(1, 6)]
+            await started.wait()
+            await asyncio.sleep(0.02)
+            release.set()
+            results = await asyncio.gather(*tasks)
+
+        self.assertEqual(bootstrap_calls, 1)
+        self.assertEqual(seen_webids, ["shared-webid"] * 5)
+        self.assertEqual(len(results), 5)
+
+    async def test_retry_once_with_refreshed_w_webid_on_352(self):
+        from miku.api import live_area
+        from miku.api.exceptions import ResponseCodeException
+
+        live_area._webid_value = "stale-webid"
+        live_area._webid_expires = 10**12
+
+        seen_webids: list[str] = []
+
+        async def fake_api_request(api_self, *args, **kwargs):
+            seen_webids.append(api_self.params.get("w_webid"))
+            if len(seen_webids) == 1:
+                raise ResponseCodeException(-352, "risk control")
+            return {"list": [{"roomid": 777}], "has_more": 1}
+
+        raw_mock = AsyncMock(return_value=self._make_html_resp(self._make_render_html("fresh-webid")))
+
+        with (
+            patch.object(live_area, "get_bili_client", AsyncMock(return_value=MagicMock())),
+            patch.object(live_area, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
+            patch.object(live_area, "request_raw", raw_mock),
+            patch.object(live_area.Api, "request", new=fake_api_request),
+        ):
+            res = await live_area.get_list_by_area(area_id=9, page=1)
+
+        self.assertEqual(res, {"list": [{"roomid": 777}], "has_more": 1})
+        self.assertEqual(seen_webids, ["stale-webid", "fresh-webid"])
+        self.assertEqual(raw_mock.await_count, 1)
+        self.assertEqual(live_area._webid_value, "fresh-webid")
+
+    async def test_falls_back_to_more_rec_list_after_persistent_352(self):
+        from miku.api import live_area
+        from miku.api.exceptions import ResponseCodeException
+
+        live_area._webid_value = "stale-webid"
+        live_area._webid_expires = 10**12
+
+        rec_rooms = [
+            {
+                "roomid": 3939,
+                "title": "Fallback Live",
+                "cover": "https://i0.hdslb.com/bfs/live/3939.jpg",
+                "uname": "Miku",
+                "uid": 39,
+                "online": 999,
+            }
+        ]
+        calls: list[tuple[str, dict]] = []
+
+        async def fake_api_request(api_self, *args, **kwargs):
+            calls.append((api_self.url, dict(api_self.params)))
+            if api_self.url == live_area._SECOND_GET_LIST_URL:
+                raise ResponseCodeException(-352, "risk control")
+            return {"recommend_room_list": rec_rooms}
+
+        raw_mock = AsyncMock(return_value=self._make_html_resp(self._make_render_html("fresh-webid")))
+
+        with (
+            patch.object(live_area, "get_bili_client", AsyncMock(return_value=MagicMock())),
+            patch.object(live_area, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
+            patch.object(live_area, "request_raw", raw_mock),
+            patch.object(live_area.Api, "request", new=fake_api_request),
+        ):
+            res = await live_area.get_list_by_area(area_id=9, page=3)
+
+        self.assertEqual(res, {"list": rec_rooms, "has_more": 1})
+        self.assertEqual(
+            [url for url, _ in calls],
+            [live_area._SECOND_GET_LIST_URL, live_area._SECOND_GET_LIST_URL, live_area._FALLBACK_REC_LIST_URL],
+        )
+        self.assertEqual(calls[2][1], {"platform": "web", "page": 3})
+
+    async def test_falls_back_directly_when_html_omits_render_data_or_access_id(self):
+        from miku.api import live_area
+
+        cases = [
+            ("no render data", self._make_html_resp("<html><body>empty</body></html>")),
+            (
+                "missing access_id",
+                self._make_html_resp('<html><script id="__RENDER_DATA__">{"foo":"bar"}</script></html>'),
+            ),
+            ("non-200 status", self._make_html_resp("", status_code=403)),
+        ]
+        for label, html_resp in cases:
+            with self.subTest(case=label):
+                live_area._webid_value = ""
+                live_area._webid_expires = 0.0
+                calls: list[tuple[str, dict]] = []
+
+                async def fake_api_request(api_self, *args, _calls=calls, **kwargs):
+                    _calls.append((api_self.url, dict(api_self.params)))
+                    return {"recommend_room_list": []}
+
+                raw_mock = AsyncMock(return_value=html_resp)
+                with (
+                    patch.object(live_area, "get_bili_client", AsyncMock(return_value=MagicMock())),
+                    patch.object(live_area, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
+                    patch.object(live_area, "request_raw", raw_mock),
+                    patch.object(live_area.Api, "request", new=fake_api_request),
+                ):
+                    res = await live_area.get_list_by_area(area_id=9, page=1)
+
+                self.assertEqual(res, {"list": [], "has_more": 0})
+                self.assertEqual(raw_mock.await_count, 1)
+                self.assertEqual([url for url, _ in calls], [live_area._FALLBACK_REC_LIST_URL])
+
+    async def test_propagates_error_when_both_second_get_list_and_fallback_fail(self):
+        from miku.api import live_area
+        from miku.api.exceptions import NetworkException, ResponseCodeException
+
+        live_area._webid_value = "cached-webid"
+        live_area._webid_expires = 10**12
+
+        async def fake_api_request(api_self, *args, **kwargs):
+            if api_self.url == live_area._SECOND_GET_LIST_URL:
+                raise ResponseCodeException(-352, "risk control")
+            raise NetworkException(502, "fallback down")
+
+        with (
+            patch.object(live_area, "get_bili_client", AsyncMock(return_value=MagicMock())),
+            patch.object(live_area, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
+            patch.object(live_area, "request_raw", AsyncMock(side_effect=RuntimeError("bootstrap down"))),
+            patch.object(live_area.Api, "request", new=fake_api_request),
+        ):
+            with self.assertRaises(NetworkException):
+                await live_area.get_list_by_area(area_id=9, page=1)
+
+
 if __name__ == "__main__":
     unittest.main()
