@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+import http.cookiejar
 import time
 from collections import deque
 from collections.abc import Callable
@@ -334,6 +335,11 @@ def _ensure_safe_httpcore_http2() -> None:
 _closing_tasks: set[asyncio.Task[None]] = set()
 
 
+def _new_discard_cookie_jar() -> http.cookiejar.CookieJar:
+    """Return a CookieJar that rejects all upstream Set-Cookie headers."""
+    return http.cookiejar.CookieJar(policy=http.cookiejar.DefaultCookiePolicy(allowed_domains=[]))
+
+
 async def _close_async_client(client: httpx.AsyncClient | None, label: str) -> None:
     if client is None:
         return
@@ -454,6 +460,7 @@ class Network:
                         proxy=proxy_getter(),
                         trust_env=False,
                         http2=http2,
+                        cookies=_new_discard_cookie_jar(),
                         timeout=httpx.Timeout(None, connect=15.0, pool=30.0, read=30.0),
                         limits=httpx.Limits(
                             max_connections=max_connections,
