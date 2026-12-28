@@ -34,6 +34,7 @@ _RENDER_DATA_RE = re.compile(
     r'<script[^>]+id=["\']__RENDER_DATA__["\'][^>]*>(.*?)</script>',
     re.IGNORECASE | re.DOTALL,
 )
+_WINDOW_RENDER_DATA_RE = re.compile(r"\bwindow\._render_data_\s*=\s*")
 _WEBID_TTL = 1800.0
 
 _webid_value: str = ""
@@ -89,28 +90,64 @@ _PARENT_AREA = {
 }
 
 
-def _extract_access_id(html: str) -> str | None:
-    match = _RENDER_DATA_RE.search(html)
-    if not match:
-        return None
-    raw = match.group(1).strip()
-    if not raw:
-        return None
-    candidates = (raw, unquote(raw)) if raw.startswith("{") else (unquote(raw), raw)
-    data = None
-    for candidate in candidates:
-        try:
-            parsed = json.loads(candidate)
-        except Exception:
-            continue
-        if isinstance(parsed, dict):
-            data = parsed
-            break
+def _extract_access_id_from_data(data: object) -> str | None:
     if not isinstance(data, dict):
         return None
     access_id = data.get("access_id")
     if isinstance(access_id, str):
         access_id = access_id.strip()
+        if access_id:
+            return access_id
+    return None
+
+
+def _decode_json_object(raw: str) -> dict | None:
+    raw = raw.strip()
+    if not raw:
+        return None
+    candidates = (raw, unquote(raw)) if raw.startswith("{") else (unquote(raw), raw)
+    for candidate in candidates:
+        try:
+            parsed = json.loads(candidate)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict):
+            return parsed
+    return None
+
+
+def _decode_window_render_data(html: str, start: int) -> dict | None:
+    if start >= len(html):
+        return None
+    decoder = json.JSONDecoder()
+    try:
+        parsed, _ = decoder.raw_decode(html, start)
+    except json.JSONDecodeError:
+        if html[start] != "%":
+            return None
+        script_end = html.find("</script>", start)
+        snippet = html[start:script_end] if script_end != -1 else html[start:]
+        unquoted = unquote(snippet).lstrip()
+        if not unquoted:
+            return None
+        try:
+            parsed, _ = decoder.raw_decode(unquoted)
+        except json.JSONDecodeError:
+            return None
+    if isinstance(parsed, dict):
+        return parsed
+    if isinstance(parsed, str):
+        return _decode_json_object(parsed)
+    return None
+
+
+def _extract_access_id(html: str) -> str | None:
+    for match in _RENDER_DATA_RE.finditer(html):
+        access_id = _extract_access_id_from_data(_decode_json_object(match.group(1)))
+        if access_id:
+            return access_id
+    for match in _WINDOW_RENDER_DATA_RE.finditer(html):
+        access_id = _extract_access_id_from_data(_decode_window_render_data(html, match.end()))
         if access_id:
             return access_id
     return None
