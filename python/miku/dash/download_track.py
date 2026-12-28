@@ -50,6 +50,7 @@ from miku.media.stream import (
     CdnConnection,
     CdnProtocolError,
     CdnTimeoutError,
+    cdn_conn_is_live,
     schedule_discarded_conn_close,
 )
 from miku.state import TicketManager
@@ -736,8 +737,11 @@ def _has_exact_content_length(resp_headers, span_left: int) -> bool:
     """
     if resp_headers.status_code != 206:
         return False
+    headers = resp_headers.headers or {}
+    if any(str(k).lower() == "transfer-encoding" for k in headers):
+        return False
     try:
-        return int(str((resp_headers.headers or {}).get("content-length") or "").strip()) == span_left
+        return int(str(headers.get("content-length") or "").strip()) == span_left
     except TypeError, ValueError:
         return False
 
@@ -854,44 +858,50 @@ async def _download_track_segmented(
                         except Exception:
                             pass
                         return _DOWNLOAD_CANCELLED
-                    try:
-                        if cancel_event is None:
-                            async with asyncio.timeout(DASH_ATTEMPT_TIMEOUT):
-                                resp_headers = await ka_conn.next_request(seg_headers)
-                        else:
-                            req_task = asyncio.create_task(ka_conn.next_request(seg_headers))
-                            cancel_task = asyncio.create_task(cancel_event.wait())
-                            try:
+                    if not cdn_conn_is_live(ka_conn):
+                        try:
+                            await ka_conn.close()
+                        except Exception:
+                            pass
+                    else:
+                        try:
+                            if cancel_event is None:
                                 async with asyncio.timeout(DASH_ATTEMPT_TIMEOUT):
-                                    done, _ = await asyncio.wait(
-                                        {req_task, cancel_task},
-                                        return_when=asyncio.FIRST_COMPLETED,
-                                    )
-                            finally:
-                                for task in (req_task, cancel_task):
-                                    if not task.done():
-                                        task.cancel()
-                                await asyncio.gather(req_task, cancel_task, return_exceptions=True)
-                            if cancel_task in done and (req_task not in done or cancel_event.is_set()):
+                                    resp_headers = await ka_conn.next_request(seg_headers)
+                            else:
+                                req_task = asyncio.create_task(ka_conn.next_request(seg_headers))
+                                cancel_task = asyncio.create_task(cancel_event.wait())
                                 try:
-                                    await ka_conn.close()
-                                except Exception:
-                                    pass
-                                return _DOWNLOAD_CANCELLED
-                            resp_headers = req_task.result()
-                        conn, used = ka_conn, ka_url
-                    except asyncio.CancelledError:
-                        try:
-                            await ka_conn.close()
-                        except Exception:
-                            pass
-                        raise
-                    except (CdnConnectError, CdnProtocolError, CdnTimeoutError, OSError, TimeoutError) as exc:
-                        try:
-                            await ka_conn.close()
-                        except Exception:
-                            pass
-                        print(f"[DashProxy] {seg_label} keep-alive reuse failed ({exc}), failing over")
+                                    async with asyncio.timeout(DASH_ATTEMPT_TIMEOUT):
+                                        done, _ = await asyncio.wait(
+                                            {req_task, cancel_task},
+                                            return_when=asyncio.FIRST_COMPLETED,
+                                        )
+                                finally:
+                                    for task in (req_task, cancel_task):
+                                        if not task.done():
+                                            task.cancel()
+                                    await asyncio.gather(req_task, cancel_task, return_exceptions=True)
+                                if cancel_task in done and (req_task not in done or cancel_event.is_set()):
+                                    try:
+                                        await ka_conn.close()
+                                    except Exception:
+                                        pass
+                                    return _DOWNLOAD_CANCELLED
+                                resp_headers = req_task.result()
+                            conn, used = ka_conn, ka_url
+                        except asyncio.CancelledError:
+                            try:
+                                await ka_conn.close()
+                            except Exception:
+                                pass
+                            raise
+                        except (CdnConnectError, CdnProtocolError, CdnTimeoutError, OSError, TimeoutError) as exc:
+                            try:
+                                await ka_conn.close()
+                            except Exception:
+                                pass
+                            print(f"[DashProxy] {seg_label} keep-alive reuse failed ({exc}), failing over")
                 if conn is None:
                     try:
                         conn, used, resp_headers = await _failover_dash_conn(

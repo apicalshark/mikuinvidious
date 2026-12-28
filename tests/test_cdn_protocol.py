@@ -450,6 +450,24 @@ class TestCdnProtocolValidation(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(cdn_conn_is_live(conn))
         self.assertFalse(_hls_conn_reusable(conn, resp))
 
+    async def test_next_request_rejects_non_live_connection_without_writing(self):
+        reader = asyncio.StreamReader()
+        reader.feed_data(
+            b"HTTP/1.1 206 Partial Content\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n"
+        )
+        conn, writer = _make_connected_conn("https://upos-sz-mirrorcos.bilivideo.com/seg.m4s")
+        conn._reader = reader
+        conn._read_timeout = 0.2
+
+        await conn.read_response_headers()
+        body = b"".join([c async for c in conn.iter_chunks()])
+        self.assertEqual(body, b"hello")
+        self.assertFalse(conn._keep_alive_allowed)
+        writer.write.reset_mock()
+        with self.assertRaises(CdnProtocolError):
+            await conn.next_request({"Range": "bytes=5-9"})
+        writer.write.assert_not_called()
+
     async def test_multi_token_and_duplicate_transfer_encoding_keepalive_reuse(self):
         from miku.media.proxy import _hls_conn_reusable
         from miku.media.stream import cdn_conn_is_live

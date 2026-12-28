@@ -617,6 +617,11 @@ class LiveStream:
             print("[LiveManager] Burst delivery failed: queue full again.")
 
     def add_client(self, client_id):
+        prev_q = self.clients.pop(client_id, None)
+        if prev_q is not None:
+            self._force_put_nowait(prev_q, None)
+            self._client_overflows.pop(client_id, None)
+            self._client_prev_qsize.pop(client_id, None)
         q = asyncio.Queue(maxsize=256)  # Increased queue size
         self._send_burst(q, send_flv_header=True)
         self.clients[client_id] = q
@@ -628,7 +633,9 @@ class LiveStream:
         self.client_joined.set()  # Wake up the loop
         return q
 
-    def remove_client(self, client_id, reason="Unknown"):
+    def remove_client(self, client_id, reason="Unknown", expected_queue=None):
+        if expected_queue is not None and self.clients.get(client_id) is not expected_queue:
+            return
         self._client_overflows.pop(client_id, None)
         self._client_prev_qsize.pop(client_id, None)
         if client_id in self.clients:
@@ -705,6 +712,10 @@ class LiveStreamManager:
                 if backup_urls:
                     stream._extend_backups(backup_urls)
 
+            prev_stream = self._client_streams.get(client_id)
+            if prev_stream is not None and prev_stream is not stream:
+                prev_stream.remove_client(client_id, reason="Client switched stream")
+
             print(f"[LiveManager] Subscribing client to: {url[:50]}")
             q = stream.add_client(client_id)
 
@@ -716,13 +727,13 @@ class LiveStreamManager:
         except TimeoutError:
             print(f"[LiveManager] Timeout waiting for headers (Returning partial stream): {url[:50]}")
         except BaseException:
-            stream.remove_client(client_id, reason="Subscription cancelled")
+            stream.remove_client(client_id, reason="Subscription cancelled", expected_queue=q)
             raise
 
         if not stream.is_running and not stream.chunk_buffer:
             print("[LiveManager] Subscription failed: Stream not running and buffer empty.")
             # Clean up the client if subscription failed
-            stream.remove_client(client_id, reason="Subscription timeout/failure")
+            stream.remove_client(client_id, reason="Subscription timeout/failure", expected_queue=q)
             return stream, None
 
         return stream, q

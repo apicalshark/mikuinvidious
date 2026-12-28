@@ -558,6 +558,8 @@ class CdnConnection:
         send/read raises (connect/protocol/timeout error) and the caller must
         fall back to a fresh connection. Returns the new response headers.
         """
+        if not cdn_conn_is_live(self, allow_buffered=True):
+            raise CdnProtocolError("Connection is not reusable for keep-alive")
         if path is not None:
             self._path = path
         self._headers = dict(headers)
@@ -893,17 +895,22 @@ def origin_pool_key(url: str, proxy_url: str | None) -> tuple[str, str, str, int
     return (proxy_url or "", scheme, host, port)
 
 
-def cdn_conn_is_live(conn) -> bool:
+def cdn_conn_is_live(conn, *, allow_buffered: bool = False) -> bool:
     if conn is None or not getattr(conn, "_connected", True):
         return False
     if not getattr(conn, "_keep_alive_allowed", True):
         return False
     writer = getattr(conn, "_writer", None)
-    if writer is not None and writer.is_closing():
+    if writer is not None and writer.is_closing() is True:
         return False
     reader = getattr(conn, "_reader", None)
-    if reader is not None and (reader.at_eof() or bool(getattr(reader, "_buffer", None))):
-        return False
+    if reader is not None:
+        if reader.at_eof() is True:
+            return False
+        if not allow_buffered:
+            buf = getattr(reader, "_buffer", None)
+            if isinstance(buf, (bytes, bytearray, memoryview)) and len(buf) > 0:
+                return False
     return True
 
 

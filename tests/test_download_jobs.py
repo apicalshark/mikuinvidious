@@ -2702,6 +2702,54 @@ class TestStreamTrackBodyWriteBatching(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(
                 dash_stream._dash_conn_bankable(object(), _resp(0, 7, 16, connection="keep-alive, close"), 8)
             )
+
+            # 5. Dual Transfer-Encoding + Content-Length 206 is neither exact length-framed nor reused
+            dual_resp = _resp(0, 7, 16)
+            dual_resp.headers["transfer-encoding"] = "chunked"
+            self.assertFalse(download_track._has_exact_content_length(dual_resp, 8))
+
+            dual_conn1 = MagicMock(_connected=True, _keep_alive_allowed=False, _writer=None, _reader=None)
+            dual_conn1.close = AsyncMock()
+            dual_conn1.next_request = AsyncMock(side_effect=AssertionError("must not reuse dual-framed socket"))
+            dual_conn2 = MagicMock(_connected=True, _keep_alive_allowed=True, _writer=None, _reader=None)
+            dual_conn2.close = AsyncMock()
+            dual_conn2.next_request = AsyncMock(side_effect=AssertionError("must not reuse non-live socket"))
+            dual_conn3 = MagicMock(_connected=True, _keep_alive_allowed=True, _writer=None, _reader=None)
+            dual_conn3.close = AsyncMock()
+            dual_failovers = []
+
+            async def fake_failover_dual(pending, seg_headers, proxy_url, seg_label, orig_range, seg_done, span, **kw):
+                dual_failovers.append(orig_range)
+                if len(dual_failovers) == 1:
+                    r = _resp(0, 7, 16)
+                    r.headers["transfer-encoding"] = "chunked"
+                    return dual_conn1, url, r
+                if orig_range == "bytes=0-7":
+                    return dual_conn2, url, _resp(0, 7, 16)
+                return dual_conn3, url, _resp(8, 15, 16)
+
+            async def fake_yield_dual(conn, *args, **kwargs):
+                yield b"x" * 8
+                if conn is dual_conn2:
+                    conn._keep_alive_allowed = False
+
+            dest4 = os.path.join(tmpdir, "out4.m4s")
+            with (
+                patch.object(download_track, "_DOWNLOAD_SEGMENT_SIZE", 8),
+                patch.object(download_track, "_pace_delay", return_value=0.0),
+                patch.object(download_track, "_await_track_retry", AsyncMock(return_value="retry")),
+                patch.object(download_track, "_failover_dash_conn", side_effect=fake_failover_dual),
+                patch.object(download_track, "_yield_dash_body", side_effect=fake_yield_dual),
+            ):
+                written_dual = await download_track._download_track_segmented(
+                    [url], {}, None, dest4, 16, "test-dual-framed"
+                )
+            self.assertEqual(written_dual, 16)
+            self.assertEqual(dual_failovers, ["bytes=0-7", "bytes=0-7", "bytes=8-15"])
+            dual_conn1.next_request.assert_not_awaited()
+            dual_conn2.next_request.assert_not_awaited()
+            with open(dest4, "rb") as f:
+                self.assertEqual(len(f.read()), 16)
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
 

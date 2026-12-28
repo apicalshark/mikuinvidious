@@ -440,7 +440,7 @@ class _FakeLiveStream:
         self.header_ready.set()
         self.removed = []
 
-    def remove_client(self, client_id, reason=""):
+    def remove_client(self, client_id, reason="", expected_queue=None):
         self.removed.append((client_id, reason))
 
 
@@ -658,6 +658,56 @@ class TestLiveProxyFlood(unittest.IsolatedAsyncioTestCase):
         del resp
         gc.collect()
         self.assertEqual([r[1] for r in stream.removed], ["Response discarded"])
+
+    async def test_live_manager_duplicate_cid_supersedes_without_terminating_newer_response(self):
+        import miku.media.proxy as proxy
+        from miku.app import app
+        from miku.media.live_manager import LiveStream, LiveStreamManager
+
+        mgr = LiveStreamManager()
+        stream_url = "https://d1--cn-gotcha.bilivideo.com/live.flv"
+        stream = LiveStream(
+            stream_url,
+            {},
+            {},
+            on_client_added=mgr._register_client,
+            on_client_removed=mgr._unregister_client,
+        )
+        stream.is_running = True
+        stream.header_ready.set()
+        mgr.streams[stream_url] = stream
+
+        with (
+            patch.object(
+                proxy.appredis,
+                "mget",
+                AsyncMock(side_effect=lambda keys: [stream_url.encode()] + [None] * (len(keys) - 1)),
+            ),
+            patch.object(proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
+            patch.object(proxy.TicketManager, "get_ticket", AsyncMock(return_value=None)),
+            patch.object(proxy, "live_manager", mgr),
+        ):
+            async with app.test_request_context("/proxy/live/1_10000?cid=dup-cid", headers={"X-Real-IP": IP_A}):
+                resp1 = await proxy.proxy_main("live/1_10000")
+            async with app.test_request_context("/proxy/live/1_10000?cid=dup-cid", headers={"X-Real-IP": IP_A}):
+                resp2 = await proxy.proxy_main("live/1_10000")
+
+            # resp1 was superseded and must exit cleanly, releasing its slot without closing resp2
+            async with resp1.response as body1:
+                chunks1 = [c async for c in aiter(body1)]
+            self.assertEqual(chunks1, [])
+            self.assertEqual(proxy.live_stream_slots.active(IP_A), 1)
+            self.assertIn("dup-cid", stream.clients)
+
+            # resp2 continues receiving data and closes cleanly when ended
+            q2 = stream.clients["dup-cid"]
+            q2.put_nowait(b"LIVE_DATA")
+            q2.put_nowait(None)
+            async with resp2.response as body2:
+                chunks2 = [c async for c in aiter(body2)]
+            self.assertEqual(chunks2, [b"LIVE_DATA"])
+        self.assertEqual(proxy.live_stream_slots.active_by_ip, {})
+        self.assertNotIn("dup-cid", stream.clients)
 
 
 class _RecordingLimiter:

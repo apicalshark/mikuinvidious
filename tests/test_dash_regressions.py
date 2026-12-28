@@ -3216,7 +3216,7 @@ class DashContentTypeSniffingTests(unittest.IsolatedAsyncioTestCase):
                 "content-range": f"bytes 0-{len(full_body) - 1}/10000",
             },
         )
-        raw_conn = FakeCdnConnection(chunks=chunks)
+        raw_conn = FakeCdnConnection(chunks=chunks, connected=True)
         attempted: list[str] = []
 
         async def fake_attempt(url, headers, proxy_url, timeout=None):
@@ -3344,7 +3344,7 @@ class DashContentTypeSniffingTests(unittest.IsolatedAsyncioTestCase):
         full_body = b"".join(chunks)
 
         async def fake_attempt(url, headers, proxy_url, timeout=None):
-            return FakeCdnConnection(chunks=chunks), SimpleNamespace(
+            return FakeCdnConnection(chunks=chunks, connected=True), SimpleNamespace(
                 status_code=206,
                 headers={
                     "content-type": "application/json",
@@ -3399,7 +3399,7 @@ class DashContentTypeSniffingTests(unittest.IsolatedAsyncioTestCase):
                 "content-range": f"bytes 0-{len(media_body) - 1}/10000",
             },
         )
-        raw_conn = FakeCdnConnection(chunks=media_chunks)
+        raw_conn = FakeCdnConnection(chunks=media_chunks, connected=True)
 
         async def fake_attempt(url, headers, proxy_url, timeout=None):
             return raw_conn, resp_json_media
