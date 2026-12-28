@@ -1427,7 +1427,8 @@ async def read_view(cid):
                 http_status=404,
                 render_fn=render_template_with_theme,
             )
-        url = f"https://www.bilibili.com/read/cv{cvid}/"
+        cid = f"cv{cvid}"
+        url = f"https://www.bilibili.com/read/{cid}/"
     neg_key = f"{'opus' if is_opus else 'cv'}:{cvid}"
     want_format = (
         request.args.get("format")

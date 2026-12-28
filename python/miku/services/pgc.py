@@ -190,10 +190,17 @@ def _normalize_season(res: dict[str, Any]) -> dict[str, Any]:
 
 
 def iter_season_episodes(season: dict[str, Any]) -> list[dict[str, Any]]:
-    episodes = list(season.get("episodes") or [])
-    for section in season.get("section") or []:
-        if isinstance(section, dict):
-            episodes.extend(section.get("episodes") or [])
+    if not isinstance(season, dict):
+        return []
+    raw_episodes = season.get("episodes")
+    episodes = list(raw_episodes) if isinstance(raw_episodes, list) else []
+    raw_sections = season.get("section")
+    if isinstance(raw_sections, list):
+        for section in raw_sections:
+            if isinstance(section, dict):
+                sec_eps = section.get("episodes")
+                if isinstance(sec_eps, list):
+                    episodes.extend(sec_eps)
     return episodes
 
 
@@ -227,6 +234,9 @@ def is_usable_pgc_season(season: Any) -> bool:
 
 def _parse_cached_season(entry: Any) -> dict[str, Any] | None:
     if not isinstance(entry, dict) or not isinstance(entry.get("episodes"), list):
+        return None
+    raw_section = entry.get("section")
+    if raw_section is not None and not isinstance(raw_section, list):
         return None
     if not is_usable_pgc_season(entry):
         return None

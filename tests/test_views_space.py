@@ -1697,6 +1697,91 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
         get_mock.assert_not_awaited()
         self.assertGreaterEqual(set_mock.await_count, 1)
 
+    async def test_user_get_videos_fallback_guards_malformed_stat_pic_and_page(self):
+        from miku.api import user as api_user
+
+        payload = {
+            "archives": [
+                {
+                    "aid": 1,
+                    "bvid": "BV1xx411c7mD",
+                    "title": "Malformed Archive",
+                    "pic": 12345,
+                    "duration": 60,
+                    "pubdate": 1700000000,
+                    "stat": "not-a-dict",
+                    "author": "Miku",
+                },
+                {
+                    "aid": 2,
+                    "bvid": "BV1xx411c7mE",
+                    "title": "Valid Archive",
+                    "pic": "http://i0.hdslb.com/a.jpg",
+                    "duration": 90,
+                    "pubdate": 1700000001,
+                    "stat": {"view": 10, "reply": 2},
+                    "author": "Miku",
+                },
+            ],
+            "page": "not-a-dict",
+        }
+
+        class FakeFallbackApi:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def update_params(self, **kwargs):
+                return self
+
+            @property
+            async def result(self):
+                return payload
+
+        u = api_user.User(12345)
+        with patch.object(api_user, "Api", FakeFallbackApi):
+            res = await u.get_videos_fallback()
+
+        vlist = res["list"]["vlist"]
+        self.assertEqual(len(vlist), 2)
+        self.assertEqual(vlist[0]["pic"], "")
+        self.assertEqual(vlist[0]["play"], 0)
+        self.assertEqual(vlist[0]["comment"], 0)
+        self.assertEqual(vlist[1]["pic"], "https://i0.hdslb.com/a.jpg")
+        self.assertEqual(res["page"]["count"], 2)
+
+    async def test_read_view_canonicalizes_mobile_and_uppercase_cid_for_links_and_cache(self):
+        from miku.core import rate_limit
+
+        cached_article = {
+            "arinfo": {
+                "title": "Mobile Article",
+                "publish_time": 1700000000,
+                "stats": {"view": 10, "like": 1, "reply": 0, "coin": 0, "favorite": 0, "share": 0},
+                "author": {"name": "Miku", "mid": 39, "face": ""},
+            },
+            "content": "<p>Hello</p>",
+        }
+        client = app.test_client()
+        for path in ("/read/mobile/12345", "/read/mobile/cv12345", "/read/CV12345"):
+            with self.subTest(path=path):
+                mget_mock = AsyncMock(return_value=[None, cached_article])
+                with (
+                    patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+                    patch.object(views_space, "cache_minutes", return_value=10),
+                    patch.object(views_space, "cache_mget", mget_mock),
+                    patch.object(
+                        views_space,
+                        "_fetch_article_comments",
+                        AsyncMock(return_value=({"page": {"count": 0}, "replies": []}, "12345", 12, False, False)),
+                    ),
+                ):
+                    resp = await client.get(path)
+                self.assertEqual(resp.status_code, 200)
+                body = await resp.get_data(as_text=True)
+                self.assertEqual(mget_mock.await_args.args[0], ("cv:opus:12345", "read:data:v2:cv12345:cv"))
+                self.assertIn("https://www.bilibili.com/read/cv12345", body)
+                self.assertNotIn("https://www.bilibili.com/read/12345", body)
+
     async def test_author_view_validates_uinfo_recovers_falls_back_to_stale_and_hardens_macro(self):
         from miku.state import render_template_with_theme
 

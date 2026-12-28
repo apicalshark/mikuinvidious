@@ -206,6 +206,43 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(recovered.status_code, 200)
         self.assertEqual(recovered.headers.get("X-Cache"), "HIT")
 
+    async def test_get_user_profile_cached_validates_mid_and_fetch_owner_meta_handles_invalid_mid(self):
+        from miku.api.exceptions import ArgsException
+        from miku.services import user_profile as svc_user_profile
+
+        cache_get_mock = AsyncMock(side_effect=AssertionError("cache_get must not be called for invalid mid"))
+        with (
+            patch.object(svc_user_profile, "cache_get_stale", cache_get_mock),
+            patch.object(svc_user_profile, "_user_profile_neg_cache", MagicMock(get=MagicMock(return_value=None))),
+        ):
+            for blank in (None, "", "   "):
+                with self.subTest(blank=blank):
+                    res = await svc_user_profile.get_user_profile_cached(blank)
+                    self.assertIsNone(res.data)
+                    self.assertIsNone(res.error)
+
+            for bad_mid in ("abc", "0", "-5", "123abc", 0, -5, True, False, 1.5):
+                with self.subTest(bad_mid=bad_mid):
+                    res = await svc_user_profile.get_user_profile_cached(bad_mid)
+                    self.assertIsNone(res.data)
+                    self.assertIsInstance(res.error, ArgsException)
+            cache_get_mock.assert_not_awaited()
+
+        fake_user = MagicMock()
+        fake_user.get_user_info = AsyncMock(return_value={"name": "Miku", "face": "https://i0.hdslb.com/face.jpg"})
+        with (
+            patch.object(svc_user_profile, "cache_get_stale", AsyncMock(return_value=(None, False))),
+            patch.object(svc_user_profile, "cache_set", AsyncMock()),
+            patch.object(svc_user_profile.user, "User", return_value=fake_user) as user_cls,
+        ):
+            svc_user_profile._user_profile_neg_cache.clear()
+            ok_res = await svc_user_profile.get_user_profile_cached(" 12345 ")
+        self.assertEqual(ok_res.data, {"name": "Miku", "face": "https://i0.hdslb.com/face.jpg"})
+        self.assertEqual(user_cls.call_args.args[0], 12345)
+
+        owner_meta = await views_video._fetch_owner_meta({"owner": {"mid": "abc"}})
+        self.assertEqual(owner_meta, {})
+
     async def test_video_view_retries_get_info_once_on_timeout_and_caches_result(self):
         fake_vinfo = {
             "bvid": "BV1JLUEzREP1",
@@ -763,7 +800,7 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
         }
 
         async def alias_cache_get(k, ttl):
-            if k == "read:data:v2:123456:cv":
+            if k == "read:data:v2:cv123456:cv":
                 return mobile_cached
             return None
 
@@ -785,7 +822,7 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
             async with app.test_request_context("/read/cv123456"):
                 c_resp = await views_space.read_view("cv123456")
         self.assertEqual(m_resp.status_code, 200)
-        self.assertEqual(c_resp[1], 502)
+        self.assertEqual(c_resp.status_code, 200)
 
         error_client = MagicMock()
         error_client.build_request = MagicMock(return_value=object())

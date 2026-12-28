@@ -240,7 +240,7 @@ def _merge_legacy_meta(meta: dict, raw_media: dict) -> dict:
     return merged
 
 
-@bangumi_bp.route("/view/<int:ssid>")
+@bangumi_bp.route("/view/<int(min=1):ssid>")
 async def bangumi_view(ssid):
     cache_ttl = shared.cache_minutes("bangumi_minutes", 60) * 60
     cache_hit = False
@@ -342,8 +342,8 @@ async def bangumi_view(ssid):
     return html_cache_response(html, cache_ttl, cache_hit)
 
 
-@bangumi_bp.route("/play/ss<int:ssid>")
-@bangumi_bp.route("/play/ss<int:ssid>/")
+@bangumi_bp.route("/play/ss<int(min=1):ssid>")
+@bangumi_bp.route("/play/ss<int(min=1):ssid>/")
 async def bangumi_play_season(ssid):
     return redirect(url_for("bangumi.bangumi_view", ssid=ssid))
 
@@ -472,8 +472,8 @@ def _build_bangumi_season(res: dict, ep_id: int, current_ep: dict) -> dict:
     }
 
 
-@bangumi_bp.route("/play/ep<int:ep_id>")
-@bangumi_bp.route("/play/ep<int:ep_id>/")
+@bangumi_bp.route("/play/ep<int(min=1):ep_id>")
+@bangumi_bp.route("/play/ep<int(min=1):ep_id>/")
 @rate_limit(**RATE_LIMITS["normal"])
 async def bangumi_play(ep_id):
     ato = request.args.get("ato") == "1"
@@ -600,7 +600,7 @@ async def _render_nyaa_response_payload(data: dict) -> dict:
 _UNSET = object()
 
 
-@bangumi_bp.route("/api/nyaa/<int:ssid>")
+@bangumi_bp.route("/api/nyaa/<int(min=1):ssid>")
 @rate_limit(**RATE_LIMITS["search"], key_func=ip_family_key("nyaa"))
 async def bangumi_nyaa_api(ssid):
     if not shared.appconf["site"]["nyaa_bangumi"]:

@@ -465,13 +465,16 @@ class User:
         for a in archives:
             if not isinstance(a, dict):
                 continue
-            stat = a.get("stat") or {}
+            raw_stat = a.get("stat")
+            stat = raw_stat if isinstance(raw_stat, dict) else {}
+            raw_pic = a.get("pic")
+            pic = raw_pic.replace("http:", "https:") if isinstance(raw_pic, str) else ""
             vlist.append(
                 {
                     "aid": a.get("aid"),
                     "bvid": a.get("bvid", ""),
                     "title": a.get("title", ""),
-                    "pic": (a.get("pic") or "").replace("http:", "https:"),
+                    "pic": pic,
                     "duration": format_optional_duration(a.get("duration")),
                     "created": a.get("pubdate", a.get("ctime", 0)),
                     "play": stat.get("view", 0),
@@ -485,7 +488,8 @@ class User:
         # (which unwraps to the data node): {list: {vlist}, page: {...}}.
         # The recArchivesByKeywords response exposes the real total under
         # data.page.total (mirroring arc/search's page.count) so pagination works.
-        page_info = data.get("page") or {}
+        raw_page = data.get("page")
+        page_info = raw_page if isinstance(raw_page, dict) else {}
         try:
             total = int(page_info.get("total") or len(vlist))
         except TypeError, ValueError:

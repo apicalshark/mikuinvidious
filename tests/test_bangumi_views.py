@@ -639,6 +639,31 @@ class BangumiNullFieldTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(body, views_bangumi._empty_nyaa_payload())
         search_mock.assert_not_awaited()
 
+    async def test_bangumi_zero_id_routes_return_404_without_upstream_calls(self):
+        client = miku.app.app.test_client()
+        ep_mock = AsyncMock(side_effect=AssertionError("get_pgc_season_by_ep must not be called for id 0"))
+        ss_mock = AsyncMock(side_effect=AssertionError("get_pgc_season_by_ssid must not be called for id 0"))
+        search_mock = AsyncMock(side_effect=AssertionError("search_nyaa must not be called for id 0"))
+        with (
+            patch.object(views_bangumi, "get_pgc_season_by_ep", ep_mock),
+            patch.object(views_bangumi, "get_pgc_season_by_ssid", ss_mock),
+            patch.object(views_bangumi, "search_nyaa", search_mock),
+        ):
+            for path in (
+                "/bangumi/play/ep0",
+                "/bangumi/play/ep0/",
+                "/bangumi/view/0",
+                "/bangumi/play/ss0",
+                "/bangumi/play/ss0/",
+                "/bangumi/api/nyaa/0",
+            ):
+                with self.subTest(path=path):
+                    resp = await client.get(path)
+                    self.assertEqual(resp.status_code, 404)
+        ep_mock.assert_not_awaited()
+        ss_mock.assert_not_awaited()
+        search_mock.assert_not_awaited()
+
 
 if __name__ == "__main__":
     unittest.main()
