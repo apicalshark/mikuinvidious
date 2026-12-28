@@ -121,11 +121,15 @@ def transform_video_card(data):
     """Standardizes video objects for grid displays."""
     try:
         # Search API uses 'bvid', timeline uses 'bvid', some use 'aid'
-        bvid = data.get("bvid") or data.get("id")
-        if not bvid and "aid" in data:
-            bvid = f"av{data['aid']}"
+        raw_bvid = data.get("bvid")
+        if not isinstance(raw_bvid, str) or not raw_bvid.strip():
+            raw_bvid = data.get("id")
+        bvid = raw_bvid.strip() if isinstance(raw_bvid, str) and raw_bvid.strip() else None
         if not bvid:
-            return None
+            aid = parse_optional_int(data.get("aid"), min_value=1)
+            if aid is None:
+                return None
+            bvid = f"av{aid}"
 
         owner = data.get("owner") if isinstance(data.get("owner"), dict) else {}
         stat = data.get("stat") if isinstance(data.get("stat"), dict) else {}
@@ -156,7 +160,11 @@ def transform_live_card(data):
     """Standardizes live room cards."""
     try:
         # Normalize keys
-        room_id = data.get("roomid") or data.get("room_id")
+        room_id = parse_optional_int(data.get("roomid"), min_value=1)
+        if room_id is None:
+            room_id = parse_optional_int(data.get("room_id"), min_value=1)
+        if room_id is None:
+            return None
         title = strip_search_highlight(data.get("title", ""))
         pic = data.get("cover") or data.get("user_cover") or data.get("system_cover")
         uname = strip_search_highlight(data.get("uname") or data.get("name") or "")
@@ -236,9 +244,12 @@ def transform_live_room(data):
 def transform_article_card(data):
     """Standardizes article objects for grid displays."""
     try:
+        article_id = parse_optional_int(data.get("id"), min_value=1)
+        if article_id is None:
+            return None
         title = strip_search_highlight(data.get("title", ""))
         return {
-            "id": data.get("id"),
+            "id": article_id,
             "title": title,
             "image_urls": data.get("image_urls", []),
             "mid": data.get("mid"),
@@ -253,9 +264,12 @@ def transform_article_card(data):
 def transform_user_card(data):
     """Standardizes user search results."""
     try:
+        mid = parse_optional_int(data.get("mid"), min_value=1)
+        if mid is None:
+            return None
         uname = strip_search_highlight(data.get("uname", ""))
         return {
-            "mid": data.get("mid"),
+            "mid": mid,
             "uname": uname,
             "upic": data.get("upic"),
             "usign": data.get("usign"),

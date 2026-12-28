@@ -664,6 +664,24 @@ class BangumiNullFieldTests(unittest.IsolatedAsyncioTestCase):
         ss_mock.assert_not_awaited()
         search_mock.assert_not_awaited()
 
+    def test_collect_hub_sections_drops_episodes_with_missing_or_invalid_ids(self):
+        main_raw = [
+            {"id": None, "title": "Null ID"},
+            {"id": 0, "ep_id": -1, "title": "Non-positive"},
+            {"id": True, "ep_id": "bad", "title": "Bool/Bad"},
+            {"id": "bad", "ep_id": "1002", "title": "Fallback ep_id"},
+            {"id": 1001, "title": "Valid int"},
+        ]
+        extra_raw = [
+            {"title": "All Bad", "episodes": [{"id": None}, {"id": ""}]},
+            {"title": "Mixed", "episodes": [{"id": False}, {"id": "2001", "title": "SP1"}]},
+        ]
+        sections, flat = views_bangumi._collect_hub_sections(main_raw, extra_raw)
+        self.assertEqual([ep["ep_id"] for ep in flat], [1002, 1001, 2001])
+        self.assertEqual([s["title"] for s in sections], ["", "Mixed"])
+        self.assertEqual([ep["ep_id"] for ep in sections[0]["episodes"]], [1002, 1001])
+        self.assertEqual([ep["ep_id"] for ep in sections[1]["episodes"]], [2001])
+
 
 if __name__ == "__main__":
     unittest.main()
