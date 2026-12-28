@@ -804,21 +804,23 @@
         lazyPend[k] = 0;
       }
     };
-    const withLazyModule = (globalKey, ensureFn, fn, k, tag) => {
+    const withLazyModule = (globalKey, ensureFn, fn, k, tag, onFail) => {
       const tok = k ? ++lazyEpoch[k] : 0;
       if (k && tag) lazyPend[k] = tag;
       const run = (mod) => {
-        if (destroyed || !mod || (k && tok !== lazyEpoch[k])) return;
+        if (k && tok !== lazyEpoch[k]) return;
         if (k && tag && lazyPend[k] === tag) lazyPend[k] = 0;
-        fn(mod);
+        if (destroyed) return;
+        if (mod) fn(mod);
+        else onFail?.();
       };
       if (window[globalKey]) run(window[globalKey]);
-      else ensureFn(root).then(run);
+      else ensureFn(root).then(run, () => run(null));
     };
-    const withPanels = (fn, k, tag) =>
-      withLazyModule("MikuPlayerUIPanels", ensurePanelsModule, fn, k, tag);
-    const withMenus = (fn, k, tag) =>
-      withLazyModule("MikuPlayerUIMenus", ensureMenusModule, fn, k, tag);
+    const withPanels = (fn, k, tag, onFail) =>
+      withLazyModule("MikuPlayerUIPanels", ensurePanelsModule, fn, k, tag, onFail);
+    const withMenus = (fn, k, tag, onFail) =>
+      withLazyModule("MikuPlayerUIMenus", ensureMenusModule, fn, k, tag, onFail);
     const mobileCaptionsTracks = qd("mobile-captions-tracks");
     const mobileCaptionSettingsRow = qd("mobile-caption-settings-row");
     const mobileCaptionSettingsChevron = qd("mobile-caption-settings-chevron");
@@ -4413,7 +4415,12 @@
             helpDialog.querySelector("[data-shortcuts-close]")?.focus?.();
           },
           "m",
-          4
+          4,
+          () => {
+            shortcutsOpen = false;
+            shortcutsInvoker = null;
+            scheduleIdle();
+          }
         );
       }
     }

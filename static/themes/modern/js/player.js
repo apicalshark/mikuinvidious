@@ -3104,9 +3104,11 @@ function setupWatchHistoryAndResume(video) {
     if (window._mikuBfcacheHidden) return;
     saveWatchProgress(video, false);
   };
+  let cancelled = false;
   let onResumeMeta = null;
   window.addEventListener("pagehide", flushProgress);
   window._mikuHistoryCleanup = () => {
+    cancelled = true;
     window.removeEventListener("pagehide", flushProgress);
     if (onResumeMeta) {
       video.removeEventListener("loadedmetadata", onResumeMeta);
@@ -3120,9 +3122,18 @@ function setupWatchHistoryAndResume(video) {
 
   const vid = String(window.current_vid);
   const idx = Number.isFinite(Number(window.idx)) ? Math.max(0, Math.floor(Number(window.idx))) : 0;
+  const isCurrentSession = () => {
+    if (cancelled) return false;
+    const curVid = window.current_vid ? String(window.current_vid) : "";
+    const curIdx = Number.isFinite(Number(window.idx))
+      ? Math.max(0, Math.floor(Number(window.idx)))
+      : 0;
+    return curVid === vid && curIdx === idx;
+  };
 
   H.getEntry(vid, idx)
     .then((entry) => {
+      if (!isCurrentSession()) return;
       const initialDur =
         Number.isFinite(video.duration) && video.duration > 0
           ? video.duration
@@ -3131,7 +3142,7 @@ function setupWatchHistoryAndResume(video) {
 
       let applied = false;
       const applyResume = () => {
-        if (applied) return;
+        if (applied || !isCurrentSession()) return;
         const actualDur =
           Number.isFinite(video.duration) && video.duration > 0 ? video.duration : initialDur;
         if (!H.shouldResume(entry, actualDur)) return;
@@ -3142,6 +3153,7 @@ function setupWatchHistoryAndResume(video) {
           return;
         }
         window.MikuPlayerUI?.showResumeToast(entry.position, () => {
+          if (!isCurrentSession()) return;
           try {
             video.currentTime = 0;
           } catch {
@@ -5096,6 +5108,14 @@ function teardownMikuPlayerForBfcache() {
     } catch {
       /* ignore */
     }
+  }
+  if (typeof window._mikuHistoryCleanup === "function") {
+    try {
+      window._mikuHistoryCleanup();
+    } catch {
+      /* ignore */
+    }
+    window._mikuHistoryCleanup = null;
   }
 }
 

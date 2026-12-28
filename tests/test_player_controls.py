@@ -2821,6 +2821,238 @@ function buildEnv(deferScripts) {{
 """
         assert_node_script(self, script)
 
+    def test_failed_lazy_load_clears_pending_and_rolls_back_shortcuts_for_single_retry(self):
+        script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const {{ EventTarget }} = globalThis;
+const {{ MockEl: BaseMockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+class MockEl extends BaseMockEl {{
+  constructor(tag) {{
+    super(tag);
+    this.hidden = false;
+    this.inert = false;
+    this.disabled = false;
+  }}
+  focus() {{ doc.activeElement = this; }}
+  contains(node) {{
+    if (node === this) return true;
+    return this.children.some((c) => c === node || (typeof c.contains === "function" && c.contains(node)));
+  }}
+  getBoundingClientRect() {{
+    return {{ left: 0, top: 0, right: 640, bottom: 360, width: 640, height: 360 }};
+  }}
+}}
+
+const root = new MockEl("div");
+root.dataset.playerUiMenusSrc = "/static/player_ui_menus.js";
+root.dataset.playerUiPanelsSrc = "/static/player_ui_panels.js";
+
+const settingsBtn = new MockEl("button");
+const settingsMenu = new MockEl("div");
+settingsMenu.classList.add("hidden");
+const settingsList = new MockEl("div");
+const captionsBtn = new MockEl("button");
+const captionsMenu = new MockEl("div");
+captionsMenu.classList.add("hidden");
+const captionsList = new MockEl("div");
+const gestureLayer = new MockEl("div");
+const contextMenuEl = new MockEl("div");
+
+const qMap = {{
+  "#quality-btn": settingsBtn,
+  "#quality-menu": settingsMenu,
+  "#quality-list": settingsList,
+  "#captions-btn": captionsBtn,
+  "#captions-menu": captionsMenu,
+  "#captions-list": captionsList,
+  "[data-player-gesture-layer]": gestureLayer,
+  "#miku-player-context-menu": contextMenuEl,
+}};
+root.querySelector = (sel) => {{
+  if (qMap[sel]) return qMap[sel];
+  if (sel === "[data-shortcuts-close]") return new MockEl("button");
+  return null;
+}};
+root.querySelectorAll = () => [];
+
+const doc = new EventTarget();
+doc.documentElement = new MockEl("html");
+doc.body = new MockEl("body");
+doc.activeElement = doc.body;
+doc.fullscreenElement = null;
+doc.getElementById = () => null;
+doc.querySelector = () => null;
+doc.createElement = (tag) => new MockEl(tag);
+globalThis.document = doc;
+globalThis.Element = BaseMockEl;
+globalThis.localStorage = {{ getItem: () => null, setItem: () => {{}} }};
+
+let shouldFailMenus = true;
+let shouldFailPanels = true;
+let captionsBuilds = 0;
+let contextOpens = 0;
+let helpCreates = 0;
+let statsOpens = 0;
+let transcriptOpens = 0;
+
+const fakeMenusMod = {{
+  createDanmakuSettingsController: () => new Proxy({{}}, {{ get: () => () => {{}} }}),
+  createCaptionsMenuController: () => ({{
+    buildCaptionsMenu: () => {{ captionsBuilds += 1; }},
+    buildMobileCaptionsContent: () => {{}},
+  }}),
+  createContextMenuController: () => ({{
+    open: () => {{ contextOpens += 1; }},
+    close: () => {{}},
+    isOpen: () => false,
+  }}),
+  createStatsController: () => ({{
+    open: () => {{ statsOpens += 1; }},
+    close: () => {{}},
+    isOpen: () => false,
+    destroy: () => {{}},
+  }}),
+  createHelpDialog: () => {{
+    helpCreates += 1;
+    const dlg = new MockEl("div");
+    dlg.hidden = true;
+    dlg.classList.add("hidden");
+    return dlg;
+  }},
+}};
+
+const fakePanelsMod = {{
+  createTranscriptController: () => ({{
+    openPanel: () => {{ transcriptOpens += 1; }},
+    closePanel: () => {{}},
+    toggleDesktop: () => {{ transcriptOpens += 1; }},
+    isOpen: () => false,
+    destroy: () => {{}},
+  }}),
+}};
+
+globalThis.window = new EventTarget();
+globalThis.window.I18n = {{ t: (k) => k }};
+globalThis.window.matchMedia = () => ({{ matches: false }});
+globalThis.window.innerWidth = 1280;
+globalThis.window.innerHeight = 720;
+eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8"));
+eval(fs.readFileSync({str(HELPERS_JS.with_name("modal_overlay.js"))!r}, "utf8"));
+globalThis.window.helpers.loadScript = (scriptId, src) => {{
+  const target = String(src || scriptId || "");
+  if (target.includes("menus")) {{
+    if (shouldFailMenus) return Promise.reject(new Error("network down"));
+    globalThis.window.MikuPlayerUIMenus = fakeMenusMod;
+    return Promise.resolve(fakeMenusMod);
+  }}
+  if (target.includes("panels")) {{
+    if (shouldFailPanels) return Promise.reject(new Error("network down"));
+    globalThis.window.MikuPlayerUIPanels = fakePanelsMod;
+    return Promise.resolve(fakePanelsMod);
+  }}
+  return Promise.resolve();
+}};
+globalThis.I18n = globalThis.window.I18n;
+globalThis.helpers = globalThis.window.helpers;
+
+const video = new MockEl("video");
+video.duration = 120;
+video.currentTime = 0;
+video.volume = 1;
+video.playbackRate = 1;
+video.buffered = {{ length: 0 }};
+
+eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
+const ctrl = window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
+
+(async () => {{
+  // 1. Settings fails first, then succeeds on the VERY FIRST retry click
+  settingsBtn.click();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.notStrictEqual(settingsBtn.getAttribute("aria-expanded"), "true");
+
+  // 2. Shortcuts fails first (rolls back shortcutsOpen), then succeeds on first retry '?'
+  const qEv1 = new Event("keydown");
+  qEv1.key = "?";
+  qEv1.target = doc.body;
+  doc.dispatchEvent(qEv1);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(helpCreates, 0);
+
+  // 3. Captions, Context Menu, Stats, Transcript fail first
+  captionsBtn.click();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(captionsBuilds, 0);
+  const ctxEv1 = new Event("contextmenu");
+  ctxEv1.clientX = 100;
+  ctxEv1.clientY = 100;
+  ctxEv1.target = video;
+  gestureLayer.dispatchEvent(ctxEv1);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(contextOpens, 0);
+  if (typeof ctrl.openStats === "function") {{
+    ctrl.openStats();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.strictEqual(statsOpens, 0);
+  }}
+  if (typeof ctrl.openTranscript === "function") {{
+    ctrl.openTranscript();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.strictEqual(transcriptOpens, 0);
+  }}
+
+  // Recover network: EVERY control opens on the first single retry
+  shouldFailMenus = false;
+  shouldFailPanels = false;
+
+  settingsBtn.click();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(settingsMenu.inert, false, "Settings must open on first retry after failed load");
+  assert.strictEqual(settingsBtn.getAttribute("aria-expanded"), "true");
+
+  const qEv2 = new Event("keydown");
+  qEv2.key = "?";
+  qEv2.target = doc.body;
+  doc.dispatchEvent(qEv2);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(helpCreates, 1, "Shortcuts dialog must open on first retry '?' after failed load");
+
+  captionsBtn.click();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(captionsBuilds, 1, "Captions must open on first retry after failed load");
+  assert.strictEqual(captionsMenu.inert, false);
+
+  const ctxEv2 = new Event("contextmenu");
+  ctxEv2.clientX = 100;
+  ctxEv2.clientY = 100;
+  ctxEv2.target = video;
+  gestureLayer.dispatchEvent(ctxEv2);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(contextOpens, 1, "Context menu must open on first retry after failed load");
+
+  if (typeof ctrl.openStats === "function") {{
+    ctrl.openStats();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.strictEqual(statsOpens, 1, "Stats must open on first retry after failed load");
+  }}
+
+  if (typeof ctrl.openTranscript === "function") {{
+    ctrl.openTranscript();
+    await new Promise((r) => setTimeout(r, 15));
+    assert.strictEqual(transcriptOpens, 1, "Transcript must open on first retry after failed load");
+  }}
+
+  ctrl.destroy();
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()
