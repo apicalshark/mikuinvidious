@@ -2448,6 +2448,19 @@ class TestLiveArea(unittest.IsolatedAsyncioTestCase):
         return f'<html><head><script id="__RENDER_DATA__" type="application/json">{body}</script></head></html>'
 
     @staticmethod
+    def _make_window_render_html(
+        access_id: str,
+        *,
+        trailing_js: str = "; setTimeout(function () {}, 0);",
+        encoded: bool = False,
+    ) -> str:
+        from urllib.parse import quote
+
+        payload = json.dumps({"access_id": access_id, "other": {"nested": [1, 2]}})
+        body = json.dumps(quote(payload)) if encoded else payload
+        return f"<html><head><script>window._render_data_ = {body}{trailing_js}</script></head></html>"
+
+    @staticmethod
     def _make_html_resp(html: str, status_code: int = 200):
         resp = MagicMock()
         resp.status_code = status_code
@@ -2658,6 +2671,106 @@ class TestLiveArea(unittest.IsolatedAsyncioTestCase):
         ):
             with self.assertRaises(NetworkException):
                 await live_area.get_list_by_area(area_id=9, page=1)
+
+    def test_extract_access_id_supports_window_render_data_and_legacy_script(self):
+        from urllib.parse import quote
+
+        from miku.api import live_area
+
+        raw_encoded = quote(json.dumps({"access_id": "enc-raw-tok"}))
+        cases = [
+            ("window render data with setTimeout", self._make_window_render_html("jwt-tok"), "jwt-tok"),
+            (
+                "window render data compact with newline",
+                '<script>window._render_data_={"access_id":"no-space-tok"}\nsetTimeout(fn, 100)</script>',
+                "no-space-tok",
+            ),
+            (
+                "window render data with semicolon and whitespace",
+                '<script>;window._render_data_   =   {"access_id": "  trimmed-tok  "} ; setTimeout(fn, 0);</script>',
+                "trimmed-tok",
+            ),
+            (
+                "window render data quoted url-encoded json",
+                self._make_window_render_html("enc-str-tok", encoded=True),
+                "enc-str-tok",
+            ),
+            (
+                "window render data raw url-encoded json",
+                f"<script>window._render_data_ = {raw_encoded}; setTimeout(fn, 0);</script>",
+                "enc-raw-tok",
+            ),
+            ("legacy render data url-encoded", self._make_render_html("legacy-enc", encoded=True), "legacy-enc"),
+            ("legacy render data plain json", self._make_render_html("legacy-plain", encoded=False), "legacy-plain"),
+            (
+                "empty legacy script falls through to window render data",
+                '<script id="__RENDER_DATA__"></script>' + self._make_window_render_html("fallthrough-tok"),
+                "fallthrough-tok",
+            ),
+        ]
+        for label, html, expected in cases:
+            with self.subTest(case=label):
+                self.assertEqual(live_area._extract_access_id(html), expected)
+
+    def test_extract_access_id_rejects_malformed_and_invalid_payloads(self):
+        from miku.api import live_area
+
+        cases = [
+            ("empty html", "<html><body>no scripts</body></html>"),
+            ("malformed window render json", "<script>window._render_data_ = {broken; setTimeout(fn, 0);</script>"),
+            ("malformed legacy json", '<script id="__RENDER_DATA__">{broken</script>'),
+            ("window render list", "<script>window._render_data_ = [1, 2, 3]; setTimeout(fn, 0);</script>"),
+            ("window render null", "<script>window._render_data_ = null; setTimeout(fn, 0);</script>"),
+            ("window render plain string", '<script>window._render_data_ = "not-json"; setTimeout(fn, 0);</script>'),
+            ("legacy list", '<script id="__RENDER_DATA__">[1, 2, 3]</script>'),
+            ("empty access_id", '<script>window._render_data_ = {"access_id": ""}; setTimeout(fn, 0);</script>'),
+            (
+                "whitespace access_id",
+                '<script>window._render_data_ = {"access_id": "   "}; setTimeout(fn, 0);</script>',
+            ),
+            (
+                "non-string access_id",
+                '<script>window._render_data_ = {"access_id": 12345}; setTimeout(fn, 0);</script>',
+            ),
+            ("truncated assignment at eof", "<script>window._render_data_ ="),
+        ]
+        for label, html in cases:
+            with self.subTest(case=label):
+                self.assertIsNone(live_area._extract_access_id(html))
+
+    async def test_get_list_by_area_uses_window_render_data_and_caches_webid(self):
+        from miku.api import live_area
+
+        captured_calls: list[tuple[str, dict, bool]] = []
+
+        async def fake_api_request(api_self, *args, **kwargs):
+            captured_calls.append((api_self.url, dict(api_self.params), api_self.wbi))
+            return {"list": [{"roomid": 9001}], "has_more": 1}
+
+        html_resp = self._make_html_resp(self._make_window_render_html("window-webid-1"))
+        raw_mock = AsyncMock(return_value=html_resp)
+
+        with (
+            patch.object(live_area, "get_bili_client", AsyncMock(return_value=MagicMock())),
+            patch.object(live_area, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b3"})),
+            patch.object(live_area, "request_raw", raw_mock),
+            patch.object(live_area.Api, "request", new=fake_api_request),
+        ):
+            res_p1 = await live_area.get_list_by_area(area_id=9, page=1)
+            res_p2 = await live_area.get_list_by_area(area_id=9, page=2)
+
+        self.assertEqual(res_p1, {"list": [{"roomid": 9001}], "has_more": 1})
+        self.assertEqual(res_p2, {"list": [{"roomid": 9001}], "has_more": 1})
+        self.assertEqual(raw_mock.await_count, 1)
+        self.assertEqual(live_area._webid_value, "window-webid-1")
+        self.assertEqual(len(captured_calls), 2)
+        for idx, (url, params, wbi) in enumerate(captured_calls, start=1):
+            self.assertEqual(url, live_area._SECOND_GET_LIST_URL)
+            self.assertTrue(wbi)
+            self.assertEqual(params["parent_area_id"], 9)
+            self.assertEqual(params["area_id"], 0)
+            self.assertEqual(params["page"], idx)
+            self.assertEqual(params["w_webid"], "window-webid-1")
 
 
 if __name__ == "__main__":
