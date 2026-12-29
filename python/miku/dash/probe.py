@@ -13,14 +13,19 @@ from miku.core.dns_cache import UNSET_PROXY, pinned_dns_context, resolve_safe_ur
 from miku.dash.common import (
     _ALLOWED_DASH_DOMAINS,
     _DASH_CDN_PRESETS,
+    _DASH_SNIFF_SAMPLE_BYTES,
     _build_dash_cdn_headers,
     _dash_host_pool,
     _get_dash_cdn_region,
     _get_dash_cdn_tiers,
     _is_dead_dash_url,
     _is_host_locked_url,
+    _is_markup_error_payload,
+    _is_non_media_content_type,
+    _is_non_media_payload,
     _is_safe_dash_url,
     _is_safe_dash_url_async,
+    _is_sniffable_non_media_content_type,
     _note_mirror_bad,
     _note_mirror_calibrated,
     _note_mirror_ok,
@@ -215,9 +220,25 @@ async def _probe_single_url(
                         "bps": 0.0,
                         "error": f"HTTP {status}",
                     }
+                resp_headers = getattr(resp, "headers", None)
+                suspicious_ct = _is_non_media_content_type(resp_headers)
+                if suspicious_ct and not _is_sniffable_non_media_content_type(resp_headers):
+                    return host, {
+                        "pool": pool,
+                        "status": status,
+                        "latency_ms": latency_ms,
+                        "bytes": 0,
+                        "bps": 0.0,
+                        "error": "non-media content-type",
+                    }
                 total_bytes = 0
+                sniff_buf = bytearray()
                 async for chunk in conn.iter_chunks():
+                    if not chunk:
+                        continue
                     total_bytes += len(chunk)
+                    if len(sniff_buf) < _DASH_SNIFF_SAMPLE_BYTES:
+                        sniff_buf.extend(chunk[: _DASH_SNIFF_SAMPLE_BYTES - len(sniff_buf)])
                     if total_bytes >= range_bytes:
                         break
                 elapsed_body = max(time.monotonic() - t_hdr, 0.01)
@@ -229,6 +250,18 @@ async def _probe_single_url(
                         "bytes": 0,
                         "bps": 0.0,
                         "error": "empty body",
+                    }
+                sample = bytes(sniff_buf)
+                if (suspicious_ct and _is_non_media_payload(sample)) or (
+                    not suspicious_ct and _is_markup_error_payload(sample)
+                ):
+                    return host, {
+                        "pool": pool,
+                        "status": status,
+                        "latency_ms": latency_ms,
+                        "bytes": 0,
+                        "bps": 0.0,
+                        "error": "non-media payload",
                     }
                 return host, {
                     "pool": pool,
@@ -315,7 +348,7 @@ async def probe_dash_pools(
             continue
         results[host] = info
         status = info.get("status")
-        if status in (200, 206) and info.get("bytes", 0) > 0:
+        if status in (200, 206) and info.get("bytes", 0) > 0 and not info.get("error"):
             if is_rewritten:
                 rewritten_ok_hosts.append(host)
             _note_mirror_calibrated(host, info["latency_ms"])
@@ -348,7 +381,9 @@ async def _run_background_probe(
             results = await probe_dash_pools(sample_url, extra_urls=extra_urls, proxy_url=proxy_url)
         else:
             results = await probe_dash_pools(sample_url, proxy_url=proxy_url)
-        has_ok = any(r.get("status") in (200, 206) and r.get("bytes", 0) > 0 for r in results.values())
+        has_ok = any(
+            r.get("status") in (200, 206) and r.get("bytes", 0) > 0 and not r.get("error") for r in results.values()
+        )
         if not has_ok:
             _last_probe_at = time.monotonic() - _PROBE_COOLDOWN_SEC + _PROBE_RETRY_COOLDOWN_SEC
     except asyncio.CancelledError:

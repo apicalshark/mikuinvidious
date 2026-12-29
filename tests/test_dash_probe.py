@@ -553,6 +553,247 @@ class DashProbeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(body, "Forbidden: Invalid proxy target")
         self.assertEqual(mock_safe.await_count, 2)
 
+    async def test_probe_rejects_non_media_error_pages_and_marks_sick(self):
+        sample = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1/2/3.m4s?deadline=1999999999"
+        cases = [
+            (
+                200,
+                {"content-type": "text/html; charset=utf-8"},
+                [b"<!doctype html><html><body>Access Denied</body></html>"],
+            ),
+            (206, {"content-type": "application/json"}, [b'{"code": -403, "message": "Forbidden"}']),
+            (200, {"content-type": "application/xml"}, [b'<?xml version="1.0"?><Error><Code>Denied</Code></Error>']),
+            (206, {"content-type": "text/plain; charset=utf-8"}, [b"403 Forbidden: invalid signature"]),
+            (200, {"content-type": "application/octet-stream"}, [b"<!doc", b"type html><html>blocked</html>"]),
+            (206, {}, [b"  \r\n<?xml version='1.0'?><Error>Blocked</Error>"]),
+        ]
+        host = "upos-sz-mirroraliov.bilivideo.com"
+        for status_code, resp_headers, chunks in cases:
+            with self.subTest(status_code=status_code, content_type=resp_headers.get("content-type")):
+                dash_common._mirror_health.clear()
+                dash_common._mirror_calibrated.clear()
+                fake_cls = FakeCdnConnection.factory(
+                    status_code=status_code,
+                    response_headers=resp_headers,
+                    chunks=chunks,
+                )
+                with (
+                    patch.object(dash_probe, "CdnConnection", fake_cls),
+                    patch.object(dash_probe, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+                    patch.object(dash_probe, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+                ):
+                    results = await dash_probe.probe_dash_pools(sample, hosts=[host], range_bytes=131072)
+
+                info = results[host]
+                self.assertEqual(info["status"], status_code)
+                self.assertEqual(info["bytes"], 0)
+                self.assertEqual(info["bps"], 0.0)
+                self.assertEqual(info["error"], "non-media payload")
+                self.assertNotIn(host, dash_common._mirror_calibrated)
+                self.assertTrue(dash_common._mirror_is_sick(host))
+
+    async def test_probe_rejects_non_sniffable_content_type_before_reading_body(self):
+        sample = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1/2/3.m4s?deadline=1999999999"
+        host = "upos-sz-mirroraliov.bilivideo.com"
+        for content_type in ("image/png", "font/woff2"):
+            with self.subTest(content_type=content_type):
+                dash_common._mirror_health.clear()
+                dash_common._mirror_calibrated.clear()
+                iter_called = False
+
+                async def fail_if_read(_conn):
+                    nonlocal iter_called
+                    iter_called = True
+                    yield b"\x89PNG\r\n\x1a\n"
+
+                fake_cls = FakeCdnConnection.factory(
+                    status_code=200,
+                    response_headers={"content-type": content_type},
+                    on_iter_chunks=fail_if_read,
+                )
+                with (
+                    patch.object(dash_probe, "CdnConnection", fake_cls),
+                    patch.object(dash_probe, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+                    patch.object(dash_probe, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+                ):
+                    results = await dash_probe.probe_dash_pools(sample, hosts=[host], range_bytes=131072)
+
+                self.assertFalse(iter_called)
+                info = results[host]
+                self.assertEqual(info["status"], 200)
+                self.assertEqual(info["bytes"], 0)
+                self.assertEqual(info["bps"], 0.0)
+                self.assertEqual(info["error"], "non-media content-type")
+                self.assertNotIn(host, dash_common._mirror_calibrated)
+                self.assertTrue(dash_common._mirror_is_sick(host))
+
+    async def test_probe_accepts_mislabeled_json_and_text_valid_fmp4_payloads(self):
+        sample = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1/2/3.m4s?deadline=1999999999"
+        host = "upos-sz-mirroraliov.bilivideo.com"
+        payloads = [
+            (
+                "ftyp",
+                "application/json",
+                [b"\x00\x00\x00\x18", b"ftypisom\x00\x00\x02\x00isomiso2avc1mp41" + b"\x00" * 64],
+            ),
+            (
+                "styp",
+                "application/json; charset=utf-8",
+                [b"\x00\x00\x00\x18stypmsdh\x00\x00\x00\x00msdhmsix" + b"\x00" * 64],
+            ),
+            (
+                "moof",
+                "text/plain",
+                [b"\x00\x00\x00\x40moof\x00\x00\x00\x10mfhd\x00\x00\x00\x00\x00\x00\x00\x01" + b"\x00" * 64],
+            ),
+            (
+                "sidx",
+                "text/plain; charset=utf-8",
+                [b"\x00\x00\x00\x2c", b"sidx\x00\x00\x00\x00\x00\x00\x00\x01" + b"\x00" * 64],
+            ),
+            ("binary", "application/json", [b"{\x00\xff\x8a\x12\x9b\x03\xfe\x11\x80\x00\x7f" + bytes(range(64))]),
+        ]
+        for label, content_type, chunks in payloads:
+            with self.subTest(label=label, content_type=content_type):
+                dash_common._mirror_health.clear()
+                dash_common._mirror_calibrated.clear()
+                expected_bytes = sum(len(c) for c in chunks)
+                fake_cls = FakeCdnConnection.factory(
+                    status_code=206,
+                    response_headers={"content-type": content_type, "content-length": str(expected_bytes)},
+                    chunks=chunks,
+                )
+                with (
+                    patch.object(dash_probe, "CdnConnection", fake_cls),
+                    patch.object(dash_probe, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+                    patch.object(dash_probe, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+                ):
+                    results = await dash_probe.probe_dash_pools(sample, hosts=[host], range_bytes=131072)
+
+                info = results[host]
+                self.assertEqual(info["status"], 206)
+                self.assertEqual(info["bytes"], expected_bytes)
+                self.assertIsNone(info["error"])
+                self.assertIn(host, dash_common._mirror_calibrated)
+                self.assertFalse(dash_common._mirror_is_sick(host))
+
+    async def test_probe_handles_missing_or_non_dict_response_headers(self):
+        sample = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1/2/3.m4s?deadline=1999999999"
+        host = "upos-sz-mirroraliov.bilivideo.com"
+        for raw_resp in (
+            SimpleNamespace(status_code=206),
+            SimpleNamespace(status_code=206, headers=None),
+            SimpleNamespace(status_code=206, headers=[("content-type", "text/html")]),
+        ):
+            with self.subTest(resp=raw_resp):
+                dash_common._mirror_health.clear()
+                dash_common._mirror_calibrated.clear()
+                fake_cls = FakeCdnConnection.factory(
+                    chunks=[b"\x00\x00\x00\x18ftypisom" + b"\x00" * 64],
+                    on_read_response_headers=lambda _conn, resp=raw_resp: resp,
+                )
+                with (
+                    patch.object(dash_probe, "CdnConnection", fake_cls),
+                    patch.object(dash_probe, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+                    patch.object(dash_probe, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+                ):
+                    results = await dash_probe.probe_dash_pools(sample, hosts=[host], range_bytes=131072)
+
+                self.assertIsNone(results[host]["error"])
+                self.assertIn(host, dash_common._mirror_calibrated)
+
+    async def test_probe_error_pages_do_not_poison_403_or_412_mirrors(self):
+        sample = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1/2/3.m4s?deadline=1999999999"
+        hosts = [
+            "upos-sz-mirroraliov.bilivideo.com",
+            "upos-sz-mirrorcosov.bilivideo.com",
+            "upos-sz-mirrorcf1ov.bilivideo.com",
+            "cn-hk-eq-01-03.bilivideo.com",
+            "cn-sdjn-fx-01-01.bilivideo.com",
+        ]
+
+        def on_headers(conn):
+            host = (urlparse(conn.url).hostname or "").lower()
+            if host == "upos-sz-mirroraliov.bilivideo.com":
+                return make_cdn_response(200, {"content-type": "text/html"})
+            if host == "upos-sz-mirrorcosov.bilivideo.com":
+                return make_cdn_response(206, {"content-type": "application/json"})
+            if host == "upos-sz-mirrorcf1ov.bilivideo.com":
+                return make_cdn_response(200, {"content-type": "image/png"})
+            if host == "cn-hk-eq-01-03.bilivideo.com":
+                return make_cdn_response(403)
+            return make_cdn_response(412)
+
+        async def on_chunks(conn):
+            host = (urlparse(conn.url).hostname or "").lower()
+            if host == "upos-sz-mirroraliov.bilivideo.com":
+                yield b"<html><body>403 Forbidden</body></html>"
+            elif host == "upos-sz-mirrorcosov.bilivideo.com":
+                yield b'{"code": -403, "message": "denied"}'
+
+        fake_cls = FakeCdnConnection.factory(
+            on_read_response_headers=on_headers,
+            on_iter_chunks=on_chunks,
+        )
+
+        with (
+            patch.object(dash_probe, "CdnConnection", fake_cls),
+            patch.object(dash_probe, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+            patch.object(dash_probe, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+        ):
+            results = await dash_probe.probe_dash_pools(sample, hosts=hosts, range_bytes=131072)
+
+        self.assertEqual(len(results), 5)
+        for bad_host in (
+            "upos-sz-mirroraliov.bilivideo.com",
+            "upos-sz-mirrorcosov.bilivideo.com",
+            "upos-sz-mirrorcf1ov.bilivideo.com",
+        ):
+            self.assertNotIn(bad_host, dash_common._mirror_calibrated)
+            self.assertTrue(dash_common._mirror_is_sick(bad_host))
+            self.assertEqual(results[bad_host]["bytes"], 0)
+            self.assertTrue(results[bad_host]["error"])
+
+        self.assertFalse(dash_common._mirror_is_sick("cn-hk-eq-01-03.bilivideo.com"))
+        self.assertFalse(dash_common._mirror_is_sick("cn-sdjn-fx-01-01.bilivideo.com"))
+
+    async def test_background_probe_error_pages_trigger_retry_cooldown(self):
+        sample = "https://upos-sz-mirroraliov.bilivideo.com/upgcxcode/1/2/3.m4s?deadline=1999999999"
+        fake_cls = FakeCdnConnection.factory(
+            status_code=200,
+            response_headers={"content-type": "text/html"},
+            chunks=[b"<!doctype html><html><body>blocked</body></html>"],
+        )
+        with (
+            patch.object(dash_probe, "CdnConnection", fake_cls),
+            patch.object(dash_probe, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+            patch.object(dash_probe, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+            patch.object(dash_probe, "_pick_pool_representatives", return_value=["upos-sz-mirroraliov.bilivideo.com"]),
+            patch.object(dash_probe.time, "monotonic", return_value=20000.0),
+        ):
+            await dash_probe._run_background_probe(sample, None)
+
+        self.assertEqual(
+            20000.0 - dash_probe._last_probe_at,
+            dash_probe._PROBE_COOLDOWN_SEC - dash_probe._PROBE_RETRY_COOLDOWN_SEC,
+        )
+
+        dash_probe.reset_probe_state()
+        with (
+            patch.object(
+                dash_probe,
+                "probe_dash_pools",
+                AsyncMock(return_value={"host": {"status": 206, "bytes": 128, "error": "non-media payload"}}),
+            ),
+            patch.object(dash_probe.time, "monotonic", return_value=30000.0),
+        ):
+            await dash_probe._run_background_probe(sample, None)
+
+        self.assertEqual(
+            30000.0 - dash_probe._last_probe_at,
+            dash_probe._PROBE_COOLDOWN_SEC - dash_probe._PROBE_RETRY_COOLDOWN_SEC,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

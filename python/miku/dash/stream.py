@@ -16,6 +16,8 @@ from miku.core.rate_limit import get_client_ip, ip_family_key, rate_limits
 from miku.core.url_signing import verify_dash_track_sig
 from miku.dash.common import (
     _CONTENT_RANGE_RE,
+    _DASH_SNIFF_MIN_BYTES,
+    _DASH_SNIFF_SAMPLE_BYTES,
     _HOST_LOCK_MIN_REWRITE_403,
     _MIRROR_403_COOLDOWN,
     _SAME_MIRROR_MAX_RESUMES,
@@ -41,8 +43,11 @@ from miku.dash.common import (
     _interleave_by_pool,
     _is_dead_dash_url,
     _is_host_lock_key_active,
+    _is_non_media_content_type,
+    _is_non_media_payload,
     _is_safe_dash_url,
     _is_safe_dash_url_async,
+    _is_sniffable_non_media_content_type,
     _is_tier1_direct_dash_url,
     _is_tier2_dash_url,
     _is_valid_vid,
@@ -64,6 +69,9 @@ from miku.dash.common import (
     _shift_dash_range_with_overlap,
     _synthesize_dash_mirrors,
     dash_proxy_bp,
+)
+from miku.dash.common import (
+    _is_markup_error_payload as _is_markup_error_payload,
 )
 from miku.dash.fetch import (
     _CompiledDashEntry,
@@ -1096,130 +1104,6 @@ def _dash_206_matches_requested_range(
     if req_end is not None and cr_end < req_end:
         return cr_total is not None and cr_end == cr_total - 1 and req_end >= cr_total - 1
     return True
-
-
-_NON_MEDIA_EXACT_CONTENT_TYPES = frozenset(
-    {
-        "application/json",
-        "application/problem+json",
-        "application/xml",
-        "application/xhtml+xml",
-        "application/javascript",
-        "application/x-javascript",
-        "application/ecmascript",
-    }
-)
-
-_ISOBMFF_BOX_TYPES = frozenset(
-    {
-        b"ftyp",
-        b"styp",
-        b"sidx",
-        b"moov",
-        b"moof",
-        b"mdat",
-        b"free",
-        b"skip",
-        b"emsg",
-        b"prft",
-        b"pdin",
-        b"meta",
-        b"udta",
-        b"mfra",
-        b"ssix",
-    }
-)
-
-_MARKUP_ERROR_PREFIXES = (
-    b"<!doctype",
-    b"<html",
-    b"<head",
-    b"<body",
-    b"<title",
-    b"<script",
-    b"<?xml",
-    b"<xml",
-    b"<error",
-    b"<response",
-)
-
-_DASH_SNIFF_MIN_BYTES = 64
-_DASH_SNIFF_SAMPLE_BYTES = 512
-
-
-def _extract_media_type(headers: dict | None) -> str:
-    if not headers:
-        return ""
-    raw = None
-    for k, v in headers.items():
-        if str(k).lower() == "content-type":
-            raw = v
-            break
-    if not raw:
-        return ""
-    return str(raw).split(";", 1)[0].strip().lower()
-
-
-def _is_non_media_content_type(headers: dict | None) -> bool:
-    media_type = _extract_media_type(headers)
-    if not media_type:
-        return False
-    if media_type.startswith(("text/", "image/", "font/")):
-        return True
-    return media_type in _NON_MEDIA_EXACT_CONTENT_TYPES or media_type.endswith(("+xml", "+json"))
-
-
-def _is_sniffable_non_media_content_type(headers: dict | None) -> bool:
-    media_type = _extract_media_type(headers)
-    if not media_type:
-        return False
-    if media_type.startswith("text/"):
-        return True
-    return media_type in _NON_MEDIA_EXACT_CONTENT_TYPES or media_type.endswith(("+xml", "+json"))
-
-
-def _looks_like_isobmff_box(sample: bytes) -> bool:
-    if len(sample) < 8:
-        return False
-    box_type = sample[4:8]
-    if box_type not in _ISOBMFF_BOX_TYPES:
-        return False
-    box_size = int.from_bytes(sample[:4], "big")
-    return box_size in (0, 1) or 8 <= box_size < 0x20000000
-
-
-def _is_markup_error_payload(sample: bytes) -> bool:
-    if not sample:
-        return False
-    stripped = sample.removeprefix(b"\xef\xbb\xbf").lstrip(b" \t\r\n")
-    return stripped[:32].lower().startswith(_MARKUP_ERROR_PREFIXES)
-
-
-def _is_valid_utf8_prefix(sample: bytes) -> bool:
-    try:
-        sample.decode("utf-8")
-        return True
-    except UnicodeDecodeError as exc:
-        if exc.start >= len(sample) - 3 and exc.start > 0:
-            try:
-                sample[: exc.start].decode("utf-8")
-                return True
-            except UnicodeDecodeError:
-                return False
-        return False
-
-
-def _is_non_media_payload(sample: bytes) -> bool:
-    if not sample:
-        return True
-    if _looks_like_isobmff_box(sample):
-        return False
-    if _is_markup_error_payload(sample):
-        return True
-    for byte in sample:
-        if byte == 0x7F or (byte < 0x20 and byte not in (0x09, 0x0A, 0x0D)):
-            return False
-    return _is_valid_utf8_prefix(sample)
 
 
 async def _peek_dash_media_payload(conn, timeout: float) -> tuple[bool, bytes, object | None]:

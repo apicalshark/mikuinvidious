@@ -5,6 +5,7 @@ import inspect
 import re
 import time
 import zlib
+from collections.abc import Mapping
 from urllib.parse import parse_qs, quote, urlparse
 
 from quart import Blueprint
@@ -1156,3 +1157,127 @@ _SLOW_WINDOW_STRIKES = 3
 # fresh hammer lands back in the penalty box. Fixed 10s (not escalating —
 # escalation lives in the inter-segment pacing ladder).
 _SLOW_TRIP_PAUSE = 10.0
+
+
+_NON_MEDIA_EXACT_CONTENT_TYPES = frozenset(
+    {
+        "application/json",
+        "application/problem+json",
+        "application/xml",
+        "application/xhtml+xml",
+        "application/javascript",
+        "application/x-javascript",
+        "application/ecmascript",
+    }
+)
+
+_ISOBMFF_BOX_TYPES = frozenset(
+    {
+        b"ftyp",
+        b"styp",
+        b"sidx",
+        b"moov",
+        b"moof",
+        b"mdat",
+        b"free",
+        b"skip",
+        b"emsg",
+        b"prft",
+        b"pdin",
+        b"meta",
+        b"udta",
+        b"mfra",
+        b"ssix",
+    }
+)
+
+_MARKUP_ERROR_PREFIXES = (
+    b"<!doctype",
+    b"<html",
+    b"<head",
+    b"<body",
+    b"<title",
+    b"<script",
+    b"<?xml",
+    b"<xml",
+    b"<error",
+    b"<response",
+)
+
+_DASH_SNIFF_MIN_BYTES = 64
+_DASH_SNIFF_SAMPLE_BYTES = 512
+
+
+def _extract_media_type(headers: Mapping | None) -> str:
+    if not isinstance(headers, Mapping):
+        return ""
+    raw = None
+    for k, v in headers.items():
+        if str(k).lower() == "content-type":
+            raw = v
+            break
+    if not raw:
+        return ""
+    return str(raw).split(";", 1)[0].strip().lower()
+
+
+def _is_non_media_content_type(headers: Mapping | None) -> bool:
+    media_type = _extract_media_type(headers)
+    if not media_type:
+        return False
+    if media_type.startswith(("text/", "image/", "font/")):
+        return True
+    return media_type in _NON_MEDIA_EXACT_CONTENT_TYPES or media_type.endswith(("+xml", "+json"))
+
+
+def _is_sniffable_non_media_content_type(headers: Mapping | None) -> bool:
+    media_type = _extract_media_type(headers)
+    if not media_type:
+        return False
+    if media_type.startswith("text/"):
+        return True
+    return media_type in _NON_MEDIA_EXACT_CONTENT_TYPES or media_type.endswith(("+xml", "+json"))
+
+
+def _looks_like_isobmff_box(sample: bytes) -> bool:
+    if len(sample) < 8:
+        return False
+    box_type = sample[4:8]
+    if box_type not in _ISOBMFF_BOX_TYPES:
+        return False
+    box_size = int.from_bytes(sample[:4], "big")
+    return box_size in (0, 1) or 8 <= box_size < 0x20000000
+
+
+def _is_markup_error_payload(sample: bytes) -> bool:
+    if not sample:
+        return False
+    stripped = sample.removeprefix(b"\xef\xbb\xbf").lstrip(b" \t\r\n")
+    return stripped[:32].lower().startswith(_MARKUP_ERROR_PREFIXES)
+
+
+def _is_valid_utf8_prefix(sample: bytes) -> bool:
+    try:
+        sample.decode("utf-8")
+        return True
+    except UnicodeDecodeError as exc:
+        if exc.start >= len(sample) - 3 and exc.start > 0:
+            try:
+                sample[: exc.start].decode("utf-8")
+                return True
+            except UnicodeDecodeError:
+                return False
+        return False
+
+
+def _is_non_media_payload(sample: bytes) -> bool:
+    if not sample:
+        return True
+    if _looks_like_isobmff_box(sample):
+        return False
+    if _is_markup_error_payload(sample):
+        return True
+    for byte in sample:
+        if byte == 0x7F or (byte < 0x20 and byte not in (0x09, 0x0A, 0x0D)):
+            return False
+    return _is_valid_utf8_prefix(sample)
