@@ -885,6 +885,7 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
             patch.object(views_space, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b"})),
             patch.object(views_space, "get_wbi_mixin_key", AsyncMock(return_value="")),
             patch.object(views_space.article.Article, "get_info", AsyncMock(return_value={})),
+            patch.object(views_space.opus.Opus, "get_info", AsyncMock(return_value={})),
             patch.object(views_space.Network, "get_async_client", AsyncMock(return_value=ok_client)),
             patch.object(views_space, "article_to_any", side_effect=fake_article_to_any),
             patch.object(views_space, "render_template_with_theme", AsyncMock(return_value="<html>err</html>")),
@@ -931,6 +932,7 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
             patch.object(views_space, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b"})),
             patch.object(views_space, "get_wbi_mixin_key", AsyncMock(return_value="")),
             patch.object(views_space.article.Article, "get_info", AsyncMock(return_value={})),
+            patch.object(views_space.opus.Opus, "get_info", AsyncMock(return_value={})),
             patch.object(views_space.Network, "get_async_client", AsyncMock(return_value=ok_client)),
             patch.object(views_space, "article_to_any", AsyncMock(return_value="")),
             patch.object(views_space, "render_template_with_theme", AsyncMock(return_value="<html>err</html>")),
@@ -960,6 +962,7 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
             patch.object(views_space, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b"})),
             patch.object(views_space, "get_wbi_mixin_key", AsyncMock(return_value="")),
             patch.object(views_space.article.Article, "get_info", AsyncMock(return_value={})),
+            patch.object(views_space.opus.Opus, "get_info", AsyncMock(return_value={})),
             patch.object(views_space.Network, "get_async_client", AsyncMock(return_value=ok_client)),
             patch.object(views_space, "render_template_with_theme", render_mock),
         ):

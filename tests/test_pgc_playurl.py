@@ -373,6 +373,7 @@ class TestPgcPlayurlApiTransport(unittest.IsolatedAsyncioTestCase):
             patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
             patch.object(views_video, "cache_set", AsyncMock()),
             patch("miku.dash.fetch.video_get_dash_for_qn", AsyncMock(return_value={})),
+            patch("miku.dash.fetch._fetch_single_durl", AsyncMock(return_value=None)),
             patch.object(views_video, "_get_subtitles", AsyncMock(return_value=[])),
             patch.object(views_video, "render_template_with_theme", AsyncMock(return_value="ok")) as mock_render,
         ):

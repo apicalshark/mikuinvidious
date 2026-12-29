@@ -1676,6 +1676,7 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
             patch.object(views_space, "cache_mget", mget_mock),
             patch.object(views_space, "cache_get", get_mock),
             patch.object(views_space, "cache_set", set_mock),
+            patch.object(views_space, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b"})),
             patch.object(views_space.Network, "get_async_client", AsyncMock(return_value=fake_client)),
             patch.object(views_space, "_resolve_cv_opus_id", AsyncMock(return_value=None)),
             patch.object(views_space, "article_to_html", return_value="<p>hello</p>"),
@@ -1799,6 +1800,9 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
                     patch.object(views_space, "cache_minutes", return_value=0),
                     patch.object(user.User, "get_user_info", AsyncMock(return_value=bad_uinfo)),
                     patch.object(user.User, "get_articles", AsyncMock(return_value={"articles": []})),
+                    patch.object(
+                        user.User, "get_opus_articles", AsyncMock(return_value={"items": [], "has_more": False})
+                    ),
                 ):
                     client = app.test_client()
                     resp = await client.get("/author/12345")
@@ -1812,6 +1816,7 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
             patch.object(views_space, "cache_minutes", return_value=0),
             patch.object(user.User, "get_user_info", AsyncMock(side_effect=[[], recovered_uinfo])),
             patch.object(user.User, "get_articles", AsyncMock(return_value={"articles": []})),
+            patch.object(user.User, "get_opus_articles", AsyncMock(return_value={"items": [], "has_more": False})),
         ):
             client = app.test_client()
             resp_rec = await client.get("/author/12345")
@@ -1830,6 +1835,7 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
             patch.object(views_space, "cache_get_stale", AsyncMock(return_value=(stale_payload, True))),
             patch.object(user.User, "get_user_info", AsyncMock(return_value=None)),
             patch.object(user.User, "get_articles", AsyncMock(return_value={"articles": []})),
+            patch.object(user.User, "get_opus_articles", AsyncMock(return_value={"items": [], "has_more": False})),
         ):
             client = app.test_client()
             resp_stale = await client.get("/author/12345")

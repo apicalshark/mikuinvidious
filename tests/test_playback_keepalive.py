@@ -396,6 +396,7 @@ class ProxyDashUnstartedGeneratorTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(dash_stream, "_load_dash_data", AsyncMock(return_value=dash_data)),
             patch.object(dash_stream, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+            patch.object(dash_stream.TicketManager, "get_ticket", AsyncMock(return_value=None)),
             patch.object(
                 dash_stream,
                 "_fetch_dash_track",
@@ -604,6 +605,7 @@ class TestOriginKeyedDashPlaybackPool(unittest.IsolatedAsyncioTestCase):
                 dash_stream, "_load_dash_data", AsyncMock(return_value={"dash": {"video": [track], "audio": []}})
             ),
             patch.object(dash_stream, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+            patch.object(dash_stream.TicketManager, "get_ticket", AsyncMock(return_value=None)),
             patch.object(
                 dash_stream,
                 "_fetch_dash_track",

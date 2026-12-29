@@ -116,7 +116,10 @@ class TestVideoGaiaRetry(unittest.IsolatedAsyncioTestCase):
         )
 
         v = video.Video(bvid="BV17x411w7KC")
-        with patch.object(video, "Api", fake_api):
+        with (
+            patch.object(video, "Api", fake_api),
+            patch.object(video, "rotate_anonymous_cookies", AsyncMock()),
+        ):
             res = await v._request_playurl(
                 {"url": "https://api.bilibili.com/x/player/wbi/playurl", "method": "GET", "wbi": True},
                 {"bvid": "BV17x411w7KC", "cid": 123},
@@ -137,7 +140,10 @@ class TestVideoGaiaRetry(unittest.IsolatedAsyncioTestCase):
             ]
         )
         v = video.Video(bvid="BV17x411w7KC")
-        with patch.object(video, "Api", fake_api):
+        with (
+            patch.object(video, "Api", fake_api),
+            patch.object(video, "rotate_anonymous_cookies", AsyncMock()),
+        ):
             res = await v._request_playurl(
                 {"url": "https://api.bilibili.com/x/player/wbi/playurl", "method": "GET", "wbi": True},
                 {"bvid": "BV17x411w7KC", "cid": 123, "isGaiaAvoided": "true"},

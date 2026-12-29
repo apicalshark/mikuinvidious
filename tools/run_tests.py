@@ -6,6 +6,7 @@ import sys
 import unittest
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent.parent
 TESTS_DIR = ROOT / "tests"
@@ -35,8 +36,35 @@ class _IsolatedTestResult(unittest.TextTestResult):
         super().startTest(test)
 
 
+_ALLOWED_TEST_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def _is_offline_test_host(url: str) -> bool:
+    host = (urlparse(str(url)).hostname or "").lower()
+    return not host or host in _ALLOWED_TEST_HOSTS or host.endswith(".invalid")
+
+
+def _install_offline_http_guard() -> None:
+    try:
+        import curl_cffi.requests
+    except ImportError:
+        return
+    orig_request = curl_cffi.requests.AsyncSession.request
+    if getattr(orig_request, "_miku_offline_guarded", False):
+        return
+
+    async def _guarded_request(self, method, url, *args, **kwargs):
+        if not _is_offline_test_host(url):
+            raise AssertionError(f"Offline test guard blocked external HTTP request: {method} {url}")
+        return await orig_request(self, method, url, *args, **kwargs)
+
+    _guarded_request._miku_offline_guarded = True  # type: ignore[attr-defined]
+    curl_cffi.requests.AsyncSession.request = _guarded_request
+
+
 def _run_module_batch(module_names: list[str]) -> tuple[bool, str, int, list[tuple[str, str]]]:
     _configure_env()
+    _install_offline_http_guard()
 
     import_buf = io.StringIO()
     with contextlib.redirect_stdout(import_buf), contextlib.redirect_stderr(import_buf):
