@@ -322,6 +322,7 @@ class TestProgressiveProxyFlood(unittest.IsolatedAsyncioTestCase):
 
         conn = _FakeCdnConnection()
         with (
+            patch.dict(proxy._proxy_host_health, {}, clear=True),
             patch.object(
                 proxy.appredis, "get", AsyncMock(return_value=b"https://upos-sz-mirrorcos.bilivideo.com/x.mp4")
             ),

@@ -48,18 +48,32 @@ def _install_offline_http_guard() -> None:
     try:
         import curl_cffi.requests
     except ImportError:
-        return
-    orig_request = curl_cffi.requests.AsyncSession.request
-    if getattr(orig_request, "_miku_offline_guarded", False):
-        return
+        curl_cffi = None
+    else:
+        orig_request = curl_cffi.requests.AsyncSession.request
+        if not getattr(orig_request, "_miku_offline_guarded", False):
 
-    async def _guarded_request(self, method, url, *args, **kwargs):
-        if not _is_offline_test_host(url):
-            raise AssertionError(f"Offline test guard blocked external HTTP request: {method} {url}")
-        return await orig_request(self, method, url, *args, **kwargs)
+            async def _guarded_request(self, method, url, *args, **kwargs):
+                if not _is_offline_test_host(url):
+                    raise AssertionError(f"Offline test guard blocked external HTTP request: {method} {url}")
+                return await orig_request(self, method, url, *args, **kwargs)
 
-    _guarded_request._miku_offline_guarded = True  # type: ignore[attr-defined]
-    curl_cffi.requests.AsyncSession.request = _guarded_request
+            _guarded_request._miku_offline_guarded = True  # type: ignore[attr-defined]
+            curl_cffi.requests.AsyncSession.request = _guarded_request
+
+    import asyncio
+
+    orig_open_connection = asyncio.open_connection
+    if not getattr(orig_open_connection, "_miku_offline_guarded", False):
+
+        async def _guarded_open_connection(host=None, port=None, *args, **kwargs):
+            host_str = (str(host) if host is not None else "").lower().strip("[]")
+            if host_str and host_str not in _ALLOWED_TEST_HOSTS and not host_str.endswith(".invalid"):
+                raise AssertionError(f"Offline test guard blocked external TCP connection: {host}:{port}")
+            return await orig_open_connection(host, port, *args, **kwargs)
+
+        _guarded_open_connection._miku_offline_guarded = True  # type: ignore[attr-defined]
+        asyncio.open_connection = _guarded_open_connection
 
 
 def _run_module_batch(module_names: list[str]) -> tuple[bool, str, int, list[tuple[str, str]]]:
