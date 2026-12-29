@@ -137,8 +137,13 @@ class TestLive(unittest.TestCase):
                 ),
                 patch.object(
                     api_live.LiveRoom,
-                    "get_room_play_info",
+                    "get_room_play_info_v2",
                     AsyncMock(return_value={"playurl_info": {"playurl": {"stream": []}}}),
+                ),
+                patch.object(
+                    api_live.LiveRoom,
+                    "get_room_play_url",
+                    AsyncMock(return_value={"durl": []}),
                 ),
             ):
                 client = miku_app.app.test_client()

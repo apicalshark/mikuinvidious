@@ -62,6 +62,7 @@ class BangumiNullFieldTests(unittest.IsolatedAsyncioTestCase):
 
         client = miku.app.app.test_client()
         with (
+            patch.object(views_bangumi, "get_pgc_season_by_ssid", AsyncMock(side_effect=ValueError("empty"))),
             patch.object(views_bangumi.bangumi, "Bangumi", FakeBangumi),
             patch.object(views_bangumi.shared, "cache_minutes", return_value=0),
         ):
@@ -99,6 +100,7 @@ class BangumiNullFieldTests(unittest.IsolatedAsyncioTestCase):
 
         client = miku.app.app.test_client()
         with (
+            patch.object(views_bangumi, "get_pgc_season_by_ssid", AsyncMock(side_effect=ValueError("empty"))),
             patch.object(views_bangumi.bangumi, "Bangumi", FakeBangumi),
             patch.object(views_bangumi.shared, "cache_minutes", return_value=0),
             patch.object(views_bangumi.shared, "cache_set", AsyncMock()),
@@ -132,6 +134,7 @@ class BangumiNullFieldTests(unittest.IsolatedAsyncioTestCase):
 
         client = miku.app.app.test_client()
         with (
+            patch.object(views_bangumi, "get_pgc_season_by_ssid", AsyncMock(side_effect=ValueError("empty"))),
             patch.object(views_bangumi.bangumi, "Bangumi", FakeBangumi),
             patch.object(views_bangumi.shared, "cache_minutes", return_value=0),
             patch.object(views_bangumi.shared, "cache_set", AsyncMock()),
@@ -152,6 +155,7 @@ class BangumiNullFieldTests(unittest.IsolatedAsyncioTestCase):
 
         client = miku.app.app.test_client()
         with (
+            patch.object(views_bangumi, "get_pgc_season_by_ssid", AsyncMock(side_effect=ValueError("empty"))),
             patch.object(views_bangumi.bangumi, "Bangumi", FailingBangumi),
             patch.object(views_bangumi.shared, "cache_minutes", return_value=0),
         ):
