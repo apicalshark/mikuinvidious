@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 import miku.api.comment as api_comment
 import miku.services.cache as svc_cache
 import miku.services.comments as svc_comments
+import miku.ui.filters  # noqa: F401
 import miku.views.audio as views_audio
 import miku.views.space as views_space
 import miku.views.video as views_video

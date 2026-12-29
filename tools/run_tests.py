@@ -129,7 +129,7 @@ def main(argv: list[str] | None = None) -> int:
         return _report_results([_run_module_batch(args.targets)], fail_on_skip=args.fail_on_skip)
 
     modules = sorted(p.stem for p in TESTS_DIR.glob("test_*.py"))
-    workers = min(4, os.cpu_count() or 2, len(modules))
+    workers = min(os.cpu_count() or 4, len(modules))
     if workers <= 1:
         return _report_results([_run_module_batch(modules)], fail_on_skip=args.fail_on_skip)
 
