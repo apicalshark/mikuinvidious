@@ -6,6 +6,7 @@ import unittest
 
 from miku.media.transformers import (
     transform_article_card,
+    transform_bangumi_card,
     transform_live_card,
     transform_user_card,
     transform_video_card,
@@ -69,16 +70,42 @@ class TransformersNullNestedDictTests(unittest.TestCase):
                 self.assertIsNone(transform_article_card({"id": bad, "title": "A"}))
             with self.subTest(kind="user", bad=bad):
                 self.assertIsNone(transform_user_card({"mid": bad, "uname": "U"}))
+            with self.subTest(kind="bangumi", bad=bad):
+                self.assertIsNone(transform_bangumi_card({"season_id": bad, "title": "B"}))
+
+        for bad_vid in ("0", "av0", "-1", "bad", "../foo", "BV1invalid00"):
+            with self.subTest(kind="video_bvid_or_id", bad=bad_vid):
+                self.assertIsNone(transform_video_card({"bvid": bad_vid, "title": "V"}))
+                self.assertIsNone(transform_video_card({"id": bad_vid, "title": "V"}))
 
         self.assertIsNone(transform_video_card({"bvid": "   ", "id": "", "title": "Blank"}))
         self.assertIsNone(transform_video_card({"title": "Missing"}))
+        self.assertIsNone(transform_video_card({"bvid": "170001", "title": "NumericBvidRejected"}))
+        self.assertIsNone(transform_video_card({"id": True, "title": "BoolId"}))
+        self.assertIsNone(transform_video_card({"id": False, "title": "BoolId"}))
+        self.assertIsNone(transform_video_card({"id": 0, "title": "ZeroId"}))
 
         # Valid string and integer IDs are accepted
         self.assertEqual(transform_video_card({"aid": "170001", "title": "V"})["bvid"], "av170001")
         self.assertEqual(transform_video_card({"id": "BV1xx411c7mD", "title": "V"})["bvid"], "BV1xx411c7mD")
+        self.assertEqual(transform_video_card({"id": "av170001", "title": "V"})["bvid"], "av170001")
+        self.assertEqual(transform_video_card({"id": 170001, "title": "V"})["bvid"], "av170001")
+        self.assertEqual(transform_video_card({"id": "170001", "title": "V"})["bvid"], "av170001")
+        self.assertEqual(
+            transform_video_card({"bvid": "../foo", "id": "BV1xx411c7mD", "title": "V"})["bvid"],
+            "BV1xx411c7mD",
+        )
+        self.assertEqual(
+            transform_video_card({"bvid": "bad", "aid": 170001, "title": "V"})["bvid"],
+            "av170001",
+        )
         self.assertEqual(transform_live_card({"room_id": "3939", "title": "L"})["room_id"], 3939)
         self.assertEqual(transform_article_card({"id": "12345", "title": "A"})["id"], 12345)
         self.assertEqual(transform_user_card({"mid": "54321", "uname": "Miku"})["mid"], 54321)
+        bangumi_card = transform_bangumi_card({"season_id": "28770", "title": "B"})
+        self.assertIsNotNone(bangumi_card)
+        self.assertEqual(bangumi_card["season_id"], 28770)
+        self.assertEqual(bangumi_card["url"], "/bangumi/view/28770")
 
 
 if __name__ == "__main__":

@@ -1371,16 +1371,9 @@ vm.runInContext(fs.readFileSync({str(HISTORY_PAGE_JS)!r}, "utf8"), ctx);
         player_js = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
         script = f"""
 const fs = require("fs");
+const vm = require("vm");
 const assert = require("assert");
 const {{ EventTarget }} = globalThis;
-
-const playerSrc = fs.readFileSync({str(player_js)!r}, "utf8");
-const extractFn = (name) => {{
-  const start = playerSrc.indexOf("function " + name + "(");
-  assert.ok(start >= 0, "Missing " + name);
-  const end = playerSrc.indexOf("\\nfunction ", start + 1);
-  return playerSrc.slice(start, end > start ? end : undefined);
-}};
 
 const win = new EventTarget();
 let pagehideCount = 0;
@@ -1432,11 +1425,25 @@ function makeVideo(readyState = 0) {{
   return v;
 }}
 
-globalThis.window = win;
-globalThis.destroyDanmaku = () => {{}};
-globalThis.saveWatchProgress = () => {{}};
-const setupWatchHistoryAndResume = eval("(" + extractFn("setupWatchHistoryAndResume") + ")");
-const teardownMikuPlayerForBfcache = eval("(" + extractFn("teardownMikuPlayerForBfcache") + ")");
+let currentVideo = null;
+const ctx = {{
+  window: win,
+  document: {{
+    addEventListener: () => {{}},
+    getElementById: (id) => (id === "player" ? currentVideo : null),
+  }},
+  Event,
+  EventTarget,
+  URL,
+  Promise,
+  console,
+  setTimeout,
+  clearTimeout,
+}};
+vm.runInNewContext(fs.readFileSync({str(player_js)!r}, "utf8"), ctx);
+const setupWatchHistoryAndResume = ctx.setupWatchHistoryAndResume;
+const teardownMikuPlayerForBfcache = ctx.teardownMikuPlayerForBfcache;
+const basePagehideCount = pagehideCount;
 
 (async () => {{
   // 1. Re-init before first H.getEntry resolves: 0 leaked listeners, 0 stale seeks, 0 stale toasts
@@ -1476,17 +1483,17 @@ const teardownMikuPlayerForBfcache = eval("(" + extractFn("teardownMikuPlayerFor
   pendingResolvers = [];
   toastCalls = [];
   const v2 = makeVideo(1);
+  currentVideo = v2;
   win.current_vid = "BV1BF0000001";
   win.idx = 0;
   win.video_meta = {{ title: "BF Video", duration: 600 }};
-  globalThis.document = {{ getElementById: (id) => (id === "player" ? v2 : null) }};
   setupWatchHistoryAndResume(v2);
-  assert.strictEqual(pagehideCount, 1);
+  assert.strictEqual(pagehideCount - basePagehideCount, 1);
   assert.strictEqual(typeof win._mikuHistoryCleanup, "function");
 
   teardownMikuPlayerForBfcache();
   assert.strictEqual(win._mikuHistoryCleanup, null, "teardownMikuPlayerForBfcache must clear _mikuHistoryCleanup");
-  assert.strictEqual(pagehideCount, 0, "teardownMikuPlayerForBfcache must remove pagehide listener");
+  assert.strictEqual(pagehideCount - basePagehideCount, 0, "teardownMikuPlayerForBfcache must remove pagehide listener");
   assert.strictEqual(v2.metaListeners, 0);
 
   pendingResolvers[0].resolve({{ position: 99, title: "BF Video" }});

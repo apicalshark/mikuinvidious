@@ -1405,7 +1405,7 @@ async def read_view(cid):
 
     is_opus = request.path.lower().startswith("/opus/")
     if is_opus:
-        if not (cid.isascii() and cid.isdigit()):
+        if not (cid.isascii() and cid.isdigit()) or int(cid) <= 0:
             return await render_error_page(
                 "article_invalid_link",
                 http_status=404,
@@ -1421,7 +1421,7 @@ async def read_view(cid):
             cvid = norm_cid
         else:
             cvid = ""
-        if not (cvid.isascii() and cvid.isdigit()):
+        if not (cvid.isascii() and cvid.isdigit()) or int(cvid) <= 0:
             return await render_error_page(
                 "article_invalid_link",
                 http_status=404,

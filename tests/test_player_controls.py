@@ -2859,6 +2859,18 @@ captionsMenu.classList.add("hidden");
 const captionsList = new MockEl("div");
 const gestureLayer = new MockEl("div");
 const contextMenuEl = new MockEl("div");
+const mobileSheet = new MockEl("div");
+const mobileStatsSwitch = new MockEl("button");
+const statsOverlay = new MockEl("div");
+statsOverlay.hidden = true;
+statsOverlay.inert = true;
+statsOverlay.classList.add("hidden");
+const transcriptCard = new MockEl("div");
+transcriptCard.id = "transcript-card";
+transcriptCard.classList.add("hidden");
+const transcriptToggle = new MockEl("button");
+transcriptToggle.id = "transcript-toggle";
+transcriptCard.appendChild(transcriptToggle);
 
 const qMap = {{
   "#quality-btn": settingsBtn,
@@ -2869,6 +2881,9 @@ const qMap = {{
   "#captions-list": captionsList,
   "[data-player-gesture-layer]": gestureLayer,
   "#miku-player-context-menu": contextMenuEl,
+  "[data-mobile-sheet]": mobileSheet,
+  "[data-mobile-stats-switch]": mobileStatsSwitch,
+  "[data-stats-overlay]": statsOverlay,
 }};
 root.querySelector = (sel) => {{
   if (qMap[sel]) return qMap[sel];
@@ -2882,7 +2897,11 @@ doc.documentElement = new MockEl("html");
 doc.body = new MockEl("body");
 doc.activeElement = doc.body;
 doc.fullscreenElement = null;
-doc.getElementById = () => null;
+doc.getElementById = (id) => {{
+  if (id === "transcript-card") return transcriptCard;
+  if (id === "transcript-toggle") return transcriptToggle;
+  return null;
+}};
 doc.querySelector = () => null;
 doc.createElement = (tag) => new MockEl(tag);
 globalThis.document = doc;
@@ -2925,6 +2944,7 @@ const fakeMenusMod = {{
 
 const fakePanelsMod = {{
   createTranscriptController: () => ({{
+    init: () => {{}},
     openPanel: () => {{ transcriptOpens += 1; }},
     closePanel: () => {{}},
     toggleDesktop: () => {{ transcriptOpens += 1; }},
@@ -2958,12 +2978,18 @@ globalThis.window.helpers.loadScript = (scriptId, src) => {{
 globalThis.I18n = globalThis.window.I18n;
 globalThis.helpers = globalThis.window.helpers;
 
+const trackEl = new MockEl("track");
+trackEl.srclang = "en";
+trackEl.label = "English";
+trackEl.track = {{ kind: "subtitles", language: "en", label: "English", mode: "disabled", cues: [] }};
+
 const video = new MockEl("video");
 video.duration = 120;
 video.currentTime = 0;
 video.volume = 1;
 video.playbackRate = 1;
 video.buffered = {{ length: 0 }};
+video.querySelectorAll = (sel) => (sel.includes("track") ? [trackEl] : []);
 
 eval(fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8"));
 const ctrl = window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
@@ -2993,16 +3019,12 @@ const ctrl = window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
   gestureLayer.dispatchEvent(ctxEv1);
   await new Promise((r) => setTimeout(r, 15));
   assert.strictEqual(contextOpens, 0);
-  if (typeof ctrl.openStats === "function") {{
-    ctrl.openStats();
-    await new Promise((r) => setTimeout(r, 15));
-    assert.strictEqual(statsOpens, 0);
-  }}
-  if (typeof ctrl.openTranscript === "function") {{
-    ctrl.openTranscript();
-    await new Promise((r) => setTimeout(r, 15));
-    assert.strictEqual(transcriptOpens, 0);
-  }}
+  mobileStatsSwitch.click();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(statsOpens, 0);
+  transcriptToggle.click();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(transcriptOpens, 0);
 
   // Recover network: EVERY control opens on the first single retry
   shouldFailMenus = false;
@@ -3033,17 +3055,13 @@ const ctrl = window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
   await new Promise((r) => setTimeout(r, 15));
   assert.strictEqual(contextOpens, 1, "Context menu must open on first retry after failed load");
 
-  if (typeof ctrl.openStats === "function") {{
-    ctrl.openStats();
-    await new Promise((r) => setTimeout(r, 15));
-    assert.strictEqual(statsOpens, 1, "Stats must open on first retry after failed load");
-  }}
+  mobileStatsSwitch.click();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(statsOpens, 1, "Stats must open on first retry after failed load");
 
-  if (typeof ctrl.openTranscript === "function") {{
-    ctrl.openTranscript();
-    await new Promise((r) => setTimeout(r, 15));
-    assert.strictEqual(transcriptOpens, 1, "Transcript must open on first retry after failed load");
-  }}
+  transcriptToggle.click();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(transcriptOpens, 1, "Transcript must open on first retry after failed load");
 
   ctrl.destroy();
 }})().catch((err) => {{

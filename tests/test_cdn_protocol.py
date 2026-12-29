@@ -468,6 +468,18 @@ class TestCdnProtocolValidation(unittest.IsolatedAsyncioTestCase):
             await conn.next_request({"Range": "bytes=5-9"})
         writer.write.assert_not_called()
 
+    async def test_next_request_rejects_buffered_bytes_without_writing(self):
+        reader = asyncio.StreamReader()
+        reader.feed_data(b"HTTP/1.1 408 Request Timeout\r\n\r\n")
+        conn, writer = _make_connected_conn("https://upos-sz-mirrorcos.bilivideo.com/seg.m4s")
+        conn._reader = reader
+        conn._read_timeout = 0.2
+
+        writer.write.reset_mock()
+        with self.assertRaises(CdnProtocolError):
+            await conn.next_request({"Range": "bytes=5-9"})
+        writer.write.assert_not_called()
+
     async def test_multi_token_and_duplicate_transfer_encoding_keepalive_reuse(self):
         from miku.media.proxy import _hls_conn_reusable
         from miku.media.stream import cdn_conn_is_live
@@ -480,7 +492,7 @@ class TestCdnProtocolValidation(unittest.IsolatedAsyncioTestCase):
             with self.subTest(case=label):
                 reader = asyncio.StreamReader()
                 reader.feed_data(b"HTTP/1.1 200 OK\r\n" + te_bytes + b"\r\n5\r\nhello\r\n0\r\n\r\n")
-                conn, _ = _make_connected_conn("https://upos-sz-mirrorcos.bilivideo.com/seg1.m4s")
+                conn, writer = _make_connected_conn("https://upos-sz-mirrorcos.bilivideo.com/seg1.m4s")
                 conn._reader = reader
                 conn._read_timeout = 0.2
 
@@ -489,7 +501,9 @@ class TestCdnProtocolValidation(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(b"".join([c async for c in conn.iter_chunks()]), b"hello")
                 self.assertTrue(_hls_conn_reusable(conn, resp1))
 
-                reader.feed_data(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                writer.write.side_effect = lambda _data, r=reader: r.feed_data(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
+                )
                 resp2 = await conn.next_request({"Host": "upos-sz-mirrorcos.bilivideo.com"}, path="/seg2.m4s")
                 self.assertEqual(resp2.status_code, 200)
                 self.assertEqual(b"".join([c async for c in conn.iter_chunks()]), b"ok")

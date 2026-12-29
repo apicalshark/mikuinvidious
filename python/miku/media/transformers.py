@@ -120,11 +120,29 @@ def format_description(raw_desc):
 def transform_video_card(data):
     """Standardizes video objects for grid displays."""
     try:
+        from miku.api.bvid import is_valid_vid
+
         # Search API uses 'bvid', timeline uses 'bvid', some use 'aid'
+        bvid = None
         raw_bvid = data.get("bvid")
-        if not isinstance(raw_bvid, str) or not raw_bvid.strip():
-            raw_bvid = data.get("id")
-        bvid = raw_bvid.strip() if isinstance(raw_bvid, str) and raw_bvid.strip() else None
+        if isinstance(raw_bvid, str):
+            candidate = raw_bvid.strip()
+            if is_valid_vid(candidate):
+                bvid = candidate
+        if not bvid:
+            raw_id = data.get("id")
+            if isinstance(raw_id, str):
+                candidate = raw_id.strip()
+                if is_valid_vid(candidate):
+                    bvid = candidate
+                else:
+                    aid = parse_optional_int(candidate, min_value=1)
+                    if aid is not None:
+                        bvid = f"av{aid}"
+            else:
+                aid = parse_optional_int(raw_id, min_value=1)
+                if aid is not None:
+                    bvid = f"av{aid}"
         if not bvid:
             aid = parse_optional_int(data.get("aid"), min_value=1)
             if aid is None:
@@ -284,8 +302,8 @@ def transform_user_card(data):
 def transform_bangumi_card(data):
     """Standardizes bangumi and film/TV search results."""
     try:
-        season_id = data.get("season_id")
-        if season_id is None or season_id == "":
+        season_id = parse_optional_int(data.get("season_id"), min_value=1)
+        if season_id is None:
             return None
         title = strip_search_highlight(data.get("title", ""))
         org_title = strip_search_highlight(data.get("org_title", ""))

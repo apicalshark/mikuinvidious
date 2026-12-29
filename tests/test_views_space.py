@@ -1749,6 +1749,13 @@ class SpaceRealAsyncSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(vlist[1]["pic"], "https://i0.hdslb.com/a.jpg")
         self.assertEqual(res["page"]["count"], 2)
 
+    async def test_read_view_rejects_zero_article_and_opus_ids(self):
+        client = app.test_client()
+        for path in ("/read/cv0", "/read/cv00", "/read/mobile/0", "/opus/0", "/opus/00"):
+            with self.subTest(path=path):
+                resp = await client.get(path)
+                self.assertEqual(resp.status_code, 404)
+
     async def test_read_view_canonicalizes_mobile_and_uppercase_cid_for_links_and_cache(self):
         from miku.core import rate_limit
 

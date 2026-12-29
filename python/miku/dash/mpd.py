@@ -41,7 +41,7 @@ def _xml_text(val) -> str:
     return escape(str(val))
 
 
-def _coerce_min_buffer_time(value, default: float = 1.5) -> float | int:
+def _coerce_positive_number(value, default: float | int) -> float | int:
     if value is None or isinstance(value, bool):
         return default
     if isinstance(value, int):
@@ -63,8 +63,8 @@ def generate_vod_mpd(vid, idx, dash_data, *, audio_only: bool = False, preferred
     if not isinstance(dash, dict) or not dash:
         return None
 
-    duration = dash.get("duration", 0) or 0
-    min_buffer = _coerce_min_buffer_time(dash.get("minBufferTime"), 1.5)
+    duration = _coerce_positive_number(dash.get("duration"), 0)
+    min_buffer = _coerce_positive_number(dash.get("minBufferTime"), 1.5)
     period_dur = f' mediaPresentationDuration="PT{_xml_attr(duration)}S"' if duration else ""
 
     mpd = [

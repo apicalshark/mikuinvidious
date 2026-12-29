@@ -833,6 +833,7 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
             {
                 "body": [
                     {"from": 10.0, "to": 5.0, "content": "inverted"},
+                    {"from": -5.0, "to": -1.0, "content": "negative_only"},
                     {"from": 1.0, "to": 2.0, "content": "   \r\n\n  "},
                     {"from": 2.0, "to": 3.0, "content": "\r\nline1\r\n\r\nline2\rline3\n\n"},
                     {"from": 3.0, "to": 4.0, "content": "a --> b"},
@@ -841,15 +842,17 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
             }
         )
         self.assertNotIn("inverted", vtt)
-        self.assertIn("00:00:02.000 --> 00:00:03.000\nline1\nline2\nline3\n", vtt)
-        self.assertIn("00:00:03.000 --> 00:00:04.000\na --&gt; b\n", vtt)
+        self.assertNotIn("negative_only", vtt)
+        self.assertIn("1\n00:00:02.000 --> 00:00:03.000\nline1\nline2\nline3\n", vtt)
+        self.assertIn("2\n00:00:03.000 --> 00:00:04.000\na --&gt; b\n", vtt)
         self.assertNotIn("a --> b", vtt)
-        self.assertIn("00:00:00.000 --> 00:00:01.000\nclamped\n", vtt)
+        self.assertIn("3\n00:00:00.000 --> 00:00:01.000\nclamped\n", vtt)
 
         only_invalid = res.bcc_to_vtt(
             {
                 "body": [
                     {"from": 5.0, "to": 2.0, "content": "inverted"},
+                    {"from": -5.0, "to": -1.0, "content": "negative_only"},
                     {"from": 1.0, "to": 2.0, "content": "\n  \n"},
                     {"from": 1.0, "to": 2.0, "content": None},
                 ]

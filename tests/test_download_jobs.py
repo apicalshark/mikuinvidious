@@ -2592,10 +2592,10 @@ class TestStreamTrackBodyWriteBatching(unittest.IsolatedAsyncioTestCase):
             async def _hang_next(_h):
                 await asyncio.sleep(5.0)
 
-            stalled_conn = MagicMock()
+            stalled_conn = MagicMock(_connected=True, _keep_alive_allowed=True, _writer=None, _reader=None)
             stalled_conn.close = AsyncMock()
             stalled_conn.next_request = AsyncMock(side_effect=_hang_next)
-            fresh_conn = MagicMock()
+            fresh_conn = MagicMock(_connected=True, _keep_alive_allowed=True, _writer=None, _reader=None)
             fresh_conn.close = AsyncMock()
             failover_calls = []
 
@@ -2623,11 +2623,12 @@ class TestStreamTrackBodyWriteBatching(unittest.IsolatedAsyncioTestCase):
                 )
             self.assertEqual(written, 16)
             self.assertEqual(len(failover_calls), 2)
+            stalled_conn.next_request.assert_awaited_once()
             stalled_conn.close.assert_awaited()
 
             # 2. cancel_event set during stalled keep-alive next_request cancels promptly and closes socket
             cancel_ev = asyncio.Event()
-            cancel_ka_conn = MagicMock()
+            cancel_ka_conn = MagicMock(_connected=True, _keep_alive_allowed=True, _writer=None, _reader=None)
             cancel_ka_conn.close = AsyncMock()
             entered_next = asyncio.Event()
 
@@ -2660,10 +2661,10 @@ class TestStreamTrackBodyWriteBatching(unittest.IsolatedAsyncioTestCase):
             cancel_ka_conn.close.assert_awaited()
 
             # 3. Connection: close response is not banked for keep-alive reuse
-            close_conn1 = MagicMock()
+            close_conn1 = MagicMock(_connected=True, _keep_alive_allowed=True, _writer=None, _reader=None)
             close_conn1.close = AsyncMock()
             close_conn1.next_request = AsyncMock(side_effect=AssertionError("must not reuse Connection: close"))
-            close_conn2 = MagicMock()
+            close_conn2 = MagicMock(_connected=True, _keep_alive_allowed=True, _writer=None, _reader=None)
             close_conn2.close = AsyncMock()
             close_failovers = []
 
@@ -2749,6 +2750,57 @@ class TestStreamTrackBodyWriteBatching(unittest.IsolatedAsyncioTestCase):
             dual_conn1.next_request.assert_not_awaited()
             dual_conn2.next_request.assert_not_awaited()
             with open(dest4, "rb") as f:
+                self.assertEqual(len(f.read()), 16)
+
+            # 6. Socket banked after segment 0 goes dead between segments -> rejected by liveness check before next_request
+            seg0_writer = MagicMock()
+            seg0_writer.is_closing.return_value = False
+            seg0_reader = MagicMock()
+            seg0_reader.at_eof.return_value = False
+            seg0_reader._buffer = b""
+            ka_banked_conn = MagicMock(
+                _connected=True,
+                _keep_alive_allowed=True,
+                _writer=seg0_writer,
+                _reader=seg0_reader,
+            )
+            ka_banked_conn.close = AsyncMock()
+            ka_banked_conn.next_request = AsyncMock(side_effect=AssertionError("must not reuse dead banked socket"))
+            seg1_conn = MagicMock(_connected=True, _keep_alive_allowed=True, _writer=None, _reader=None)
+            seg1_conn.close = AsyncMock()
+            liveness_failovers = []
+
+            async def fake_failover_liveness(
+                pending, seg_headers, proxy_url, seg_label, orig_range, seg_done, span, **kw
+            ):
+                liveness_failovers.append(orig_range)
+                if orig_range == "bytes=0-7":
+                    return ka_banked_conn, url, _resp(0, 7, 16)
+                return seg1_conn, url, _resp(8, 15, 16)
+
+            async def fake_yield_liveness(conn, *args, **kwargs):
+                yield b"y" * 8
+
+            def kill_banked_conn_between_segments(_slow_streak):
+                seg0_reader.at_eof.return_value = True
+                return 0.0
+
+            dest5 = os.path.join(tmpdir, "out5.m4s")
+            with (
+                patch.object(download_track, "_DOWNLOAD_SEGMENT_SIZE", 8),
+                patch.object(download_track, "_pace_delay", side_effect=kill_banked_conn_between_segments),
+                patch.object(download_track, "_await_track_retry", AsyncMock(return_value="retry")),
+                patch.object(download_track, "_failover_dash_conn", side_effect=fake_failover_liveness),
+                patch.object(download_track, "_yield_dash_body", side_effect=fake_yield_liveness),
+            ):
+                written_liveness = await download_track._download_track_segmented(
+                    [url], {}, None, dest5, 16, "test-banked-goes-dead"
+                )
+            self.assertEqual(written_liveness, 16)
+            self.assertEqual(liveness_failovers, ["bytes=0-7", "bytes=8-15"])
+            ka_banked_conn.next_request.assert_not_awaited()
+            ka_banked_conn.close.assert_awaited_once()
+            with open(dest5, "rb") as f:
                 self.assertEqual(len(f.read()), 16)
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)

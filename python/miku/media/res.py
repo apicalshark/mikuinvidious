@@ -316,11 +316,12 @@ def bcc_to_vtt(bcc: dict) -> str:
     if not isinstance(body, list):
         return "WEBVTT\n"
     lines = ["WEBVTT", ""]
-    for i, cue in enumerate(body):
+    cue_index = 0
+    for cue in body:
         try:
             start = float(cue.get("from", 0))
             end = float(cue.get("to", 0))
-            if not (math.isfinite(start) and math.isfinite(end)) or end < start:
+            if not (math.isfinite(start) and math.isfinite(end)) or end < max(0.0, start):
                 continue
             raw_content = cue.get("content")
             if not isinstance(raw_content, str):
@@ -333,7 +334,8 @@ def bcc_to_vtt(bcc: dict) -> str:
             text = "\n".join(text_lines)
         except TypeError, ValueError, AttributeError, OverflowError:
             continue
-        lines.append(str(i + 1))
+        cue_index += 1
+        lines.append(str(cue_index))
         lines.append(ts_line)
         lines.append(text)
         lines.append("")

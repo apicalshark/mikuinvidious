@@ -613,18 +613,20 @@ class TestDashHardening(unittest.IsolatedAsyncioTestCase):
     def test_null_and_invalid_min_buffer_time_and_dimensions_coerced_to_valid_xml(self):
         import xml.etree.ElementTree as ET
 
-        for bad_mbt, bad_w, bad_h in (
-            (None, None, None),
-            (True, True, False),
-            (float("nan"), -10, "bad"),
-            (float("inf"), "1.5", -1),
-            (0, None, ""),
-            (-2.5, "not-an-int", None),
+        for bad_dur, bad_mbt, bad_w, bad_h in (
+            (None, None, None, None),
+            (True, True, True, False),
+            (False, True, True, False),
+            (float("nan"), float("nan"), -10, "bad"),
+            (float("inf"), float("inf"), "1.5", -1),
+            (0, 0, None, ""),
+            (-10, -2.5, "not-an-int", None),
+            ("bad", "bad", None, None),
         ):
-            with self.subTest(minBufferTime=bad_mbt, width=bad_w, height=bad_h):
+            with self.subTest(duration=bad_dur, minBufferTime=bad_mbt, width=bad_w, height=bad_h):
                 dash_data = {
                     "dash": {
-                        "duration": 60,
+                        "duration": bad_dur,
                         "minBufferTime": bad_mbt,
                         "video": [
                             {
@@ -642,6 +644,7 @@ class TestDashHardening(unittest.IsolatedAsyncioTestCase):
                 mpd = generate_vod_mpd("BV1xx411c7xx", 0, dash_data)
                 self.assertIsNotNone(mpd)
                 root = ET.fromstring(mpd)
+                self.assertNotIn("mediaPresentationDuration", root.attrib)
                 self.assertEqual(root.attrib["minBufferTime"], "PT1.5S")
                 self.assertIn('width="0" height="0"', mpd)
                 self.assertNotIn("None", mpd)
