@@ -9,7 +9,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from miku.api import user
-from miku.api.exceptions import is_risk_error
+from miku.api.exceptions import ArgsException, is_risk_error
+from miku.api.validation import parse_positive_id
 from miku.core.singleflight import BoundedNegativeCache, SingleflightGroup
 from miku.state import appcred, cache_get_stale, cache_minutes, cache_set
 
@@ -50,9 +51,21 @@ async def get_user_profile_cached(
     allow_negative_cache: bool = True,
 ) -> UserProfileFetchResult:
     """Fetch a user profile with per-mid Redis caching, stale fallback, and singleflight."""
-    mid_str = str(mid).strip() if mid is not None else ""
-    if not mid_str:
+    if mid is None:
         return UserProfileFetchResult(data=None)
+    if isinstance(mid, str):
+        mid_trimmed = mid.strip()
+        if not mid_trimmed:
+            return UserProfileFetchResult(data=None)
+        mid_input: int | str = mid_trimmed
+    else:
+        mid_input = mid
+
+    try:
+        mid_int = parse_positive_id(mid_input, "uid")
+    except ArgsException as exc:
+        return UserProfileFetchResult(data=None, error=exc)
+    mid_str = str(mid_int)
 
     ttl_seconds = _default_profile_ttl_seconds() if cache_ttl is None else max(0, int(cache_ttl))
     cache_key = user_profile_cache_key(mid_str)
@@ -107,8 +120,8 @@ async def get_user_profile_cached(
                     risk_controlled=bool(neg_inner.get("risk_controlled")),
                 )
 
-        u = user.User(mid, credential=cred)
         try:
+            u = user.User(mid_int, credential=cred)
             uinfo = await u.get_user_info()
         except Exception as exc:
             risk_ctrl = is_risk_error(exc)

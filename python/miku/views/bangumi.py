@@ -16,6 +16,7 @@ import miku.state as shared
 from miku.api import bangumi
 from miku.api.bvid import av2bv, is_valid_bvid
 from miku.api.exceptions import ArgsException
+from miku.core.coercion import parse_optional_int
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
 from miku.core.singleflight import SingleflightGroup
 from miku.media.nyaa import NyaaFetchError, search_nyaa
@@ -152,14 +153,19 @@ async def bangumi_home():
     return html_cache_response(html, cache_ttl, cache_hit)
 
 
-def _normalize_hub_episode(ep_item: dict) -> dict:
+def _normalize_hub_episode(ep_item: dict) -> dict | None:
+    ep_id = parse_optional_int(ep_item.get("id"), min_value=1)
+    if ep_id is None:
+        ep_id = parse_optional_int(ep_item.get("ep_id"), min_value=1)
+    if ep_id is None:
+        return None
     aid = ep_item.get("aid")
     return {
         "title": str(ep_item.get("title") or "").strip(),
         "long_title": str(ep_item.get("long_title") or "").strip(),
         "bvid": _resolve_episode_bvid(ep_item),
         "aid": aid,
-        "ep_id": ep_item.get("id") if ep_item.get("id") is not None else ep_item.get("ep_id"),
+        "ep_id": ep_id,
         "cover": _normalize_pic_url(ep_item.get("cover")),
         "duration": _pgc_duration_to_seconds(ep_item.get("duration")),
     }
@@ -170,7 +176,9 @@ def _collect_hub_sections(main_raw, extra_raw) -> tuple[list[dict], list[dict]]:
     flat_episodes: list[dict] = []
 
     if isinstance(main_raw, list):
-        main_eps = [_normalize_hub_episode(ep) for ep in main_raw if isinstance(ep, dict)]
+        main_eps = [
+            norm for ep in main_raw if isinstance(ep, dict) and (norm := _normalize_hub_episode(ep)) is not None
+        ]
         if main_eps:
             sections.append({"id": "main", "title": "", "is_main": True, "episodes": main_eps})
             flat_episodes.extend(main_eps)
@@ -182,7 +190,9 @@ def _collect_hub_sections(main_raw, extra_raw) -> tuple[list[dict], list[dict]]:
             raw_sec_eps = sec.get("episodes")
             if not isinstance(raw_sec_eps, list):
                 continue
-            sec_eps = [_normalize_hub_episode(ep) for ep in raw_sec_eps if isinstance(ep, dict)]
+            sec_eps = [
+                norm for ep in raw_sec_eps if isinstance(ep, dict) and (norm := _normalize_hub_episode(ep)) is not None
+            ]
             if sec_eps:
                 sections.append(
                     {
@@ -240,7 +250,7 @@ def _merge_legacy_meta(meta: dict, raw_media: dict) -> dict:
     return merged
 
 
-@bangumi_bp.route("/view/<int:ssid>")
+@bangumi_bp.route("/view/<int(min=1):ssid>")
 async def bangumi_view(ssid):
     cache_ttl = shared.cache_minutes("bangumi_minutes", 60) * 60
     cache_hit = False
@@ -342,8 +352,8 @@ async def bangumi_view(ssid):
     return html_cache_response(html, cache_ttl, cache_hit)
 
 
-@bangumi_bp.route("/play/ss<int:ssid>")
-@bangumi_bp.route("/play/ss<int:ssid>/")
+@bangumi_bp.route("/play/ss<int(min=1):ssid>")
+@bangumi_bp.route("/play/ss<int(min=1):ssid>/")
 async def bangumi_play_season(ssid):
     return redirect(url_for("bangumi.bangumi_view", ssid=ssid))
 
@@ -472,8 +482,8 @@ def _build_bangumi_season(res: dict, ep_id: int, current_ep: dict) -> dict:
     }
 
 
-@bangumi_bp.route("/play/ep<int:ep_id>")
-@bangumi_bp.route("/play/ep<int:ep_id>/")
+@bangumi_bp.route("/play/ep<int(min=1):ep_id>")
+@bangumi_bp.route("/play/ep<int(min=1):ep_id>/")
 @rate_limit(**RATE_LIMITS["normal"])
 async def bangumi_play(ep_id):
     ato = request.args.get("ato") == "1"
@@ -600,7 +610,7 @@ async def _render_nyaa_response_payload(data: dict) -> dict:
 _UNSET = object()
 
 
-@bangumi_bp.route("/api/nyaa/<int:ssid>")
+@bangumi_bp.route("/api/nyaa/<int(min=1):ssid>")
 @rate_limit(**RATE_LIMITS["search"], key_func=ip_family_key("nyaa"))
 async def bangumi_nyaa_api(ssid):
     if not shared.appconf["site"]["nyaa_bangumi"]:

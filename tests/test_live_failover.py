@@ -1367,6 +1367,57 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(mgr.disconnect_client("cid-unindexed", reason="Client Ping"))
         self.assertNotIn("cid-unindexed", s3.clients)
 
+    async def test_duplicate_cid_supersedes_old_queue_and_respects_expected_queue(self):
+        from miku.media.live_manager import LiveStream, LiveStreamManager
+
+        mgr = LiveStreamManager()
+        s1 = LiveStream(
+            "https://live.example/dup1.flv",
+            {},
+            {},
+            on_client_added=mgr._register_client,
+            on_client_removed=mgr._unregister_client,
+        )
+        s1.is_running = True
+        s1.header_ready.set()
+        mgr.streams[s1.url] = s1
+
+        q1 = s1.add_client("cid-dup")
+        q2 = s1.add_client("cid-dup")
+        self.assertEqual(len(s1.clients), 1)
+        self.assertIs(s1.clients["cid-dup"], q2)
+        self.assertIsNone(q1.get_nowait())
+
+        # Stale removal of q1 must not disturb q2
+        s1.remove_client("cid-dup", reason="stale", expected_queue=q1)
+        self.assertIs(s1.clients.get("cid-dup"), q2)
+        self.assertTrue(q2.empty())
+
+        # Cross-stream subscribe with same cid detaches from s1 before adding to s2
+        s2_url = "https://live.example/dup2.flv"
+        s2 = LiveStream(
+            s2_url,
+            {},
+            {},
+            on_client_added=mgr._register_client,
+            on_client_removed=mgr._unregister_client,
+        )
+        s2.is_running = True
+        s2.header_ready.set()
+        mgr.streams[s2_url] = s2
+
+        stream2, q3 = await mgr.subscribe(s2_url, {}, {}, "cid-dup")
+        self.assertIs(stream2, s2)
+        self.assertIs(s2.clients.get("cid-dup"), q3)
+        self.assertNotIn("cid-dup", s1.clients)
+        self.assertIsNone(q2.get_nowait())
+        self.assertIs(mgr._client_streams.get("cid-dup"), s2)
+
+        # Disconnect beacon still terminates current subscriber
+        self.assertTrue(mgr.disconnect_client("cid-dup", reason="Client Ping"))
+        self.assertIsNone(q3.get_nowait())
+        self.assertNotIn("cid-dup", s2.clients)
+
     async def test_live_manager_subscribe_holds_lock_across_add_client_and_does_not_block_other_urls(self):
         import contextlib
 

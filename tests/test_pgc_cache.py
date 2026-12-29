@@ -255,6 +255,29 @@ class TestPgcSeasonCacheAndSingleflight(unittest.IsolatedAsyncioTestCase):
         without_aid = svc_pgc._normalize_episode({"id": 99998, "bvid": "BV1xx411c7mD"})
         self.assertNotIn("aid", without_aid)
 
+    def test_iter_season_episodes_and_parse_cached_season_guard_malformed_containers(self):
+        self.assertEqual(svc_pgc.iter_season_episodes(None), [])
+        self.assertEqual(svc_pgc.iter_season_episodes({"episodes": 123, "section": 456}), [])
+        self.assertEqual(svc_pgc.iter_season_episodes({"episodes": "bad", "section": {"episodes": [{"id": 1}]}}), [])
+        self.assertEqual(
+            svc_pgc.iter_season_episodes(
+                {
+                    "episodes": [{"id": 1}],
+                    "section": [
+                        {"episodes": 999},
+                        {"episodes": "not-a-list"},
+                        {"episodes": [{"id": 2}]},
+                    ],
+                }
+            ),
+            [{"id": 1}, {"id": 2}],
+        )
+
+        self.assertIsNone(svc_pgc._parse_cached_season({"title": "S", "episodes": [], "section": 123}))
+        self.assertIsNone(svc_pgc._parse_cached_season({"title": "S", "episodes": [], "section": "bad"}))
+        self.assertIsNotNone(svc_pgc._parse_cached_season({"title": "S", "episodes": [], "section": None}))
+        self.assertIsNotNone(svc_pgc._parse_cached_season({"title": "S", "episodes": []}))
+
     async def test_concurrent_cold_requests_coalesce_across_bangumi_play_and_player_component(self):
         fake_redis = FakeRedis()
         started = asyncio.Event()

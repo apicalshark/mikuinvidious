@@ -168,10 +168,13 @@ class TestViewErrorBoundaries(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(kwargs_invalid["desc"], "This article link is not valid.")
 
             render_mock.reset_mock()
-            with patch.object(
-                views_space._article_sf,
-                "do",
-                AsyncMock(return_value={"error_status": 404}),
+            with (
+                patch.object(views_space, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b"})),
+                patch.object(
+                    views_space._article_sf,
+                    "do",
+                    AsyncMock(return_value={"error_status": 404}),
+                ),
             ):
                 async with miku_app.app.test_request_context("/read/cv12345"):
                     _, status_parse = await views_space.read_view("cv12345")

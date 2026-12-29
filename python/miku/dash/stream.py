@@ -89,6 +89,7 @@ from miku.media.stream import (
     CdnKeepAlivePool,
     CdnProtocolError,
     CdnTimeoutError,
+    cdn_conn_is_live,
     discard_close_tasks,
     finalize_stream_generator,
     origin_pool_key,
@@ -384,7 +385,14 @@ def _dash_conn_bankable(conn, resp_headers, served: int) -> bool:
         conn = conn._conn
     if isinstance(conn, _ResumedDashConn):
         return False
+    if not cdn_conn_is_live(conn):
+        return False
+    http_version = (getattr(resp_headers, "http_version", "") or "").upper()
+    if http_version and http_version != "HTTP/1.1":
+        return False
     headers = resp_headers.headers or {}
+    if any(str(k).lower() == "transfer-encoding" for k in headers):
+        return False
     conn_tokens = {tok.strip().lower() for tok in str(headers.get("connection") or "").split(",") if tok.strip()}
     if "close" in conn_tokens:
         return False

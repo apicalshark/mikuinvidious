@@ -195,6 +195,10 @@ class Batch4SearchAndChannelTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch("miku.views.space.user.User.get_user_info", new=AsyncMock(return_value=uinfo)),
             patch("miku.views.space.user.User.get_articles", new=mock_get_articles),
+            patch(
+                "miku.views.space.user.User.get_opus_articles",
+                new=AsyncMock(return_value={"items": [], "has_more": False}),
+            ),
             patch("miku.views.space.cache_get", new=AsyncMock(return_value=None)),
             patch("miku.views.space.cache_set", new=AsyncMock()),
         ):

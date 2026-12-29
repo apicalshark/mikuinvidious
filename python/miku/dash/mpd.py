@@ -2,13 +2,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 
+import math
 import time
 from collections import OrderedDict
 from xml.sax.saxutils import escape
 
 from quart import Response, request
 
-from miku.core.coercion import parse_optional_int
+from miku.core.coercion import coerce_int, parse_optional_int
 from miku.core.rate_limit import RATE_LIMITS, ip_family_key, rate_limit
 from miku.core.url_signing import sign_dash_track_url, verify_dash_manifest_sig
 from miku.dash.common import _is_valid_vid
@@ -40,6 +41,20 @@ def _xml_text(val) -> str:
     return escape(str(val))
 
 
+def _coerce_positive_number(value, default: float | int) -> float | int:
+    if value is None or isinstance(value, bool):
+        return default
+    if isinstance(value, int):
+        return value if value > 0 else default
+    try:
+        parsed = float(value)
+    except TypeError, ValueError:
+        return default
+    if not math.isfinite(parsed) or parsed <= 0:
+        return default
+    return parsed
+
+
 def generate_vod_mpd(vid, idx, dash_data, *, audio_only: bool = False, preferred_codec: str = "auto") -> str | None:
     """Generate an ``isoff-on-demand`` MPD for dash.js playback."""
     if not dash_data or not isinstance(dash_data, dict):
@@ -48,8 +63,8 @@ def generate_vod_mpd(vid, idx, dash_data, *, audio_only: bool = False, preferred
     if not isinstance(dash, dict) or not dash:
         return None
 
-    duration = dash.get("duration", 0) or 0
-    min_buffer = dash.get("minBufferTime", 1.5)
+    duration = _coerce_positive_number(dash.get("duration"), 0)
+    min_buffer = _coerce_positive_number(dash.get("minBufferTime"), 1.5)
     period_dur = f' mediaPresentationDuration="PT{_xml_attr(duration)}S"' if duration else ""
 
     mpd = [
@@ -78,8 +93,8 @@ def generate_vod_mpd(vid, idx, dash_data, *, audio_only: bool = False, preferred
             rep_lines: list[str] = []
             for qn, cid, video_track in tracks:
                 bandwidth = parse_optional_int(video_track.get("bandwidth"), min_value=0) or 0
-                width = video_track.get("width", 0)
-                height = video_track.get("height", 0)
+                width = coerce_int(video_track.get("width"), 0, min_value=0)
+                height = coerce_int(video_track.get("height"), 0, min_value=0)
                 frame_rate = video_track.get("frameRate") or video_track.get("frame_rate") or "24"
                 if not isinstance(video_track.get("SegmentBase"), dict):
                     continue

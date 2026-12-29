@@ -135,6 +135,24 @@ class BankableTests(unittest.IsolatedAsyncioTestCase):
         salvaged = dash_stream._ResumedDashConn(object(), skip=10, limit=50)
         self.assertFalse(dash_stream._dash_conn_bankable(salvaged, self._headers(), 50))
 
+    async def test_non_live_transfer_encoding_or_http10_not_bankable(self):
+        from types import SimpleNamespace
+
+        non_live = SimpleNamespace(_connected=True, _keep_alive_allowed=False, _writer=None, _reader=None)
+        self.assertFalse(dash_stream._dash_conn_bankable(non_live, self._headers(), 100))
+
+        te_resp = self._headers()
+        te_resp.headers["transfer-encoding"] = "chunked"
+        self.assertFalse(dash_stream._dash_conn_bankable(object(), te_resp, 100))
+
+        http10_resp = self._headers()
+        http10_resp.http_version = "HTTP/1.0"
+        self.assertFalse(dash_stream._dash_conn_bankable(object(), http10_resp, 100))
+
+        http11_resp = self._headers()
+        http11_resp.http_version = "HTTP/1.1"
+        self.assertTrue(dash_stream._dash_conn_bankable(object(), http11_resp, 100))
+
 
 class PoolTests(unittest.IsolatedAsyncioTestCase):
     def _make_pool(self, *, max_total: int = 8, ttl: float = 30.0):
@@ -378,6 +396,7 @@ class ProxyDashUnstartedGeneratorTests(unittest.IsolatedAsyncioTestCase):
         with (
             patch.object(dash_stream, "_load_dash_data", AsyncMock(return_value=dash_data)),
             patch.object(dash_stream, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+            patch.object(dash_stream.TicketManager, "get_ticket", AsyncMock(return_value=None)),
             patch.object(
                 dash_stream,
                 "_fetch_dash_track",
@@ -586,6 +605,7 @@ class TestOriginKeyedDashPlaybackPool(unittest.IsolatedAsyncioTestCase):
                 dash_stream, "_load_dash_data", AsyncMock(return_value={"dash": {"video": [track], "audio": []}})
             ),
             patch.object(dash_stream, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+            patch.object(dash_stream.TicketManager, "get_ticket", AsyncMock(return_value=None)),
             patch.object(
                 dash_stream,
                 "_fetch_dash_track",

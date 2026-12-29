@@ -558,6 +558,8 @@ class CdnConnection:
         send/read raises (connect/protocol/timeout error) and the caller must
         fall back to a fresh connection. Returns the new response headers.
         """
+        if not cdn_conn_is_live(self):
+            raise CdnProtocolError("Connection is not reusable for keep-alive")
         if path is not None:
             self._path = path
         self._headers = dict(headers)

@@ -314,7 +314,7 @@ class LiveChatManager:
 live_chat_manager = LiveChatManager()
 
 
-@app.route("/live/chat/<int:room_id>")
+@app.route("/live/chat/<int(min=1):room_id>")
 @rate_limit(**RATE_LIMITS["strict"], key_func=ip_family_key("live_chat"))
 async def live_chat_sse(room_id):
     slot = live_chat_slots.try_acquire(get_client_ip(request))
@@ -786,7 +786,7 @@ def _sanitize_supported_src(sources: list) -> list[dict]:
     return [{k: v for k, v in item.items() if k != "url"} if isinstance(item, dict) else item for item in sources]
 
 
-@app.route("/live/<int:room_id>")
+@app.route("/live/<int(min=1):room_id>")
 @rate_limit(**RATE_LIMITS["normal"])
 async def live_room_view(room_id):
     try:

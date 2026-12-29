@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 import miku.api.comment as api_comment
 import miku.services.cache as svc_cache
 import miku.services.comments as svc_comments
+import miku.ui.filters  # noqa: F401
 import miku.views.audio as views_audio
 import miku.views.space as views_space
 import miku.views.video as views_video
@@ -634,6 +635,7 @@ class CommentCacheServiceTests(unittest.IsolatedAsyncioTestCase):
             patch.object(api_comment, "get_comments", upstream),
             patch.object(views_audio, "cache_minutes", return_value=30),
             patch.object(views_audio, "cache_get", AsyncMock(return_value=cached_audio)),
+            patch.object(views_audio, "_ensure_single_audio_stream_url", AsyncMock(return_value=None)),
             patch.object(views_audio, "render_template_with_theme", AsyncMock(return_value="audio_html")),
         ):
 
@@ -659,6 +661,7 @@ class CommentCacheServiceTests(unittest.IsolatedAsyncioTestCase):
             patch.object(api_comment, "get_comments", upstream),
             patch.object(views_audio, "cache_minutes", return_value=30),
             patch.object(views_audio, "cache_get", AsyncMock(return_value=cached_list)),
+            patch.object(views_audio, "_ensure_playlist_audio_stream_url", AsyncMock(return_value=None)),
             patch.object(views_audio, "render_template_with_theme", AsyncMock(return_value="list_html")),
         ):
             async with app.test_request_context("/audio_list/am9999"):

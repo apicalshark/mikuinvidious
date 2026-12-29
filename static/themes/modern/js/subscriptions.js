@@ -1059,6 +1059,7 @@
             }
           }
           degradedCreators = keptDegraded;
+          const wasLoadingFeeds = isLoadingFeeds;
           if (!remaining.length) {
             loadGeneration++;
             cancelPendingFlush();
@@ -1098,6 +1099,7 @@
               removedVideos: removedVideos,
               removedDegraded: removedDegraded,
               wasSelected: wasSelected,
+              wasLoadingFeeds: wasLoadingFeeds,
               finalized: false,
             };
             pendingUnsubscribe = pending;
@@ -1128,6 +1130,10 @@
                   currentChannels = restored;
                   if (pending.wasSelected) {
                     selectedCreator = pending.ch.mid;
+                  }
+                  if (pending.wasLoadingFeeds) {
+                    loadFeeds(false);
+                    return;
                   }
                   if (pending.removedVideos.length) {
                     allVideos = mergeSortedVideos(allVideos, pending.removedVideos);

@@ -2227,7 +2227,7 @@ async def proxy_main(subpath):
                 except Exception as e:
                     reason = f"Generator error: {e}"
                 finally:
-                    stream.remove_client(client_id, reason=reason)
+                    stream.remove_client(client_id, reason=reason, expected_queue=q)
                     live_slot.release()
 
             live_gen = generate_from_manager()
@@ -2237,7 +2237,7 @@ async def proxy_main(subpath):
 
             def _discard_cleanup():
                 if not started:
-                    stream.remove_client(client_id, "Response discarded")
+                    stream.remove_client(client_id, "Response discarded", expected_queue=q)
 
             weakref.finalize(live_gen, _discard_cleanup)
             proxy_resp = Response(live_gen, status=stream.status_code or 200)

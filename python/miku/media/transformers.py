@@ -120,12 +120,34 @@ def format_description(raw_desc):
 def transform_video_card(data):
     """Standardizes video objects for grid displays."""
     try:
+        from miku.api.bvid import is_valid_vid
+
         # Search API uses 'bvid', timeline uses 'bvid', some use 'aid'
-        bvid = data.get("bvid") or data.get("id")
-        if not bvid and "aid" in data:
-            bvid = f"av{data['aid']}"
+        bvid = None
+        raw_bvid = data.get("bvid")
+        if isinstance(raw_bvid, str):
+            candidate = raw_bvid.strip()
+            if is_valid_vid(candidate):
+                bvid = candidate
         if not bvid:
-            return None
+            raw_id = data.get("id")
+            if isinstance(raw_id, str):
+                candidate = raw_id.strip()
+                if is_valid_vid(candidate):
+                    bvid = candidate
+                else:
+                    aid = parse_optional_int(candidate, min_value=1)
+                    if aid is not None:
+                        bvid = f"av{aid}"
+            else:
+                aid = parse_optional_int(raw_id, min_value=1)
+                if aid is not None:
+                    bvid = f"av{aid}"
+        if not bvid:
+            aid = parse_optional_int(data.get("aid"), min_value=1)
+            if aid is None:
+                return None
+            bvid = f"av{aid}"
 
         owner = data.get("owner") if isinstance(data.get("owner"), dict) else {}
         stat = data.get("stat") if isinstance(data.get("stat"), dict) else {}
@@ -156,7 +178,11 @@ def transform_live_card(data):
     """Standardizes live room cards."""
     try:
         # Normalize keys
-        room_id = data.get("roomid") or data.get("room_id")
+        room_id = parse_optional_int(data.get("roomid"), min_value=1)
+        if room_id is None:
+            room_id = parse_optional_int(data.get("room_id"), min_value=1)
+        if room_id is None:
+            return None
         title = strip_search_highlight(data.get("title", ""))
         pic = data.get("cover") or data.get("user_cover") or data.get("system_cover")
         uname = strip_search_highlight(data.get("uname") or data.get("name") or "")
@@ -236,9 +262,12 @@ def transform_live_room(data):
 def transform_article_card(data):
     """Standardizes article objects for grid displays."""
     try:
+        article_id = parse_optional_int(data.get("id"), min_value=1)
+        if article_id is None:
+            return None
         title = strip_search_highlight(data.get("title", ""))
         return {
-            "id": data.get("id"),
+            "id": article_id,
             "title": title,
             "image_urls": data.get("image_urls", []),
             "mid": data.get("mid"),
@@ -253,9 +282,12 @@ def transform_article_card(data):
 def transform_user_card(data):
     """Standardizes user search results."""
     try:
+        mid = parse_optional_int(data.get("mid"), min_value=1)
+        if mid is None:
+            return None
         uname = strip_search_highlight(data.get("uname", ""))
         return {
-            "mid": data.get("mid"),
+            "mid": mid,
             "uname": uname,
             "upic": data.get("upic"),
             "usign": data.get("usign"),
@@ -270,8 +302,8 @@ def transform_user_card(data):
 def transform_bangumi_card(data):
     """Standardizes bangumi and film/TV search results."""
     try:
-        season_id = data.get("season_id")
-        if season_id is None or season_id == "":
+        season_id = parse_optional_int(data.get("season_id"), min_value=1)
+        if season_id is None:
             return None
         title = strip_search_highlight(data.get("title", ""))
         org_title = strip_search_highlight(data.get("org_title", ""))

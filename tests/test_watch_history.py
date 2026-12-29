@@ -1366,3 +1366,143 @@ vm.runInContext(fs.readFileSync({str(HISTORY_PAGE_JS)!r}, "utf8"), ctx);
 }});
 """
         assert_node_script(self, script)
+
+    def test_watch_history_resume_cancellation_and_bfcache_cleanup(self):
+        player_js = ROOT / "static" / "themes" / "modern" / "js" / "player.js"
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ EventTarget }} = globalThis;
+
+const win = new EventTarget();
+let pagehideCount = 0;
+const origAddWin = win.addEventListener.bind(win);
+const origRemWin = win.removeEventListener.bind(win);
+win.addEventListener = (type, fn, opts) => {{
+  if (type === "pagehide") pagehideCount += 1;
+  return origAddWin(type, fn, opts);
+}};
+win.removeEventListener = (type, fn, opts) => {{
+  if (type === "pagehide") pagehideCount -= 1;
+  return origRemWin(type, fn, opts);
+}};
+
+const savedPayloads = [];
+let toastCalls = [];
+let pendingResolvers = [];
+
+win.MikuWatchHistory = {{
+  isEnabled: () => true,
+  isAutoResumeEnabled: () => true,
+  hasExplicitTimestamp: () => false,
+  purgeExpired: () => Promise.resolve(),
+  shouldResume: (entry, dur) => Boolean(entry && entry.position > 5 && dur > 0),
+  getEntry: (vid, idx) => new Promise((resolve) => pendingResolvers.push({{ vid, idx, resolve }})),
+  saveProgress: (payload) => {{ savedPayloads.push(payload); return Promise.resolve(); }},
+}};
+win.MikuPlayerUI = {{
+  showResumeToast: (pos, onRestart) => toastCalls.push({{ pos, onRestart }}),
+}};
+
+function makeVideo(readyState = 0) {{
+  const v = new EventTarget();
+  v.readyState = readyState;
+  v.duration = 600;
+  v.currentTime = 0;
+  v.metaListeners = 0;
+  const origAdd = v.addEventListener.bind(v);
+  const origRem = v.removeEventListener.bind(v);
+  v.addEventListener = (type, fn, opts) => {{
+    if (type === "loadedmetadata") v.metaListeners += 1;
+    return origAdd(type, fn, opts);
+  }};
+  v.removeEventListener = (type, fn, opts) => {{
+    if (type === "loadedmetadata") v.metaListeners -= 1;
+    return origRem(type, fn, opts);
+  }};
+  v.pause = () => {{}};
+  return v;
+}}
+
+let currentVideo = null;
+const ctx = {{
+  window: win,
+  document: {{
+    addEventListener: () => {{}},
+    getElementById: (id) => (id === "player" ? currentVideo : null),
+  }},
+  Event,
+  EventTarget,
+  URL,
+  Promise,
+  console,
+  setTimeout,
+  clearTimeout,
+}};
+vm.runInNewContext(fs.readFileSync({str(player_js)!r}, "utf8"), ctx);
+const setupWatchHistoryAndResume = ctx.setupWatchHistoryAndResume;
+const teardownMikuPlayerForBfcache = ctx.teardownMikuPlayerForBfcache;
+const basePagehideCount = pagehideCount;
+
+(async () => {{
+  // 1. Re-init before first H.getEntry resolves: 0 leaked listeners, 0 stale seeks, 0 stale toasts
+  const v1 = makeVideo(0);
+  win.is_live = false;
+  win.current_vid = "BV1OLD000001";
+  win.idx = 0;
+  win.video_meta = {{ title: "Old Video", duration: 600 }};
+  setupWatchHistoryAndResume(v1);
+
+  win.current_vid = "BV1NEW000002";
+  win.idx = 0;
+  win.video_meta = {{ title: "New Video", duration: 600 }};
+  setupWatchHistoryAndResume(v1);
+
+  assert.strictEqual(pendingResolvers.length, 2);
+  pendingResolvers[0].resolve({{ position: 180, title: "Old Video" }});
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(v1.metaListeners, 0, "Stale lookup must not attach loadedmetadata listener");
+  assert.strictEqual(v1.currentTime, 0, "Stale lookup must not seek");
+  assert.strictEqual(toastCalls.length, 0, "Stale lookup must not show toast");
+
+  // 2. Active lookup resolves and shows toast; switching video before clicking Start over blocks cross-video write
+  pendingResolvers[1].resolve({{ position: 42, title: "New Video" }});
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(v1.metaListeners, 1);
+  v1.dispatchEvent(new Event("loadedmetadata"));
+  assert.strictEqual(v1.currentTime, 42);
+  assert.strictEqual(toastCalls.length, 1);
+
+  win.current_vid = "BV1THIRD0003";
+  win.video_meta = {{ title: "Third Video", duration: 600 }};
+  toastCalls[0].onRestart();
+  assert.strictEqual(savedPayloads.length, 0, "Stale Start over must not write metadata for previous video");
+
+  // 3. Bfcache teardown calls and clears _mikuHistoryCleanup, removing listeners and blocking late getEntry
+  pendingResolvers = [];
+  toastCalls = [];
+  const v2 = makeVideo(1);
+  currentVideo = v2;
+  win.current_vid = "BV1BF0000001";
+  win.idx = 0;
+  win.video_meta = {{ title: "BF Video", duration: 600 }};
+  setupWatchHistoryAndResume(v2);
+  assert.strictEqual(pagehideCount - basePagehideCount, 1);
+  assert.strictEqual(typeof win._mikuHistoryCleanup, "function");
+
+  teardownMikuPlayerForBfcache();
+  assert.strictEqual(win._mikuHistoryCleanup, null, "teardownMikuPlayerForBfcache must clear _mikuHistoryCleanup");
+  assert.strictEqual(pagehideCount - basePagehideCount, 0, "teardownMikuPlayerForBfcache must remove pagehide listener");
+  assert.strictEqual(v2.metaListeners, 0);
+
+  pendingResolvers[0].resolve({{ position: 99, title: "BF Video" }});
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(v2.currentTime, 0, "Late getEntry after bfcache teardown must not seek");
+  assert.strictEqual(toastCalls.length, 0, "Late getEntry after bfcache teardown must not show toast");
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)

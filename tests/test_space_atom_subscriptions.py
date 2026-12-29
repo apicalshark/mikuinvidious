@@ -1716,6 +1716,172 @@ eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
 """
         assert_node_script(self, test_script)
 
+    def test_unsubscribe_undo_restarts_feed_load_only_when_mid_load(self):
+        test_script = f"""
+const fs = require("fs");
+const assert = require("assert");
+const {{ EventTarget }} = globalThis;
+const {{ MockEl }} = require({str(DOM_MOCK_PATH)!r});
+
+function runScenario(initialChannels) {{
+  const lsMap = new Map([["miku_subscriptions_v1", JSON.stringify({{ version: 1, channels: initialChannels }})] ]);
+  const ssMap = new Map();
+  const elements = {{
+    "subscriptions-page": new MockEl("div", {{ id: "subscriptions-page" }}),
+    "panel-subscriptions": new MockEl("section", {{ id: "panel-subscriptions" }}),
+    "subs-creator-count": new MockEl("span", {{ id: "subs-creator-count" }}),
+    "subs-tab-count": new MockEl("span", {{ id: "subs-tab-count" }}),
+    "subs-creator-strip": new MockEl("div", {{ id: "subs-creator-strip" }}),
+    "subs-degraded-banner": new MockEl("div", {{ id: "subs-degraded-banner", classes: ["hidden"] }}),
+    "subs-degraded-text": new MockEl("p", {{ id: "subs-degraded-text" }}),
+    "subs-loading": new MockEl("div", {{ id: "subs-loading", classes: ["hidden"] }}),
+    "subs-empty-state": new MockEl("div", {{ id: "subs-empty-state", classes: ["hidden"] }}),
+    "subs-video-grid": new MockEl("div", {{ id: "subs-video-grid" }}),
+    "subs-pagination": new MockEl("div", {{ id: "subs-pagination", classes: ["hidden"] }}),
+    "subs-scroll-sentinel": new MockEl("div", {{ id: "subs-scroll-sentinel" }}),
+    "subs-load-more-btn": new MockEl("button", {{ id: "subs-load-more-btn" }}),
+    "subs-refresh-btn": new MockEl("button", {{ id: "subs-refresh-btn" }}),
+  }};
+  elements["panel-subscriptions"].hidden = false;
+
+  const doc = new EventTarget();
+  doc.readyState = "complete";
+  doc.getElementById = (id) => elements[id] || null;
+  doc.querySelector = () => null;
+  doc.querySelectorAll = () => [];
+  doc.createElement = (tag) => new MockEl(tag);
+  doc.createDocumentFragment = () => new MockEl("fragment");
+
+  const resolvers = new Map();
+  let fetchCount = 0;
+  let lastSnackbarAction = null;
+
+  globalThis.document = doc;
+  globalThis.localStorage = {{
+    getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+    setItem: (k, v) => lsMap.set(k, String(v)),
+    removeItem: (k) => lsMap.delete(k),
+  }};
+  globalThis.sessionStorage = {{
+    getItem: (k) => (ssMap.has(k) ? ssMap.get(k) : null),
+    setItem: (k, v) => ssMap.set(k, String(v)),
+    removeItem: (k) => ssMap.delete(k),
+  }};
+  globalThis.fetch = (url) => {{
+    fetchCount += 1;
+    const m = String(url).match(/\\/space\\/(\\d+)\\/json/);
+    const mid = m ? m[1] : "";
+    return new Promise((resolve) => {{
+      const finish = () =>
+        resolve({{
+          ok: true,
+          status: 200,
+          headers: {{ get: () => null }},
+          json: async () => ({{
+            title: "Creator " + mid,
+            items: [{{ id: "BV" + mid + "0001", title: "Vid " + mid, _created: 1700000000 }}],
+          }}),
+        }});
+      if (resolvers.has(mid)) resolvers.get(mid).push(finish);
+      else resolvers.set(mid, [finish]);
+    }});
+  }};
+  let lastPaginatorItems = [];
+  globalThis.window = new EventTarget();
+  globalThis.window.location = {{ origin: "https://example.test", search: "" }};
+  globalThis.window.localStorage = globalThis.localStorage;
+  globalThis.window.sessionStorage = globalThis.sessionStorage;
+  globalThis.window.I18n = {{ t: (k) => k }};
+  globalThis.I18n = globalThis.window.I18n;
+  eval(fs.readFileSync({str(HELPERS_JS)!r}, "utf8"));
+  Object.assign(globalThis.window.helpers, {{
+    showSnackbar: (_msg, opts) => {{
+      lastSnackbarAction = opts && opts.onAction;
+      return {{ dismiss: () => {{}} }};
+    }},
+    getInitial: (s) => (s || "?")[0],
+    formatCount: (n) => String(n || 0),
+    formatDate: () => "2026-01-01",
+    formatNumber: (n) => String(n || 0),
+    formatDuration: () => "1:00",
+    createScrollPaginator: () => ({{
+      update(items) {{ lastPaginatorItems = items.slice(); }},
+      getRenderedCount() {{ return lastPaginatorItems.length; }},
+    }}),
+  }});
+  globalThis.helpers = globalThis.window.helpers;
+  globalThis.IntersectionObserver = class {{
+    observe() {{}}
+    disconnect() {{}}
+  }};
+
+  eval(fs.readFileSync({str(SUBSCRIPTIONS_JS)!r}, "utf8"));
+  return {{
+    elements,
+    getFetchCount: () => fetchCount,
+    getItemCount: () => lastPaginatorItems.length,
+    getUndo: () => lastSnackbarAction,
+    flushAll: () => {{
+      for (const list of resolvers.values()) {{
+        while (list.length) list.shift()();
+      }}
+    }},
+  }};
+}}
+
+(async () => {{
+  function clickUnsubscribe(scenario, idx = 0) {{
+    const btns = scenario.elements["subs-creator-strip"]
+      .querySelectorAll("button")
+      .filter((b) => b.getAttribute("aria-label") === "Unsubscribe");
+    assert.ok(btns[idx], "Expected Unsubscribe button at index " + idx);
+    btns[idx].dispatchEvent({{ type: "click", stopPropagation() {{}} }});
+  }}
+
+  // 1. Single creator unsubscribed mid-load -> Undo restarts loadFeeds(false) and populates grid
+  const s1 = runScenario([{{ mid: "3001", name: "Solo", group: "", addedAt: 1 }}]);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(s1.getFetchCount(), 1, "Initial load should start 1 fetch");
+  clickUnsubscribe(s1, 0);
+  s1.flushAll();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(s1.getItemCount(), 0);
+
+  s1.getUndo()();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(s1.getFetchCount(), 2, "Mid-load undo for single creator must restart loadFeeds");
+  s1.flushAll();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.strictEqual(s1.getItemCount(), 1);
+
+  // 2. Post-load unsubscribe -> Undo restores synchronously with NO extra fetch
+  const fetchesBeforePostLoadUndo = s1.getFetchCount();
+  clickUnsubscribe(s1, 0);
+  assert.strictEqual(s1.getItemCount(), 0);
+  s1.getUndo()();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(s1.getFetchCount(), fetchesBeforePostLoadUndo, "Post-load undo must not trigger extra fetch");
+  assert.strictEqual(s1.getItemCount(), 1);
+
+  // 3. Multi-creator mid-load unsubscribe -> Undo restarts loadFeeds(false) and loads restored creator
+  const s2 = runScenario([
+    {{ mid: "4001", name: "First", group: "", addedAt: 1 }},
+    {{ mid: "4002", name: "Second", group: "", addedAt: 2 }},
+  ]);
+  await new Promise((r) => setTimeout(r, 15));
+  clickUnsubscribe(s2, 0);
+  s2.getUndo()();
+  await new Promise((r) => setTimeout(r, 15));
+  s2.flushAll();
+  await new Promise((r) => setTimeout(r, 25));
+  assert.strictEqual(s2.getItemCount(), 2, "Multi-creator mid-load undo must restore both feeds");
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, test_script)
+
 
 if __name__ == "__main__":
     unittest.main()

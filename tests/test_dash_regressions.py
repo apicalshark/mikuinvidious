@@ -2808,6 +2808,7 @@ class DashIfRangeAndOversized200Tests(unittest.IsolatedAsyncioTestCase):
         with (
             tempfile.NamedTemporaryFile() as tmp,
             patch.object(dash_dl, "_DOWNLOAD_SEGMENT_SIZE", want_offset),
+            patch.object(dash_dl, "_pace_delay", return_value=0.0),
             patch.object(dash_dl, "_failover_dash_conn", side_effect=fake_failover),
             patch.object(dash_dl, "_note_mirror_bad", side_effect=lambda h: bad_hosts.append(h)),
             patch.object(dash_dl, "_note_mirror_ok"),
@@ -2949,6 +2950,7 @@ class DashIfRangeAndOversized200Tests(unittest.IsolatedAsyncioTestCase):
         with (
             tempfile.NamedTemporaryFile() as tmp,
             patch.object(dash_dl, "_DOWNLOAD_SEGMENT_SIZE", want_offset),
+            patch.object(dash_dl, "_pace_delay", return_value=0.0),
             patch.object(dash_dl, "_failover_dash_conn", side_effect=fake_failover_all_200),
             patch.object(dash_dl, "_await_track_retry", side_effect=fake_retry_cancel),
             patch.object(dash_dl, "_note_mirror_bad"),
@@ -3000,6 +3002,7 @@ class DashIfRangeAndOversized200Tests(unittest.IsolatedAsyncioTestCase):
         with (
             tempfile.NamedTemporaryFile() as tmp2,
             patch.object(dash_dl, "_DOWNLOAD_SEGMENT_SIZE", want_offset),
+            patch.object(dash_dl, "_pace_delay", return_value=0.0),
             patch.object(dash_dl, "_failover_dash_conn", side_effect=fake_failover_oversized_206),
             patch.object(dash_dl, "_await_track_retry", side_effect=fake_retry_twice),
             patch.object(dash_dl, "_note_mirror_bad"),
@@ -3216,7 +3219,7 @@ class DashContentTypeSniffingTests(unittest.IsolatedAsyncioTestCase):
                 "content-range": f"bytes 0-{len(full_body) - 1}/10000",
             },
         )
-        raw_conn = FakeCdnConnection(chunks=chunks)
+        raw_conn = FakeCdnConnection(chunks=chunks, connected=True)
         attempted: list[str] = []
 
         async def fake_attempt(url, headers, proxy_url, timeout=None):
@@ -3344,7 +3347,7 @@ class DashContentTypeSniffingTests(unittest.IsolatedAsyncioTestCase):
         full_body = b"".join(chunks)
 
         async def fake_attempt(url, headers, proxy_url, timeout=None):
-            return FakeCdnConnection(chunks=chunks), SimpleNamespace(
+            return FakeCdnConnection(chunks=chunks, connected=True), SimpleNamespace(
                 status_code=206,
                 headers={
                     "content-type": "application/json",
@@ -3399,7 +3402,7 @@ class DashContentTypeSniffingTests(unittest.IsolatedAsyncioTestCase):
                 "content-range": f"bytes 0-{len(media_body) - 1}/10000",
             },
         )
-        raw_conn = FakeCdnConnection(chunks=media_chunks)
+        raw_conn = FakeCdnConnection(chunks=media_chunks, connected=True)
 
         async def fake_attempt(url, headers, proxy_url, timeout=None):
             return raw_conn, resp_json_media

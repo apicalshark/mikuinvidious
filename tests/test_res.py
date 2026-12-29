@@ -828,6 +828,38 @@ class TestRes(unittest.IsolatedAsyncioTestCase):
         empty_vtt = res.bcc_to_vtt({"body": [{"from": float("nan"), "to": float("inf"), "content": "bad"}]})
         self.assertEqual(empty_vtt, "WEBVTT\n")
 
+    def test_bcc_to_vtt_sanitizes_arrows_blank_lines_and_inverted_cues(self):
+        vtt = res.bcc_to_vtt(
+            {
+                "body": [
+                    {"from": 10.0, "to": 5.0, "content": "inverted"},
+                    {"from": -5.0, "to": -1.0, "content": "negative_only"},
+                    {"from": 1.0, "to": 2.0, "content": "   \r\n\n  "},
+                    {"from": 2.0, "to": 3.0, "content": "\r\nline1\r\n\r\nline2\rline3\n\n"},
+                    {"from": 3.0, "to": 4.0, "content": "a --> b"},
+                    {"from": -0.5, "to": 1.0, "content": "clamped"},
+                ]
+            }
+        )
+        self.assertNotIn("inverted", vtt)
+        self.assertNotIn("negative_only", vtt)
+        self.assertIn("1\n00:00:02.000 --> 00:00:03.000\nline1\nline2\nline3\n", vtt)
+        self.assertIn("2\n00:00:03.000 --> 00:00:04.000\na --&gt; b\n", vtt)
+        self.assertNotIn("a --> b", vtt)
+        self.assertIn("3\n00:00:00.000 --> 00:00:01.000\nclamped\n", vtt)
+
+        only_invalid = res.bcc_to_vtt(
+            {
+                "body": [
+                    {"from": 5.0, "to": 2.0, "content": "inverted"},
+                    {"from": -5.0, "to": -1.0, "content": "negative_only"},
+                    {"from": 1.0, "to": 2.0, "content": "\n  \n"},
+                    {"from": 1.0, "to": 2.0, "content": None},
+                ]
+            }
+        )
+        self.assertEqual(only_invalid, "WEBVTT\n")
+
     def test_subtitle_helpers_handle_malformed_payloads(self):
         for bad_bcc in (None, [], "bad", 123, {"body": None}, {"body": 123}, {"body": "bad"}):
             with self.subTest(bad_bcc=bad_bcc):

@@ -137,8 +137,13 @@ class TestLive(unittest.TestCase):
                 ),
                 patch.object(
                     api_live.LiveRoom,
-                    "get_room_play_info",
+                    "get_room_play_info_v2",
                     AsyncMock(return_value={"playurl_info": {"playurl": {"stream": []}}}),
+                ),
+                patch.object(
+                    api_live.LiveRoom,
+                    "get_room_play_url",
+                    AsyncMock(return_value={"durl": []}),
                 ),
             ):
                 client = miku_app.app.test_client()
@@ -282,6 +287,22 @@ class TestLiveRoutes(unittest.IsolatedAsyncioTestCase):
     async def test_live_room_negative_int_404(self):
         resp = await self.client.get("/live/-1")
         self.assertEqual(resp.status_code, 404)
+
+    async def test_live_room_and_chat_zero_id_return_404_without_upstream_calls(self):
+        import miku.views.live as views_live
+
+        build_mock = AsyncMock(side_effect=AssertionError("_build_live_room_data must not be called for room 0"))
+        sub_mock = AsyncMock(side_effect=AssertionError("live_chat_manager.subscribe must not be called for room 0"))
+        with (
+            patch.object(views_live, "_build_live_room_data", build_mock),
+            patch.object(views_live.live_chat_manager, "subscribe", sub_mock),
+        ):
+            for path in ("/live/0", "/live/chat/0"):
+                with self.subTest(path=path):
+                    resp = await self.client.get(path)
+                    self.assertEqual(resp.status_code, 404)
+        build_mock.assert_not_awaited()
+        sub_mock.assert_not_awaited()
 
     async def test_live_list_renders_dedicated_live_index_with_pagination(self):
         import miku.views.live as views_live

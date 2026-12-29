@@ -610,6 +610,45 @@ class TestDashHardening(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("video_80_", mpd)
         self.assertNotIn("audio_30280_", mpd)
 
+    def test_null_and_invalid_min_buffer_time_and_dimensions_coerced_to_valid_xml(self):
+        import xml.etree.ElementTree as ET
+
+        for bad_dur, bad_mbt, bad_w, bad_h in (
+            (None, None, None, None),
+            (True, True, True, False),
+            (False, True, True, False),
+            (float("nan"), float("nan"), -10, "bad"),
+            (float("inf"), float("inf"), "1.5", -1),
+            (0, 0, None, ""),
+            (-10, -2.5, "not-an-int", None),
+            ("bad", "bad", None, None),
+        ):
+            with self.subTest(duration=bad_dur, minBufferTime=bad_mbt, width=bad_w, height=bad_h):
+                dash_data = {
+                    "dash": {
+                        "duration": bad_dur,
+                        "minBufferTime": bad_mbt,
+                        "video": [
+                            {
+                                "id": 80,
+                                "codecid": 7,
+                                "bandwidth": 1500000,
+                                "width": bad_w,
+                                "height": bad_h,
+                                "codecs": "avc1.64001F",
+                                "SegmentBase": {"Initialization": "0-999", "indexRange": "1000-1500"},
+                            }
+                        ],
+                    }
+                }
+                mpd = generate_vod_mpd("BV1xx411c7xx", 0, dash_data)
+                self.assertIsNotNone(mpd)
+                root = ET.fromstring(mpd)
+                self.assertNotIn("mediaPresentationDuration", root.attrib)
+                self.assertEqual(root.attrib["minBufferTime"], "PT1.5S")
+                self.assertIn('width="0" height="0"', mpd)
+                self.assertNotIn("None", mpd)
+
     def test_mpd_audio_only_omits_video_adaptation_sets(self):
         import xml.etree.ElementTree as ET
 
