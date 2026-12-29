@@ -1,9 +1,12 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import asyncio
+import gc
 import json
 import time
 import unittest
+import warnings
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -638,6 +641,149 @@ class TestTimelineEndpoint(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(data_audio_from_full["storyboard"])
             self.assertEqual(len(data_audio_from_full["chapters"]), 2)
             self.assertEqual(inst.get_videoshot.await_count, 1)
+
+    async def test_timeline_cancellation_does_not_leak_unawaited_video_coroutines(self):
+        from miku.app import app
+
+        async def _run_case(query: str) -> None:
+            v = Video(bvid="BV1xx411c7mD")
+            cid_started = asyncio.Event()
+            cid_future: asyncio.Future[int] = asyncio.get_running_loop().create_future()
+
+            async def fake_get_cached_cid(*_args, **_kwargs):
+                cid_started.set()
+                return await cid_future
+
+            async def slow_upstream(*_args, **_kwargs):
+                await asyncio.sleep(5.0)
+
+            with (
+                patch.object(views_video.video, "make_video", return_value=v),
+                patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
+                patch.object(views_video, "cache_mget", views_video._DEFAULT_CACHE_MGET),
+                patch.object(views_video, "_get_cached_cid", side_effect=fake_get_cached_cid),
+                patch.object(v, "_request_playurl", side_effect=slow_upstream),
+                patch("miku.api.video.Api") as mock_api_cls,
+            ):
+                mock_api = MagicMock()
+                mock_api.update_params.return_value = mock_api
+                type(mock_api).result = property(lambda _self: slow_upstream())
+                mock_api_cls.return_value = mock_api
+                client = app.test_client()
+                req_task = asyncio.create_task(client.get(f"/api/component/timeline/BV1xx411c7mD/0{query}"))
+                await cid_started.wait()
+                loop = asyncio.get_running_loop()
+                sf_tasks = list(views_video._timeline_sf._loop_tasks.get(loop, ()))
+                self.assertEqual(len(sf_tasks), 1)
+                sf_task = sf_tasks[0]
+                cid_future.set_result(99999)
+                loop.call_soon(sf_task.cancel)
+                with self.assertRaises(asyncio.CancelledError):
+                    await sf_task
+                req_task.cancel()
+                try:
+                    await req_task
+                except BaseException:
+                    pass
+                await views_video._timeline_sf.drain_current_loop()
+
+        for query in ("", "?audio_only=1"):
+            with self.subTest(query=query):
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter("always", RuntimeWarning)
+                    await _run_case(query)
+                    gc.collect()
+
+                unawaited = [
+                    str(w.message)
+                    for w in caught
+                    if issubclass(w.category, RuntimeWarning) and "was never awaited" in str(w.message)
+                ]
+                self.assertEqual(unawaited, [])
+
+    async def test_timeline_cache_hit_missing_cid_timeout_and_exception_emit_no_unawaited_warnings(self):
+        from miku.app import app
+
+        real_timeout = asyncio.timeout
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", RuntimeWarning)
+
+            cached_entry = {
+                "storyboard": None,
+                "chapters": [{"from": 0.0, "to": 10.0, "title": "Intro"}],
+                "sig_key_fp": views_video.get_signing_key_fingerprint(),
+            }
+            v_hit = Video(bvid="BV1xx411c7mD")
+            with (
+                patch.object(views_video.video, "make_video", return_value=v_hit),
+                patch.object(views_video, "cache_get", AsyncMock(return_value=cached_entry)),
+                patch.object(views_video, "cache_mget", views_video._DEFAULT_CACHE_MGET),
+            ):
+                client = app.test_client()
+                resp = await client.get("/api/component/timeline/BV1xx411c7mD/0")
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.headers.get("X-Cache"), "HIT")
+
+            v_no_cid = Video(bvid="BV1xx411c7mD")
+            with (
+                patch.object(views_video.video, "make_video", return_value=v_no_cid),
+                patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
+                patch.object(views_video, "cache_mget", views_video._DEFAULT_CACHE_MGET),
+                patch.object(views_video, "_get_cached_cid", AsyncMock(return_value=None)),
+                patch.object(v_no_cid, "get_cid", AsyncMock(return_value=None)),
+            ):
+                client = app.test_client()
+                resp = await client.get("/api/component/timeline/BV1xx411c7mD/0")
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(json.loads(await resp.get_data(as_text=True)), {"storyboard": None, "chapters": []})
+
+            v_timeout = Video(bvid="BV1xx411c7mD")
+
+            async def slow_api(*_args, **_kwargs):
+                await asyncio.sleep(5.0)
+
+            with (
+                patch.object(views_video.video, "make_video", return_value=v_timeout),
+                patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
+                patch.object(views_video, "cache_mget", views_video._DEFAULT_CACHE_MGET),
+                patch.object(views_video, "cache_set", AsyncMock()),
+                patch.object(views_video, "_get_cached_cid", AsyncMock(return_value=99999)),
+                patch.object(views_video.asyncio, "timeout", lambda _secs: real_timeout(0.01)),
+                patch.object(v_timeout, "_request_playurl", side_effect=slow_api),
+                patch("miku.api.video.Api") as mock_api_cls,
+            ):
+                mock_api = MagicMock()
+                mock_api.update_params.return_value = mock_api
+                type(mock_api).result = property(lambda _self: slow_api())
+                mock_api_cls.return_value = mock_api
+                client = app.test_client()
+                resp = await client.get("/api/component/timeline/BV1xx411c7mD/0")
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(json.loads(await resp.get_data(as_text=True)), {"storyboard": None, "chapters": []})
+
+            v_error = Video(bvid="BV1xx411c7mD")
+            with (
+                patch.object(views_video.video, "make_video", return_value=v_error),
+                patch.object(views_video, "cache_get", AsyncMock(return_value=None)),
+                patch.object(views_video, "cache_mget", views_video._DEFAULT_CACHE_MGET),
+                patch.object(views_video, "cache_set", AsyncMock()),
+                patch.object(views_video, "_get_cached_cid", AsyncMock(return_value=99999)),
+                patch.object(v_error, "_request_playurl", AsyncMock(side_effect=RuntimeError("boom"))),
+                patch("miku.api.video.Api", side_effect=RuntimeError("boom")),
+            ):
+                client = app.test_client()
+                resp = await client.get("/api/component/timeline/BV1xx411c7mD/0")
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(json.loads(await resp.get_data(as_text=True)), {"storyboard": None, "chapters": []})
+
+            gc.collect()
+
+        unawaited = [
+            str(w.message)
+            for w in caught
+            if issubclass(w.category, RuntimeWarning) and "was never awaited" in str(w.message)
+        ]
+        self.assertEqual(unawaited, [])
 
 
 class TestWatchPrefetchHandoff(unittest.TestCase):
