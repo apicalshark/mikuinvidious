@@ -567,20 +567,20 @@ async def api_component_timeline(vid, idx):
         if not cid:
             return {"storyboard": None, "chapters": []}, False
 
-        async def _safe_fetch(coro):
+        async def _safe_fetch(fn, /, *args, **kwargs):
             try:
                 async with asyncio.timeout(4.0):
-                    return await coro
+                    return await fn(*args, **kwargs)
             except Exception:
                 return None
 
         if audio_only:
             raw_shot = None
-            raw_points = await _safe_fetch(v.get_view_points(cid=cid))
+            raw_points = await _safe_fetch(v.get_view_points, cid=cid)
         else:
             raw_shot, raw_points = await asyncio.gather(
-                _safe_fetch(v.get_videoshot(cid=cid)),
-                _safe_fetch(v.get_view_points(cid=cid)),
+                _safe_fetch(v.get_videoshot, cid=cid),
+                _safe_fetch(v.get_view_points, cid=cid),
             )
         payload = {
             "storyboard": None if audio_only else _normalize_storyboard(raw_shot),
