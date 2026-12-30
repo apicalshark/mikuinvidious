@@ -1884,9 +1884,28 @@ class TestLiveFlvFraming(unittest.IsolatedAsyncioTestCase):
         oversized_tag_hdr = b"\x09" + (LiveStream.MAX_FLV_TAG_BYTES + 100).to_bytes(3, "big") + b"\x00" * 7
         units = stream._ingest_upstream_chunk(flv_hdr)
         self.assertEqual(units, [flv_hdr])
-        units2 = stream._ingest_upstream_chunk(oversized_tag_hdr + b"\xaa" * 1024)
-        self.assertEqual(units2, [])
+        payload = oversized_tag_hdr + b"\xaa" * 1024
+        units2 = stream._ingest_upstream_chunk(payload)
+        self.assertEqual(units2, [payload])
+        self.assertEqual(stream._flv_mode, "passthrough")
         self.assertEqual(len(stream._flv_parse_buf), 0)
+        follow_up = b"\xbb" * 128
+        self.assertEqual(stream._ingest_upstream_chunk(follow_up), [follow_up])
+
+    def test_chunk_buffer_keeps_keyframe_across_high_fps_two_second_gop(self):
+        from miku.media.live_manager import LiveStream
+
+        stream = LiveStream("https://d1--ov-gotcha207.bilivideo.com/live/highfps.flv", {}, {})
+        flv_hdr = b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"
+        vseq = _make_flv_tag(0x09, b"\x17\x00\x00\x00\x00\x01\x42\x00\x1e", 0)
+        keyframe = _make_flv_tag(0x09, b"\x17\x01\x00\x00\x00" + b"\x01" * 64, 0)
+        parts = [flv_hdr, vseq, keyframe]
+        for idx in range(1, 121):
+            ts = idx * 16
+            parts.append(_make_flv_tag(0x09, b"\x27\x01\x00\x00\x00" + b"\x02" * 32, ts))
+            parts.append(_make_flv_tag(0x08, b"\xaf\x01" + b"\x03" * 24, ts))
+        stream._ingest_upstream_chunk(b"".join(parts))
+        self.assertEqual(stream.chunk_buffer[0], keyframe)
 
 
 if __name__ == "__main__":

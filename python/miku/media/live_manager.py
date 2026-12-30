@@ -132,7 +132,7 @@ class LiveStream:
     MAX_FLV_TAG_BYTES = 4 * 1024 * 1024
     CHUNK_READ_SIZE = 16384
     CHUNK_READ_TIMEOUT = 5.0
-    CHUNK_BUFFER_MAXLEN = 128
+    CHUNK_BUFFER_MAXLEN = 1024
     CHUNK_BUFFER_MAX_BYTES = 1536 * 1024
 
     def __init__(self, url, headers, cookies, backup_urls=None, *, on_client_added=None, on_client_removed=None):
@@ -310,14 +310,26 @@ class LiveStream:
             tag_type = buf[0]
             data_size = int.from_bytes(buf[1:4], "big")
             if tag_type not in (0x08, 0x09, 0x12) or data_size > self.MAX_FLV_TAG_BYTES:
+                self._flv_mode = "passthrough"
+                raw = bytes(buf)
                 buf.clear()
+                if raw:
+                    self._parse_flv_tags(raw)
+                    self._append_chunk_buffer(raw)
+                    emitted.append(raw)
                 break
             total_len = 11 + data_size + 4
             if len(buf) < total_len:
                 break
             prev_tag_size = int.from_bytes(buf[11 + data_size : total_len], "big")
             if prev_tag_size not in (11 + data_size, 0):
+                self._flv_mode = "passthrough"
+                raw = bytes(buf)
                 buf.clear()
+                if raw:
+                    self._parse_flv_tags(raw)
+                    self._append_chunk_buffer(raw)
+                    emitted.append(raw)
                 break
             tag = bytes(buf[:total_len])
             del buf[:total_len]
@@ -758,7 +770,7 @@ class LiveStream:
             self._force_put_nowait(prev_q, None)
             self._client_overflows.pop(client_id, None)
             self._client_prev_qsize.pop(client_id, None)
-        q = asyncio.Queue(maxsize=256)  # Increased queue size
+        q = asyncio.Queue(maxsize=1024)
         self._send_burst(q, send_flv_header=True)
         self.clients[client_id] = q
         if self._on_client_added is not None:
