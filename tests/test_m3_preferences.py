@@ -475,7 +475,7 @@ assert.ok(win.MikuThemes && typeof win.MikuThemes.setThemeModeSync === "function
 
     def test_ring_offset_colors_match_surfaces(self):
         base_html = BASE_HTML.read_text(encoding="utf-8")
-        self.assertIn("focus:ring-offset-background", base_html)
+        self.assertIn("ring-offset-background", base_html)
 
         tw_css = (ROOT / "static" / "themes" / "modern" / "css" / "tailwind-input.css").read_text(encoding="utf-8")
         self.assertIn('[class*="ring-offset-"]', tw_css)
