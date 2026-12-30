@@ -276,7 +276,7 @@
                                target="_blank"
                                rel="noopener noreferrer"
                                aria-label="{{ _('Watch on Bilibili') }}"
-                               class="md3-button md3-button-tonal order-last md:order-none shrink-0 size-9! sm:size-auto! sm:h-9! md:h-auto! p-0! sm:px-3.5! md:py-2.5! md:px-6! text-xs! md:text-sm!">
+                               class="md3-button md3-button-tonal order-last md:order-0 shrink-0 size-9! sm:w-auto! sm:h-9! md:h-auto! p-0! sm:px-3.5! md:py-2.5! md:px-6! text-xs! md:text-sm!">
                                 <i class="icon ion-md-open" aria-hidden="true"></i>
                                 <span class="hidden sm:inline">{{ _("Watch on Bilibili") }}</span>
                             </a>
@@ -442,12 +442,12 @@
                     </div>
                     <div id="live-chat-status"
                          role="status"
-                         class="hidden shrink-0 bg-surface-container-high border-b border-outline-variant px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface">
+                         class="hidden shrink-0 bg-surface-container-high border-b border-outline-variant px-3 py-2 not-[.hidden]:flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface">
                         <div class="flex items-center gap-2 min-w-0 flex-1">
                             <i class="icon ion-ios-warning text-amber-700 dark:text-amber-400 shrink-0 text-sm"
                                aria-hidden="true"></i>
                             <span id="live-chat-status-text"
-                                  class="min-w-0 flex-1 leading-snug break-words text-on-surface"></span>
+                                  class="min-w-0 flex-1 leading-snug wrap-break-word text-on-surface"></span>
                         </div>
                         <button type="button"
                                 id="live-chat-reconnect"
@@ -492,7 +492,7 @@
                 <!-- Watch Queue -->
                 <section id="watch-queue-card"
                          aria-label="{{ _('Watch Queue') }}"
-                         class="hidden bg-surface-container-low text-on-surface rounded-3xl p-4 md:p-5 shadow-xs border border-outline-variant/20 flex flex-col gap-3">
+                         class="hidden bg-surface-container-low text-on-surface rounded-3xl p-4 md:p-5 shadow-xs border border-outline-variant/20 not-[.hidden]:flex flex-col gap-3">
                     <div class="flex items-center justify-between gap-2 flex-wrap">
                         <h2 class="text-base font-bold text-on-surface flex items-center gap-1.5">
                             <span>{{ _("Watch Queue") }}</span>
@@ -530,7 +530,7 @@
                     </button>
                     <div id="transcript-body"
                          data-transcript-content
-                         class="hidden mt-3 flex flex-col gap-2.5">
+                         class="hidden mt-3 not-[.hidden]:flex flex-col gap-2.5">
                         <div class="flex items-center gap-2 flex-wrap">
                             <div id="transcript-lang-dropdown"
                                  data-m3-dropdown="1"
@@ -605,7 +605,7 @@
                         </button>
                         <div id="danmaku-list-body"
                              data-danmaku-list-content
-                             class="hidden mt-3 flex flex-col gap-2.5">
+                             class="hidden mt-3 not-[.hidden]:flex flex-col gap-2.5">
                             <div class="flex items-center gap-2">
                                 <input type="search"
                                        id="danmaku-list-search"
@@ -680,7 +680,7 @@
                                 <button type="button"
                                         data-playlist-search-clear
                                         aria-label="{{ _('Clear') }}"
-                                        class="hidden absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface cursor-pointer">
+                                        class="hidden absolute right-1 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full not-[.hidden]:inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface cursor-pointer">
                                     <i class="icon ion-ios-close text-base" aria-hidden="true"></i>
                                 </button>
                             </div>

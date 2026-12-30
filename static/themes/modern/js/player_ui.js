@@ -2941,13 +2941,13 @@
 
     function applySwitchVisual(el, knob, active, knobOff) {
       if (el) {
-        el.classList.toggle("bg-[var(--player-primary,#ff97b5)]", active);
+        el.classList.toggle("bg-(--player-primary,#ff97b5)", active);
         el.classList.toggle("justify-end", active);
         el.classList.toggle("bg-white/20", !active);
         el.classList.toggle("justify-start", !active);
       }
       if (knob) {
-        knob.classList.toggle("bg-[var(--player-on-primary,#000)]", active);
+        knob.classList.toggle("bg-(--player-on-primary,#000)", active);
         knob.classList.toggle(knobOff, !active);
       }
     }
@@ -3194,8 +3194,8 @@
         mobileSpeedPills.forEach((pill) => {
           const active = Math.abs(Number(pill.dataset.mobileSpeedRate) - cur) < 1e-6;
           pill.setAttribute("aria-pressed", active ? "true" : "false");
-          pill.classList.toggle("bg-[var(--player-primary,#ff97b5)]", active);
-          pill.classList.toggle("text-[var(--player-on-primary,#000)]", active);
+          pill.classList.toggle("bg-(--player-primary,#ff97b5)", active);
+          pill.classList.toggle("text-(--player-on-primary,#000)", active);
           pill.classList.toggle("font-semibold", active);
           pill.classList.toggle("shadow-xs", active);
           pill.classList.toggle("bg-transparent", !active);
@@ -3910,8 +3910,8 @@
         item.type = "button";
         item.setAttribute("aria-pressed", active ? "true" : "false");
         item.className = active
-          ? "flex w-full min-w-0 items-center justify-between gap-2 rounded-xl bg-white/[0.1] px-3 py-2 text-left text-[13px] font-semibold text-[var(--player-primary,#ff97b5)] transition-colors cursor-pointer"
-          : "flex w-full min-w-0 items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[13px] text-white/85 hover:bg-white/[0.06] transition-colors cursor-pointer";
+          ? "flex w-full min-w-0 items-center justify-between gap-2 rounded-xl bg-white/10 px-3 py-2 text-left text-[13px] font-semibold text-(--player-primary,#ff97b5) transition-colors cursor-pointer"
+          : "flex w-full min-w-0 items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[13px] text-white/85 hover:bg-white/6 transition-colors cursor-pointer";
         const labelSpan = document.createElement("span");
         labelSpan.className = "truncate";
         labelSpan.textContent = label;
@@ -4517,13 +4517,13 @@
       }
       if (mobileDanmakuSwitch) {
         mobileDanmakuSwitch.setAttribute("aria-checked", enabled ? "true" : "false");
-        mobileDanmakuSwitch.classList.toggle("bg-[var(--player-primary,#ff97b5)]", enabled);
+        mobileDanmakuSwitch.classList.toggle("bg-(--player-primary,#ff97b5)", enabled);
         mobileDanmakuSwitch.classList.toggle("justify-end", enabled);
         mobileDanmakuSwitch.classList.toggle("bg-white/20", !enabled);
         mobileDanmakuSwitch.classList.toggle("justify-start", !enabled);
       }
       if (mobileDanmakuKnob) {
-        mobileDanmakuKnob.classList.toggle("bg-[var(--player-on-primary,#000)]", enabled);
+        mobileDanmakuKnob.classList.toggle("bg-(--player-on-primary,#000)", enabled);
         mobileDanmakuKnob.classList.toggle("bg-white/70", !enabled);
       }
       if (mobileDanmakuCheck) {
@@ -6332,7 +6332,7 @@
         restartBtn.type = "button";
         restartBtn.setAttribute("data-resume-restart", "1");
         restartBtn.className =
-          "text-[var(--player-primary,#ff97b5)] hover:underline font-semibold cursor-pointer";
+          "text-(--player-primary,#ff97b5) hover:underline font-semibold cursor-pointer";
         restartBtn.textContent = I18n.t("Start over");
         restartBtn.addEventListener("click", (e) => {
           e.stopPropagation();

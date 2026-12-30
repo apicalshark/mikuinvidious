@@ -355,7 +355,7 @@
         heading.className = "text-xs font-medium text-white/75";
         heading.textContent = labelText;
         const grid = document.createElement("div");
-        grid.className = `grid ${colsClass} min-w-0 gap-1 ${radiusClass} bg-black/45 dark:bg-white/[0.06] p-1 ring-1 ring-white/10`;
+        grid.className = `grid ${colsClass} min-w-0 gap-1 ${radiusClass} bg-black/45 dark:bg-white/6 p-1 ring-1 ring-white/10`;
         grid.setAttribute("role", "group");
         grid.setAttribute("aria-label", labelText);
         items.forEach((item) => {
@@ -508,7 +508,7 @@
       kwInput.autocomplete = "off";
       kwInput.placeholder = I18n.t("Add keyword...");
       kwInput.className =
-        "min-w-0 flex-1 rounded-lg border border-white/15 bg-black/45 dark:bg-white/[0.06] px-2.5 py-1.5 text-xs text-white placeholder:text-white/45 outline-none focus:border-white/45 focus:ring-1 focus:ring-white/45";
+        "min-w-0 flex-1 rounded-lg border border-white/15 bg-black/45 dark:bg-white/6 px-2.5 py-1.5 text-xs text-white placeholder:text-white/45 outline-none focus:border-white/45 focus:ring-1 focus:ring-white/45";
       const kwAddBtn = document.createElement("button");
       kwAddBtn.type = "button";
       kwAddBtn.setAttribute("data-danmaku-keyword-add", "");
@@ -888,7 +888,7 @@
           btn.setAttribute("role", "menuitemradio");
           btn.setAttribute("aria-checked", "false");
           btn.className =
-            "group flex min-h-10 w-full min-w-0 items-center justify-between gap-2 px-3 py-2 text-left text-[13px] font-medium text-white/90 transition-colors hover:bg-white/[0.06]";
+            "group flex min-h-10 w-full min-w-0 items-center justify-between gap-2 px-3 py-2 text-left text-[13px] font-medium text-white/90 transition-colors hover:bg-white/6";
           Object.keys(datasetMap).forEach((k) => {
             btn.dataset[k] = String(datasetMap[k]);
           });
@@ -1681,7 +1681,7 @@
       clearBtn.setAttribute("data-ab-clear", "");
       clearBtn.disabled = true;
       clearBtn.className =
-        "w-full rounded-lg bg-white/[0.08] hover:bg-white/15 disabled:opacity-35 px-2.5 py-1.5 text-xs font-medium text-white/90 cursor-pointer";
+        "w-full rounded-lg bg-white/8 hover:bg-white/15 disabled:opacity-35 px-2.5 py-1.5 text-xs font-medium text-white/90 cursor-pointer";
       clearBtn.textContent = I18n.t("Clear A-B");
       clearBtn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -2075,7 +2075,7 @@
     overlay.setAttribute("role", "dialog");
     overlay.setAttribute("aria-modal", "true");
     overlay.setAttribute("aria-label", I18n.t("Keyboard shortcuts"));
-    overlay.className = "fixed inset-0 z-[70] flex items-center justify-center p-4";
+    overlay.className = "fixed inset-0 z-70 flex items-center justify-center p-4";
     overlay.style.background = "rgba(0, 0, 0, 0.65)";
 
     const card = document.createElement("div");
@@ -2485,11 +2485,11 @@
         mobileSleepOptions.querySelectorAll("button[data-mobile-sleep-preset]").forEach((btn) => {
           const active = btn.dataset.mobileSleepPreset === sleepMode;
           btn.setAttribute("aria-pressed", active ? "true" : "false");
-          btn.classList.toggle("bg-white/[0.1]", active);
+          btn.classList.toggle("bg-white/10", active);
           btn.classList.toggle("font-semibold", active);
-          btn.classList.toggle("text-[var(--player-primary,#ff97b5)]", active);
+          btn.classList.toggle("text-(--player-primary,#ff97b5)", active);
           btn.classList.toggle("text-white/85", !active);
-          btn.classList.toggle("hover:bg-white/[0.06]", !active);
+          btn.classList.toggle("hover:bg-white/6", !active);
           const check = btn.querySelector("[data-sleep-check]");
           if (check) check.classList.toggle("hidden", !active);
         });
@@ -2678,7 +2678,7 @@
         btn.dataset.mobileSleepPreset = p.key;
         btn.setAttribute("aria-pressed", p.key === sleepMode ? "true" : "false");
         btn.className =
-          "flex w-full min-w-0 items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[13px] transition-colors cursor-pointer text-white/85 hover:bg-white/[0.06]";
+          "flex w-full min-w-0 items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[13px] transition-colors cursor-pointer text-white/85 hover:bg-white/6";
         const labelSpan = document.createElement("span");
         labelSpan.className = "truncate";
         labelSpan.textContent = p.label;

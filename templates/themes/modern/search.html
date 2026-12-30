@@ -30,7 +30,7 @@
             {% for b in rs %}
                 <a href="{{ b['url'] }}"
                    class="group flex flex-col bg-surface-container-low rounded-2xl overflow-hidden hover:bg-surface-container transition-all duration-200 hover:shadow-md ring-1 ring-outline-variant/15">
-                    <div class="relative aspect-[3/4] w-full bg-surface-container overflow-hidden">
+                    <div class="relative aspect-3/4 w-full bg-surface-container overflow-hidden">
                         {% if b.get("cover") %}
                             <img loading="{{ 'eager' if loop.index0 < 5 else 'lazy' }}"
                                  decoding="async"

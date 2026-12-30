@@ -329,7 +329,7 @@
     var backdrop = document.createElement("div");
     backdrop.id = "miku-dl-backdrop";
     backdrop.className =
-      "fixed inset-0 z-[100] hidden items-center justify-center bg-black/60 backdrop-blur-xs p-4";
+      "fixed inset-0 z-100 hidden items-center justify-center bg-black/60 backdrop-blur-xs p-4";
 
     var dialog = document.createElement("div");
     dialog.setAttribute("role", "dialog");
@@ -520,7 +520,7 @@
     companionHeading.append(companionIcon, companionTitle);
 
     var companionSubRow = document.createElement("div");
-    companionSubRow.className = "hidden flex items-center gap-2";
+    companionSubRow.className = "hidden not-[.hidden]:flex items-center gap-2";
     var subField = createDropdownField(
       "miku-dl-subtitle-select",
       "ion-ios-paper",
@@ -605,7 +605,7 @@
 
     var retryEl = document.createElement("a");
     retryEl.href = "#";
-    retryEl.className = "hidden block text-sm text-primary underline";
+    retryEl.className = "hidden not-[.hidden]:block text-sm text-primary underline";
     retryEl.textContent = I18n.t(
       "If the download does not start automatically, click here to retry"
     );

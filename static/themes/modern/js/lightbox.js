@@ -453,7 +453,7 @@
 
     var topBar = document.createElement("div");
     topBar.className =
-      "absolute top-0 inset-x-0 z-20 flex items-center justify-between gap-3 px-4 py-3 bg-gradient-to-b from-black/70 to-transparent";
+      "absolute top-0 inset-x-0 z-20 flex items-center justify-between gap-3 px-4 py-3 bg-linear-to-b from-black/70 to-transparent";
 
     counterEl = document.createElement("span");
     counterEl.setAttribute("data-lightbox-counter", "1");
@@ -494,7 +494,7 @@
     prevBtn.setAttribute("data-lightbox-prev", "1");
     prevBtn.setAttribute("aria-label", t("Previous image"));
     prevBtn.className =
-      "hidden absolute left-4 top-1/2 -translate-y-1/2 z-20 inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary";
+      "hidden absolute left-4 top-1/2 -translate-y-1/2 z-20 not-[.hidden]:inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary";
     prevBtn.innerHTML = '<i class="icon ion-ios-arrow-back text-xl" aria-hidden="true"></i>';
 
     nextBtn = document.createElement("button");
@@ -502,7 +502,7 @@
     nextBtn.setAttribute("data-lightbox-next", "1");
     nextBtn.setAttribute("aria-label", t("Next image"));
     nextBtn.className =
-      "hidden absolute right-4 top-1/2 -translate-y-1/2 z-20 inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary";
+      "hidden absolute right-4 top-1/2 -translate-y-1/2 z-20 not-[.hidden]:inline-flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary";
     nextBtn.innerHTML = '<i class="icon ion-ios-arrow-forward text-xl" aria-hidden="true"></i>';
 
     stage = document.createElement("div");

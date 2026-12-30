@@ -48,6 +48,13 @@ repos:
         files: ^templates/.*\.html$
         pass_filenames: false
 
+      - id: check-tailwind
+        name: check Tailwind canonical classes
+        entry: node tools/check-tailwind.js
+        language: system
+        files: ^(templates/.*\.html|static/themes/modern/(js/.*\.js|css/.*-input\.css))$
+        pass_filenames: false
+
       - id: check-i18n
         name: check i18n catalogs
         entry: npm run check:i18n

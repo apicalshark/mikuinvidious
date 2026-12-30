@@ -367,7 +367,7 @@
       ts.className = "shrink-0 font-mono text-[11px] font-medium text-primary tabular-nums pt-0.5";
       ts.textContent = item.formattedTime;
       const txt = document.createElement("span");
-      txt.className = "min-w-0 flex-1 text-on-surface leading-relaxed break-words";
+      txt.className = "min-w-0 flex-1 text-on-surface leading-relaxed wrap-break-word";
       txt.textContent = item.text;
       btn.appendChild(ts);
       btn.appendChild(txt);
