@@ -262,6 +262,7 @@
         var invalid = includeStart && parsed === null;
         startInput.setAttribute("aria-invalid", invalid ? "true" : "false");
         startInput.classList.toggle("border-red-500", invalid);
+        startInput.classList.toggle("border-transparent", !invalid);
       }
       urlInput.value = buildShareUrl({
         destination: destination,

@@ -1159,7 +1159,7 @@
                                     class="{{ 'flex h-6 w-11 shrink-0 cursor-pointer items-center justify-end rounded-full bg-(--player-primary,#ff97b5) p-1 transition-colors duration-200' if checked else 'flex h-6 w-11 shrink-0 cursor-pointer items-center justify-start rounded-full bg-white/20 p-1 transition-colors duration-200' }}">
                                 <span {{ knob_attr }}
                                       class="{{ 'flex size-4 items-center justify-center rounded-full bg-(--player-on-primary,#000) shadow-sm transition-transform duration-200' if checked else 'flex size-4 items-center justify-center rounded-full bg-white/70 shadow-sm transition-transform duration-200' }}">
-                                    {{ _player_icon('check', 'size-2.5 text-[var(--player-primary,#ff97b5)]' if checked else 'hidden size-2.5 text-[var(--player-primary,#ff97b5)]', check_attr, '3') }}
+                                    {{ _player_icon('check', 'size-2.5 text-(--player-primary,#ff97b5)' if checked else 'hidden size-2.5 text-(--player-primary,#ff97b5)', check_attr, '3') }}
                                 </span>
                             </button>
                         {% endmacro %}

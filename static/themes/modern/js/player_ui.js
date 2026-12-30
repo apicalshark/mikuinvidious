@@ -4881,8 +4881,14 @@
           { signal }
         );
       };
-      onClick(mobileSettingsBack, () => setMobileSettingsView("main"));
-      onClick(mobileSettingsOtherShortcut, () => setMobileSettingsView("other"));
+      onClick(mobileSettingsBack, () => {
+        setMobileSettingsView("main");
+        mobileSettingsOtherShortcut?.focus();
+      });
+      onClick(mobileSettingsOtherShortcut, () => {
+        setMobileSettingsView("other");
+        mobileSettingsBack?.focus();
+      });
       bindMobileAccordion(mobileQualityRow, mobileQualityOptions, mobileQualityChevron);
       bindMobileAccordion(mobileSpeedRow, mobileSpeedPanel, mobileSpeedChevron);
       bindMobileAccordion(mobileCodecRow, mobileCodecOptions, mobileCodecChevron);

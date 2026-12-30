@@ -99,6 +99,37 @@ function collectTokensFromHtmlClassValue(val, baseOffset, out) {
   }
 }
 
+function findBalancedParenEnd(content, start) {
+  let i = start;
+  let depth = 1;
+  while (i < content.length) {
+    const ch = content[i];
+    if (ch === "'" || ch === '"') {
+      const q = ch;
+      i += 1;
+      while (i < content.length) {
+        if (content[i] === "\\") {
+          i += 2;
+          continue;
+        }
+        if (content[i] === q) {
+          i += 1;
+          break;
+        }
+        i += 1;
+      }
+      continue;
+    }
+    if (ch === "(") depth += 1;
+    else if (ch === ")") {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+    i += 1;
+  }
+  return -1;
+}
+
 function extractHtmlTokens(content) {
   const out = [];
   const attrRe = /\b(?:class|[a-zA-Z0-9_]+_class)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
@@ -108,11 +139,13 @@ function extractHtmlTokens(content) {
     const quoteIdx = content.indexOf(m[1] !== undefined ? '"' : "'", m.index);
     collectTokensFromHtmlClassValue(val, quoteIdx + 1, out);
   }
-  const iconRe = /\b_player_icon\(([^)]*)\)/g;
+  const iconRe = /\b_player_icon\(/g;
   while ((m = iconRe.exec(content)) !== null) {
-    const argsStart = m.index + m[0].indexOf("(") + 1;
-    const argsStr = m[1];
-    const strRe = /'([^'\\]*)'|"([^"\\]*)"/g;
+    const argsStart = m.index + m[0].length;
+    const argsEnd = findBalancedParenEnd(content, argsStart);
+    if (argsEnd === -1) continue;
+    const argsStr = content.slice(argsStart, argsEnd);
+    const strRe = /'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)"/g;
     let sm;
     while ((sm = strRe.exec(argsStr)) !== null) {
       const inner = sm[1] !== undefined ? sm[1] : sm[2];
@@ -140,43 +173,300 @@ function extractCssApplyTokens(content) {
   return out;
 }
 
-function collectJsStringLiteralsInRange(content, rangeStart, rangeEnd, out) {
-  let i = rangeStart;
-  while (i < rangeEnd) {
-    const ch = content[i];
-    if (ch === '"' || ch === "'" || ch === "`") {
-      const quote = ch;
-      const strStart = i + 1;
-      i += 1;
-      let segStart = strStart;
-      while (i < rangeEnd) {
-        if (content[i] === "\\") {
-          i += 2;
+function skipJsString(content, start, limit) {
+  const q = content[start];
+  let i = start + 1;
+  while (i < limit) {
+    if (content[i] === "\\") {
+      i += 2;
+      continue;
+    }
+    if (q === "`" && content[i] === "$" && content[i + 1] === "{") {
+      i += 2;
+      let depth = 1;
+      while (i < limit && depth > 0) {
+        const ch = content[i];
+        if (ch === '"' || ch === "'" || ch === "`") {
+          i = skipJsString(content, i, limit);
           continue;
         }
-        if (quote === "`" && content[i] === "$" && content[i + 1] === "{") {
-          collectTokensFromSegment(content, 0, segStart, i, out);
-          i += 2;
-          let depth = 1;
-          while (i < rangeEnd && depth > 0) {
-            if (content[i] === "{") depth += 1;
-            else if (content[i] === "}") depth -= 1;
-            i += 1;
-          }
-          segStart = i;
-          continue;
-        }
-        if (content[i] === quote) {
-          collectTokensFromSegment(content, 0, segStart, i, out);
-          i += 1;
-          break;
-        }
+        if (ch === "{") depth += 1;
+        else if (ch === "}") depth -= 1;
         i += 1;
       }
       continue;
     }
+    if (content[i] === q) return i + 1;
     i += 1;
   }
+  return limit;
+}
+
+function splitTopLevel(content, rangeStart, rangeEnd, matchOp) {
+  const parts = [];
+  let segStart = rangeStart;
+  let i = rangeStart;
+  let paren = 0;
+  let bracket = 0;
+  let brace = 0;
+  while (i < rangeEnd) {
+    const ch = content[i];
+    if (ch === '"' || ch === "'" || ch === "`") {
+      i = skipJsString(content, i, rangeEnd);
+      continue;
+    }
+    if (ch === "(") paren += 1;
+    else if (ch === ")") paren = Math.max(0, paren - 1);
+    else if (ch === "[") bracket += 1;
+    else if (ch === "]") bracket = Math.max(0, bracket - 1);
+    else if (ch === "{") brace += 1;
+    else if (ch === "}") brace = Math.max(0, brace - 1);
+    else if (paren === 0 && bracket === 0 && brace === 0) {
+      const opLen = matchOp(content, i, rangeEnd);
+      if (opLen > 0) {
+        parts.push([segStart, i]);
+        i += opLen;
+        segStart = i;
+        continue;
+      }
+    }
+    i += 1;
+  }
+  if (parts.length > 0) {
+    parts.push([segStart, rangeEnd]);
+    return parts;
+  }
+  return null;
+}
+
+function trimWrappedRange(content, rangeStart, rangeEnd) {
+  let s = rangeStart;
+  let e = rangeEnd;
+  while (true) {
+    while (s < e && /\s/.test(content[s])) s += 1;
+    while (e > s && /\s/.test(content[e - 1])) e -= 1;
+    if (s < e && content[s] === "(" && content[e - 1] === ")") {
+      let i = s + 1;
+      let depth = 1;
+      while (i < e - 1 && depth > 0) {
+        const ch = content[i];
+        if (ch === '"' || ch === "'" || ch === "`") {
+          i = skipJsString(content, i, e - 1);
+          continue;
+        }
+        if (ch === "(") depth += 1;
+        else if (ch === ")") depth -= 1;
+        i += 1;
+      }
+      if (depth === 1) {
+        s += 1;
+        e -= 1;
+        continue;
+      }
+    }
+    break;
+  }
+  return [s, e];
+}
+
+function findTopLevelTernary(content, rangeStart, rangeEnd) {
+  let i = rangeStart;
+  let paren = 0;
+  let bracket = 0;
+  let brace = 0;
+  let qIdx = -1;
+  let ternaryDepth = 0;
+  while (i < rangeEnd) {
+    const ch = content[i];
+    if (ch === '"' || ch === "'" || ch === "`") {
+      i = skipJsString(content, i, rangeEnd);
+      continue;
+    }
+    if (ch === "(") paren += 1;
+    else if (ch === ")") paren = Math.max(0, paren - 1);
+    else if (ch === "[") bracket += 1;
+    else if (ch === "]") bracket = Math.max(0, bracket - 1);
+    else if (ch === "{") brace += 1;
+    else if (ch === "}") brace = Math.max(0, brace - 1);
+    else if (paren === 0 && bracket === 0 && brace === 0) {
+      if (
+        ch === "?" &&
+        content[i + 1] !== "." &&
+        content[i + 1] !== "?" &&
+        content[i - 1] !== "?"
+      ) {
+        if (qIdx === -1) qIdx = i;
+        ternaryDepth += 1;
+      } else if (ch === ":" && qIdx !== -1) {
+        ternaryDepth -= 1;
+        if (ternaryDepth === 0) return { qIdx, colonIdx: i };
+      }
+    }
+    i += 1;
+  }
+  return null;
+}
+
+function collectJsValueStringLiterals(content, rangeStart, rangeEnd, out) {
+  const [s, e] = trimWrappedRange(content, rangeStart, rangeEnd);
+  if (s >= e) return;
+
+  const ternary = findTopLevelTernary(content, s, e);
+  if (ternary) {
+    collectJsValueStringLiterals(content, ternary.qIdx + 1, ternary.colonIdx, out);
+    collectJsValueStringLiterals(content, ternary.colonIdx + 1, e, out);
+    return;
+  }
+
+  const orParts = splitTopLevel(content, s, e, (txt, i, end) =>
+    i + 1 < end &&
+    ((txt[i] === "|" && txt[i + 1] === "|") || (txt[i] === "?" && txt[i + 1] === "?"))
+      ? 2
+      : 0
+  );
+  if (orParts) {
+    for (const [ps, pe] of orParts) collectJsValueStringLiterals(content, ps, pe, out);
+    return;
+  }
+
+  const andParts = splitTopLevel(content, s, e, (txt, i, end) =>
+    i + 1 < end && txt[i] === "&" && txt[i + 1] === "&" ? 2 : 0
+  );
+  if (andParts) {
+    const [lastS, lastE] = andParts[andParts.length - 1];
+    collectJsValueStringLiterals(content, lastS, lastE, out);
+    return;
+  }
+
+  const cmpParts = splitTopLevel(content, s, e, (txt, i, end) => {
+    if (i + 2 < end && (txt.slice(i, i + 3) === "===" || txt.slice(i, i + 3) === "!==")) return 3;
+    if (
+      i + 1 < end &&
+      (txt.slice(i, i + 2) === "==" ||
+        txt.slice(i, i + 2) === "!=" ||
+        txt.slice(i, i + 2) === "<=" ||
+        txt.slice(i, i + 2) === ">=")
+    ) {
+      return 2;
+    }
+    if (txt[i] === "<" || txt[i] === ">") return 1;
+    return 0;
+  });
+  if (cmpParts) return;
+
+  const plusParts = splitTopLevel(content, s, e, (txt, i, end) => {
+    if (txt[i] !== "+") return 0;
+    if ((i + 1 < end && txt[i + 1] === "+") || (i > s && txt[i - 1] === "+")) return 0;
+    return 1;
+  });
+  if (plusParts) {
+    for (const [ps, pe] of plusParts) collectJsValueStringLiterals(content, ps, pe, out);
+    return;
+  }
+
+  const first = content[s];
+  if (first === '"' || first === "'") {
+    const endPos = skipJsString(content, s, e);
+    if (endPos === e) {
+      collectTokensFromSegment(content, 0, s + 1, e - 1, out);
+    }
+    return;
+  }
+
+  if (first === "`") {
+    const endPos = skipJsString(content, s, e);
+    if (endPos === e) {
+      let i = s + 1;
+      let segStart = i;
+      while (i < e - 1) {
+        if (content[i] === "\\") {
+          i += 2;
+          continue;
+        }
+        if (content[i] === "$" && content[i + 1] === "{") {
+          collectTokensFromSegment(content, 0, segStart, i, out);
+          const exprStart = i + 2;
+          i = exprStart;
+          let depth = 1;
+          while (i < e - 1 && depth > 0) {
+            const ch = content[i];
+            if (ch === '"' || ch === "'" || ch === "`") {
+              i = skipJsString(content, i, e - 1);
+              continue;
+            }
+            if (ch === "{") depth += 1;
+            else if (ch === "}") depth -= 1;
+            i += 1;
+          }
+          collectJsValueStringLiterals(content, exprStart, i - 1, out);
+          segStart = i;
+          continue;
+        }
+        i += 1;
+      }
+      collectTokensFromSegment(content, 0, segStart, e - 1, out);
+    }
+    return;
+  }
+
+  if (first === "[") {
+    let i = s + 1;
+    let depth = 1;
+    while (i < e && depth > 0) {
+      const ch = content[i];
+      if (ch === '"' || ch === "'" || ch === "`") {
+        i = skipJsString(content, i, e);
+        continue;
+      }
+      if (ch === "[") depth += 1;
+      else if (ch === "]") depth -= 1;
+      i += 1;
+    }
+    if (depth === 0) {
+      const arrEnd = i - 1;
+      const tail = content.slice(i, e).trim();
+      if (tail === "" || /^\.(?:filter\([^)]*\)\.)?join\([^)]*\)$/.test(tail)) {
+        const items = splitTopLevel(content, s + 1, arrEnd, (txt, idx) =>
+          txt[idx] === "," ? 1 : 0
+        ) || [[s + 1, arrEnd]];
+        for (const [is, ie] of items) collectJsValueStringLiterals(content, is, ie, out);
+      }
+    }
+  }
+}
+
+function splitCallArguments(content, start) {
+  const args = [];
+  let argStart = start;
+  let i = start;
+  let paren = 0;
+  let bracket = 0;
+  let brace = 0;
+  while (i < content.length) {
+    const ch = content[i];
+    if (ch === '"' || ch === "'" || ch === "`") {
+      i = skipJsString(content, i, content.length);
+      continue;
+    }
+    if (ch === "(") paren += 1;
+    else if (ch === ")") {
+      if (paren === 0) {
+        if (i > argStart) args.push([argStart, i]);
+        return args;
+      }
+      paren -= 1;
+    } else if (ch === "[") bracket += 1;
+    else if (ch === "]") bracket = Math.max(0, bracket - 1);
+    else if (ch === "{") brace += 1;
+    else if (ch === "}") brace = Math.max(0, brace - 1);
+    else if (ch === "," && paren === 0 && bracket === 0 && brace === 0) {
+      args.push([argStart, i]);
+      argStart = i + 1;
+    }
+    i += 1;
+  }
+  if (i > argStart) args.push([argStart, i]);
+  return args;
 }
 
 function findStatementEnd(content, start) {
@@ -187,19 +477,7 @@ function findStatementEnd(content, start) {
   while (i < content.length) {
     const ch = content[i];
     if (ch === '"' || ch === "'" || ch === "`") {
-      const q = ch;
-      i += 1;
-      while (i < content.length) {
-        if (content[i] === "\\") {
-          i += 2;
-          continue;
-        }
-        if (content[i] === q) {
-          i += 1;
-          break;
-        }
-        i += 1;
-      }
+      i = skipJsString(content, i, content.length);
       continue;
     }
     if (ch === "(") paren += 1;
@@ -230,7 +508,7 @@ function extractJsTokens(content) {
       if (start >= s && end <= e) return;
     }
     seenRanges.push([start, end]);
-    collectJsStringLiteralsInRange(content, start, end, out);
+    collectJsValueStringLiterals(content, start, end, out);
   };
 
   const classNameRe = /\.className\s*(?:\+?=)\s*/g;
@@ -240,10 +518,18 @@ function extractJsTokens(content) {
     addRange(start, findStatementEnd(content, start));
   }
 
-  const classListRe = /\.classList\.(?:add|remove|toggle|replace|contains)\s*\(/g;
+  const classListRe = /\.classList\.(add|remove|toggle|replace|contains)\s*\(/g;
   while ((m = classListRe.exec(content)) !== null) {
+    const method = m[1];
     const start = m.index + m[0].length;
-    addRange(start, findStatementEnd(content, start));
+    const args = splitCallArguments(content, start);
+    if (method === "toggle" || method === "contains") {
+      if (args.length > 0) addRange(args[0][0], args[0][1]);
+    } else {
+      for (const [argStart, argEnd] of args) {
+        addRange(argStart, argEnd);
+      }
+    }
   }
 
   const setAttrRe = /\.setAttribute\(\s*["']class["']\s*,/g;
@@ -422,6 +708,8 @@ function findCssConflicts(groups, propCache, ds) {
           conflicts.push({
             start: item.start,
             first: prev.token,
+            firstStart: prev.start,
+            firstEnd: prev.end,
             second: item.token,
             prop,
           });
@@ -479,23 +767,30 @@ async function main() {
   let totalConflicts = 0;
   let filesChanged = 0;
 
+  function extractGroupsForFile(filePath, content) {
+    if (filePath.endsWith(".html")) return collectStaticHtmlGroups(content);
+    if (filePath.endsWith(".js")) return collectStaticJsClassGroups(content);
+    return [];
+  }
+
   for (const entry of fileEntries) {
     const issues = entry.tokens
       .filter((t) => canonicalMap.has(t.token))
       .map((t) => ({ ...t, replacement: canonicalMap.get(t.token) }));
 
     const rel = path.relative(ROOT, entry.filePath);
+    let currentContent = entry.content;
+    let fileModified = false;
 
     if (issues.length > 0) {
       totalIssues += issues.length;
       if (writeMode) {
-        let next = entry.content;
         for (let i = issues.length - 1; i >= 0; i -= 1) {
           const it = issues[i];
-          next = next.slice(0, it.start) + it.replacement + next.slice(it.end);
+          currentContent =
+            currentContent.slice(0, it.start) + it.replacement + currentContent.slice(it.end);
         }
-        fs.writeFileSync(entry.filePath, next, "utf8");
-        filesChanged += 1;
+        fileModified = true;
         console.log(`fixed ${issues.length} in ${rel}`);
       } else {
         for (const it of issues) {
@@ -505,25 +800,32 @@ async function main() {
       }
     }
 
-    if (entry.groups.length > 0) {
-      const conflicts = findCssConflicts(entry.groups, propCache, ds);
+    let groups =
+      writeMode && issues.length > 0
+        ? extractGroupsForFile(entry.filePath, currentContent)
+        : entry.groups;
+
+    if (groups.length > 0) {
+      let conflicts = findCssConflicts(groups, propCache, ds);
       if (writeMode) {
         const autoFixes = [];
+        const seenStarts = new Set();
         for (const c of conflicts) {
           if (c.prop === "display" && c.first === "hidden" && !getVariantPrefix(c.second)) {
-            autoFixes.push({
-              start: c.start,
-              end: c.start + c.second.length,
-              replacement: `not-[.hidden]:${c.second}`,
-            });
-          } else if (c.prop === "display" && c.second === "hidden" && !getVariantPrefix(c.first)) {
-            const firstItem = entry.groups
-              .flat()
-              .find((item) => item.token === c.first && item.start < c.start);
-            if (firstItem) {
+            if (!seenStarts.has(c.start)) {
+              seenStarts.add(c.start);
               autoFixes.push({
-                start: firstItem.start,
-                end: firstItem.end,
+                start: c.start,
+                end: c.start + c.second.length,
+                replacement: `not-[.hidden]:${c.second}`,
+              });
+            }
+          } else if (c.prop === "display" && c.second === "hidden" && !getVariantPrefix(c.first)) {
+            if (!seenStarts.has(c.firstStart)) {
+              seenStarts.add(c.firstStart);
+              autoFixes.push({
+                start: c.firstStart,
+                end: c.firstEnd,
                 replacement: `not-[.hidden]:${c.first}`,
               });
             }
@@ -531,16 +833,22 @@ async function main() {
         }
         if (autoFixes.length > 0) {
           autoFixes.sort((a, b) => b.start - a.start);
-          let next = fs.readFileSync(entry.filePath, "utf8");
-          if (issues.length === 0) {
-            for (const fix of autoFixes) {
-              next = next.slice(0, fix.start) + fix.replacement + next.slice(fix.end);
-            }
-            fs.writeFileSync(entry.filePath, next, "utf8");
-            filesChanged += 1;
-            totalIssues += autoFixes.length;
-            console.log(`fixed ${autoFixes.length} cssConflict(s) in ${rel}`);
+          for (const fix of autoFixes) {
+            currentContent =
+              currentContent.slice(0, fix.start) + fix.replacement + currentContent.slice(fix.end);
           }
+          fileModified = true;
+          totalIssues += autoFixes.length;
+          console.log(`fixed ${autoFixes.length} cssConflict(s) in ${rel}`);
+          groups = extractGroupsForFile(entry.filePath, currentContent);
+          conflicts = findCssConflicts(groups, propCache, ds);
+        }
+        for (const c of conflicts) {
+          totalConflicts += 1;
+          const line = lineNumberAt(currentContent, c.start);
+          console.error(
+            `${rel}:${line}: cssConflict "${c.first}" and "${c.second}" both set "${c.prop}"`
+          );
         }
       } else {
         for (const c of conflicts) {
@@ -552,6 +860,11 @@ async function main() {
         }
       }
     }
+
+    if (writeMode && fileModified) {
+      fs.writeFileSync(entry.filePath, currentContent, "utf8");
+      filesChanged += 1;
+    }
   }
 
   if (totalIssues === 0 && totalConflicts === 0) {
@@ -560,9 +873,15 @@ async function main() {
   }
 
   if (writeMode) {
-    console.log(
-      `Fixed ${totalIssues} Tailwind canonical class(es) across ${filesChanged} file(s).`
-    );
+    if (totalIssues > 0) {
+      console.log(
+        `Fixed ${totalIssues} Tailwind canonical class(es) across ${filesChanged} file(s).`
+      );
+    }
+    if (totalConflicts > 0) {
+      console.error(`Found ${totalConflicts} Tailwind CSS conflict(s).`);
+      return 1;
+    }
     return 0;
   }
 
