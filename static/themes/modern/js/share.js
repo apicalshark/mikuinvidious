@@ -102,7 +102,7 @@
     var backdrop = document.createElement("div");
     backdrop.id = "miku-share-backdrop";
     backdrop.className =
-      "fixed inset-0 z-[100] hidden items-center justify-center bg-black/70 backdrop-blur-[2px] p-4 sm:p-6";
+      "fixed inset-0 z-[100] hidden items-center justify-center bg-black/60 backdrop-blur-xs p-4";
 
     var dialog = document.createElement("div");
     dialog.id = "miku-share-dialog";
@@ -111,34 +111,35 @@
     dialog.setAttribute("aria-labelledby", "miku-share-title");
     dialog.setAttribute("tabindex", "-1");
     dialog.className =
-      "w-full max-w-[460px] max-h-full overflow-y-auto custom-scrollbar rounded-[28px] bg-surface-container-high border border-outline-variant/60 text-on-surface p-4 sm:p-6 flex flex-col gap-5 shadow-2xl";
+      "w-full max-w-md max-h-full overflow-y-auto custom-scrollbar rounded-3xl bg-surface-container-low text-on-surface p-5 md:p-6 shadow-2xl space-y-4";
 
     var header = document.createElement("div");
-    header.className = "shrink-0 flex items-center justify-between gap-4";
+    header.className = "flex items-start justify-between gap-4 mb-4";
 
     var title = document.createElement("h2");
     title.id = "miku-share-title";
-    title.className = "text-lg font-semibold text-on-surface m-0";
-    title.textContent = I18n.t("Share video");
+    title.className = "text-base font-bold flex items-center gap-2 text-on-surface";
+    var titleIcon = document.createElement("i");
+    titleIcon.className = "icon ion-md-share text-primary";
+    titleIcon.setAttribute("aria-hidden", "true");
+    var titleText = document.createElement("span");
+    titleText.textContent = I18n.t("Share video");
+    title.append(titleIcon, titleText);
 
     var closeBtn = document.createElement("button");
     closeBtn.type = "button";
     closeBtn.id = "miku-share-close";
     closeBtn.setAttribute("aria-label", I18n.t("Close"));
     closeBtn.className =
-      "w-9 h-9 rounded-full bg-surface-container text-on-surface-variant hover:bg-surface-variant hover:text-on-surface flex items-center justify-center transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary shrink-0";
-    var closeIcon = document.createElement("i");
-    closeIcon.className = "icon ion-md-close text-xl";
-    closeIcon.setAttribute("aria-hidden", "true");
-    closeBtn.appendChild(closeIcon);
+      "rounded-full px-3 py-1.5 text-xs font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors shrink-0";
+    closeBtn.textContent = I18n.t("Close");
 
     header.append(title, closeBtn);
 
     var toggleGroup = document.createElement("div");
     toggleGroup.setAttribute("role", "group");
     toggleGroup.setAttribute("aria-label", I18n.t("Share destination"));
-    toggleGroup.className =
-      "shrink-0 bg-surface-container-lowest p-1 rounded-full border border-outline-variant/60 grid grid-cols-2 gap-1";
+    toggleGroup.className = "bg-surface-container p-1 rounded-full grid grid-cols-2 gap-1";
 
     var activeSegmentCls =
       "bg-primary text-on-primary font-medium text-sm py-2 rounded-full transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-primary";
@@ -163,12 +164,11 @@
 
     toggleGroup.append(mikuBtn, biliBtn);
 
-    var urlRow = document.createElement("div");
-    urlRow.className = "shrink-0 flex flex-wrap items-center gap-2.5";
+    var linkCard = document.createElement("div");
+    linkCard.className = "rounded-2xl bg-surface-container px-4 py-3 space-y-3";
 
     var urlWrap = document.createElement("div");
-    urlWrap.className =
-      "w-full sm:w-auto sm:flex-1 min-w-0 bg-surface-container-lowest border border-outline-variant/60 rounded-xl px-3.5 py-2.5 overflow-hidden";
+    urlWrap.className = "w-full bg-surface-container-high rounded-xl px-3.5 py-2.5 overflow-hidden";
 
     var urlInput = document.createElement("input");
     urlInput.id = "miku-share-url";
@@ -180,65 +180,29 @@
 
     urlWrap.appendChild(urlInput);
 
-    var copyBtn = document.createElement("button");
-    copyBtn.type = "button";
-    copyBtn.id = "miku-share-copy";
-    copyBtn.className =
-      "bg-primary text-on-primary font-medium text-sm px-5 py-2.5 rounded-full hover:opacity-90 active:scale-95 transition-all shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary";
-    copyBtn.textContent = I18n.t("Copy");
-
-    var nativeShareBtn = null;
-    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
-      nativeShareBtn = document.createElement("button");
-      nativeShareBtn.type = "button";
-      nativeShareBtn.id = "miku-share-native";
-      nativeShareBtn.className =
-        "bg-secondary-container text-on-secondary-container font-medium text-sm px-4 py-2.5 rounded-full hover:opacity-90 active:scale-95 transition-all shrink-0 inline-flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary";
-      var nativeShareIcon = document.createElement("i");
-      nativeShareIcon.className = "icon ion-md-share text-base";
-      nativeShareIcon.setAttribute("aria-hidden", "true");
-      var nativeShareLabel = document.createElement("span");
-      nativeShareLabel.textContent = I18n.t("Share");
-      nativeShareBtn.append(nativeShareIcon, nativeShareLabel);
-      urlRow.append(urlWrap, nativeShareBtn, copyBtn);
-    } else {
-      urlRow.append(urlWrap, copyBtn);
-    }
-
-    dialog.append(header, toggleGroup, urlRow);
-
     var startCheckbox = null;
     var startInput = null;
-    var checkIcon = null;
+    var tsRow = null;
 
     if (!isLive) {
-      var tsRow = document.createElement("div");
+      tsRow = document.createElement("div");
       tsRow.id = "miku-share-timestamp-row";
-      tsRow.className = "shrink-0 flex flex-wrap items-center gap-3 pt-1";
+      tsRow.className = "flex flex-wrap items-center justify-between gap-3";
 
       var tsLabel = document.createElement("label");
       tsLabel.setAttribute("for", "miku-share-start-toggle");
-      tsLabel.className = "flex items-center gap-2.5 cursor-pointer select-none";
+      tsLabel.className =
+        "flex items-center gap-2 text-xs text-on-surface-variant cursor-pointer hover:text-primary transition-colors select-none";
 
       startCheckbox = document.createElement("input");
       startCheckbox.id = "miku-share-start-toggle";
       startCheckbox.type = "checkbox";
-      startCheckbox.className = "sr-only peer";
-
-      var checkBoxVisual = document.createElement("span");
-      checkBoxVisual.setAttribute("aria-hidden", "true");
-      checkBoxVisual.className =
-        "w-5 h-5 rounded border border-outline-variant bg-surface-container-lowest peer-checked:bg-primary peer-checked:border-primary peer-checked:text-on-primary peer-focus-visible:ring-2 peer-focus-visible:ring-primary flex items-center justify-center transition-colors";
-
-      checkIcon = document.createElement("i");
-      checkIcon.className = "icon ion-md-checkmark text-sm opacity-0 transition-opacity";
-      checkBoxVisual.appendChild(checkIcon);
+      startCheckbox.className = "accent-primary rounded";
 
       var tsText = document.createElement("span");
-      tsText.className = "text-sm text-on-surface";
       tsText.textContent = I18n.t("Start at");
 
-      tsLabel.append(startCheckbox, checkBoxVisual, tsText);
+      tsLabel.append(startCheckbox, tsText);
 
       startInput = document.createElement("input");
       startInput.id = "miku-share-start-input";
@@ -249,20 +213,47 @@
       startInput.setAttribute("aria-label", I18n.t("Start time"));
       startInput.placeholder = "00:00";
       startInput.className =
-        "w-24 bg-surface-container-lowest border border-outline-variant/60 focus:border-primary rounded-lg px-2.5 py-1 text-center font-mono text-xs text-on-surface focus:outline-none transition-colors";
+        "w-24 bg-surface-container-high border border-transparent focus:border-primary rounded-xl px-2.5 py-1.5 text-center font-mono text-xs text-on-surface focus:outline-none transition-colors";
 
       tsRow.append(tsLabel, startInput);
-      dialog.appendChild(tsRow);
     }
+
+    var actionRow = document.createElement("div");
+    actionRow.className = "flex items-center gap-2";
+
+    var copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.id = "miku-share-copy";
+    copyBtn.className = "md3-button md3-button-filled flex-1";
+    copyBtn.textContent = I18n.t("Copy");
+
+    var nativeShareBtn = null;
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      nativeShareBtn = document.createElement("button");
+      nativeShareBtn.type = "button";
+      nativeShareBtn.id = "miku-share-native";
+      nativeShareBtn.className = "md3-button md3-button-tonal flex-1";
+      var nativeShareIcon = document.createElement("i");
+      nativeShareIcon.className = "icon ion-md-share text-base";
+      nativeShareIcon.setAttribute("aria-hidden", "true");
+      var nativeShareLabel = document.createElement("span");
+      nativeShareLabel.textContent = I18n.t("Share");
+      nativeShareBtn.append(nativeShareIcon, nativeShareLabel);
+      actionRow.append(nativeShareBtn, copyBtn);
+    } else {
+      actionRow.appendChild(copyBtn);
+    }
+
+    if (tsRow) {
+      linkCard.append(urlWrap, tsRow, actionRow);
+    } else {
+      linkCard.append(urlWrap, actionRow);
+    }
+
+    dialog.append(header, toggleGroup, linkCard);
 
     backdrop.appendChild(dialog);
     document.body.appendChild(backdrop);
-
-    function syncCheckVisual() {
-      if (!startCheckbox || !checkIcon) return;
-      checkIcon.classList.toggle("opacity-100", startCheckbox.checked);
-      checkIcon.classList.toggle("opacity-0", !startCheckbox.checked);
-    }
 
     function updatePreview() {
       var includeStart = Boolean(startCheckbox && startCheckbox.checked);
@@ -326,7 +317,6 @@
           invalidFallback: "00:00",
         });
         startCheckbox.checked = currentSec > 0;
-        syncCheckVisual();
       }
       updatePreview();
       backdrop.classList.remove("hidden");
@@ -391,14 +381,12 @@
 
     if (startCheckbox && startInput) {
       startCheckbox.addEventListener("change", function () {
-        syncCheckVisual();
         updatePreview();
       });
 
       startInput.addEventListener("input", function () {
         if (!startCheckbox.checked && startInput.value.trim() !== "") {
           startCheckbox.checked = true;
-          syncCheckVisual();
         }
         updatePreview();
       });

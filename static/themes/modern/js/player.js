@@ -3393,9 +3393,11 @@ async function initMikuPlayer() {
       artistEl.textContent = window.media_meta.artist;
     }
     const partEl = controller.querySelector("[data-audio-part]");
-    if (partEl && !partEl.textContent.trim() && window.media_meta.album) {
-      partEl.textContent = window.media_meta.album;
+    const album = String(window.media_meta.album || "").trim();
+    if (partEl && !partEl.textContent.trim() && album) {
+      partEl.textContent = album;
       partEl.classList.remove("hidden");
+      partEl.classList.add("inline-flex");
     }
   }
 

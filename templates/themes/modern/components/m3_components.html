@@ -55,7 +55,7 @@
 
 {# --- M3 Chip Macro (Read-only metrics or interactive trigger) --- #}
 {% macro m3_chip(label, icon='', href='', count='', is_interactive=False, cls='', id='', title='', aria_label='', aria_haspopup='', data_attrs=None) %}
-    {% set base_class = 'inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-medium border border-outline-variant/40 bg-surface-container-low text-on-surface-variant transition-all duration-200 ' ~ ('hover:bg-surface-container hover:text-on-surface hover:shadow-xs active:scale-95 cursor-pointer ' if is_interactive else 'cursor-default ') ~ cls %}
+    {% set base_class = 'inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-xs font-medium bg-surface-container text-on-surface-variant transition-all duration-200 ' ~ ('hover:bg-surface-container-high hover:text-on-surface hover:shadow-xs active:scale-95 cursor-pointer ' if is_interactive else 'cursor-default ') ~ cls %}
     {% if href and is_interactive %}
         <a href="{{ href }}" {% if id %}id="{{ id }}"{% endif %} class="{{ base_class }}" {% if title %}title="{{ title }}"{% endif %} {% if aria_label %}aria-label="{{ aria_label }}"{% endif %} {% if data_attrs %}{% for k, v in data_attrs.items() %}{{ k }}="{{ v }}" {% endfor %}{% endif %}>
             {% if icon %}<i class="icon {{ icon }} text-sm" aria-hidden="true"></i>{% endif %}

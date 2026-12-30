@@ -290,6 +290,10 @@
       if (el.style.height !== nextHeight) {
         el.style.height = nextHeight;
       }
+      const nextFontStyle = cfg.fontStyle || dmSettingsApi.DEFAULT_FONT_STYLE || "modern";
+      if (el.dataset && el.dataset.danmakuFontStyle !== nextFontStyle) {
+        el.dataset.danmakuFontStyle = nextFontStyle;
+      }
     }
   }
 
@@ -714,6 +718,14 @@
     const mobileSheetClose = qd("mobile-sheet-close");
     const mobileSheetSettings = qd("mobile-sheet-settings");
     const mobileSheetCaptions = qd("mobile-sheet-captions");
+    const mobileSettingsBack = qd("mobile-settings-back");
+    const mobileSettingsMainPane = q('[data-mobile-settings-pane="main"]');
+    const mobileSettingsOtherPane = q('[data-mobile-settings-pane="other"]');
+    const mobileSettingsOtherShortcut = qd("mobile-settings-other-shortcut");
+    const mobileSpeedRow = qd("mobile-speed-row");
+    const mobileSpeedPanel = qd("mobile-speed-panel");
+    const mobileSpeedChevron = qd("mobile-speed-chevron");
+    const mobileSpeedValue = qd("mobile-speed-value");
     const mobileOptionsCard = qd("mobile-options-card");
     const mobileMuteBtn = qd("mobile-mute-btn");
     const mobileIconVolHigh = qd("mobile-icon-vol-high");
@@ -3070,7 +3082,6 @@
         const row = settingsList.querySelector("[data-stats-toggle]");
         if (row) {
           row.setAttribute("aria-checked", active ? "true" : "false");
-          row.classList.toggle("active", active);
         }
         applySwitchVisual(
           settingsList.querySelector("[data-stats-switch-track]"),
@@ -3175,6 +3186,9 @@
       }
       if (mobileSpeedReadout) {
         mobileSpeedReadout.textContent = formatted;
+      }
+      if (mobileSpeedValue) {
+        mobileSpeedValue.textContent = formatted;
       }
       if (mobileSpeedPills && mobileSpeedPills.length) {
         mobileSpeedPills.forEach((pill) => {
@@ -3892,20 +3906,30 @@
       sourceButtons.forEach((srcBtn) => {
         const label = srcBtn.querySelector("span")?.textContent || srcBtn.textContent || "";
         const active = srcBtn.classList.contains("active");
-        const pill = document.createElement("button");
-        pill.type = "button";
-        pill.setAttribute("aria-pressed", active ? "true" : "false");
-        pill.className = active
-          ? "h-7 rounded-full bg-[var(--player-primary,#ff97b5)] px-2.5 text-xs font-semibold text-[var(--player-on-primary,#000)] transition-colors"
-          : "h-7 rounded-full bg-white/10 px-2.5 text-xs font-medium text-white/85 hover:bg-white/20 transition-colors";
-        pill.textContent = label;
-        pill.addEventListener("click", (e) => {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.setAttribute("aria-pressed", active ? "true" : "false");
+        item.className = active
+          ? "flex w-full min-w-0 items-center justify-between gap-2 rounded-xl bg-white/[0.1] px-3 py-2 text-left text-[13px] font-semibold text-[var(--player-primary,#ff97b5)] transition-colors cursor-pointer"
+          : "flex w-full min-w-0 items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[13px] text-white/85 hover:bg-white/[0.06] transition-colors cursor-pointer";
+        const labelSpan = document.createElement("span");
+        labelSpan.className = "truncate";
+        labelSpan.textContent = label;
+        item.appendChild(labelSpan);
+        if (active) {
+          const check = document.createElement("span");
+          check.className = "shrink-0 text-xs";
+          check.setAttribute("aria-hidden", "true");
+          check.textContent = "✓";
+          item.appendChild(check);
+        }
+        item.addEventListener("click", (e) => {
           e.stopPropagation();
           srcBtn.click?.();
           syncMobileQualityOptions();
           closeMobileSheet();
         });
-        optionsEl.appendChild(pill);
+        optionsEl.appendChild(item);
       });
       return true;
     }
@@ -4050,6 +4074,27 @@
         : [];
     }
 
+    function setMobileSettingsView(view) {
+      const showOther = view === "other";
+      if (mobileSettingsMainPane) {
+        mobileSettingsMainPane.classList.toggle("hidden", showOther);
+        mobileSettingsMainPane.classList.toggle("flex", !showOther);
+      }
+      if (mobileSettingsOtherPane) {
+        mobileSettingsOtherPane.classList.toggle("hidden", !showOther);
+        mobileSettingsOtherPane.classList.toggle("flex", showOther);
+      }
+      if (mobileSettingsBack) {
+        mobileSettingsBack.classList.toggle("hidden", !showOther);
+        mobileSettingsBack.classList.toggle("inline-flex", showOther);
+      }
+      if (mobileSheetMode === "settings") {
+        const label = showOther ? I18n.t("Other settings") : I18n.t("Player Controls");
+        if (mobileSheetTitle) mobileSheetTitle.textContent = label;
+        mobileSheet?.setAttribute("aria-label", label);
+      }
+    }
+
     function openMobileSheet(modeOrOpts) {
       if (!mobileSheet) return;
       const sheetOpts = modeOrOpts && typeof modeOrOpts === "object" ? modeOrOpts : null;
@@ -4072,6 +4117,12 @@
       const sheetLabel = isCap ? I18n.t("Captions") : I18n.t("Player Controls");
       if (mobileSheetTitle) mobileSheetTitle.textContent = sheetLabel;
       mobileSheet.setAttribute("aria-label", sheetLabel);
+      if (!isCap) {
+        setMobileSettingsView("main");
+      } else if (mobileSettingsBack) {
+        mobileSettingsBack.classList.add("hidden");
+        mobileSettingsBack.classList.remove("inline-flex");
+      }
       if (mobileSheetSettings) {
         mobileSheetSettings.classList.toggle("hidden", isCap);
         mobileSheetSettings.classList.toggle("flex", !isCap);
@@ -4149,6 +4200,7 @@
       setMobileChaptersExpanded(false);
       [
         [mobileQualityRow, mobileQualityOptions, mobileQualityChevron],
+        [mobileSpeedRow, mobileSpeedPanel, mobileSpeedChevron],
         [mobileCodecRow, mobileCodecOptions, mobileCodecChevron],
         [mobileAudioRow, mobileAudioOptions, mobileAudioChevron],
         [mobileLoopRow, mobileLoopPanel, mobileLoopChevron],
@@ -5018,7 +5070,10 @@
           { signal }
         );
       };
+      onClick(mobileSettingsBack, () => setMobileSettingsView("main"));
+      onClick(mobileSettingsOtherShortcut, () => setMobileSettingsView("other"));
       bindMobileAccordion(mobileQualityRow, mobileQualityOptions, mobileQualityChevron);
+      bindMobileAccordion(mobileSpeedRow, mobileSpeedPanel, mobileSpeedChevron);
       bindMobileAccordion(mobileCodecRow, mobileCodecOptions, mobileCodecChevron);
       bindMobileAccordion(mobileAudioRow, mobileAudioOptions, mobileAudioChevron);
       bindMobileAccordion(mobileLoopRow, mobileLoopPanel, mobileLoopChevron);
