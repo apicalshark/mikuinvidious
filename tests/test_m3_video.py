@@ -45,7 +45,7 @@ class TestM3Video(unittest.TestCase):
         self.assertNotIn("bg-surface dark:bg-background", html)
         self.assertRegex(
             html,
-            r'id="video-stage"[^>]*>\s*<div class="-mx-4 md:mx-0 bg-surface-container-low text-on-surface md:rounded-3xl rounded-none',
+            r'id="video-stage"[^>]*>\s*<div class="-mx-4 md:mx-0">',
         )
         self.assertRegex(
             html,
@@ -481,7 +481,8 @@ class TestM3Video(unittest.TestCase):
         self.assertIn("data-repeat-btn", rendered_vod)
         self.assertIn("window.media_meta =", rendered_vod)
         stage_vod = rendered_vod.split('id="video-stage"')[1].split('id="player-placeholder-wrapper"')[0]
-        self.assertIn("overflow-hidden", stage_vod)
+        self.assertNotIn("overflow-hidden", stage_vod)
+        self.assertIn("md:rounded-2xl", rendered_vod)
 
         live_ctx = dict(ctx, is_audio=False, is_live=True)
         rendered_live = template.render(**live_ctx)

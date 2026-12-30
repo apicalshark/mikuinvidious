@@ -891,7 +891,7 @@ window.MikuPlayerUI.setVideoTracks([{{ id: "video_80_7", qn: "80", label: "1080p
 assert.strictEqual(videoOpts.children[0].dataset.videoRepId, "auto");
 assert.ok(videoOpts.children[0].children.some((c) => c.textContent === "Auto"));
 assert.strictEqual(mobileQList.children.length, 2);
-assert.strictEqual(mobileQList.children[0].textContent, "Auto");
+assert.ok(mobileQList.children[0].children.some((c) => c.textContent === "Auto"));
 window.MikuPlayerUI.destroy();
 """
         self._run_node(script)

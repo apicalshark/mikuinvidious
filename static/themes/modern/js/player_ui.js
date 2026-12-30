@@ -132,7 +132,6 @@
   const DANMAKU_SIZES = dmSettingsApi.SIZES;
   const DANMAKU_SPEEDS = dmSettingsApi.SPEEDS;
   const DEFAULT_DANMAKU_SIZE_KEY = dmSettingsApi.DEFAULT_SIZE_KEY;
-  const danmakuFontBaselines = new WeakMap();
   const danmakuListeners = new Set();
   let cachedDanmakuSettings = null;
 
@@ -279,22 +278,7 @@
   }
 
   function applyDanmakuContainerStyle(cfg, containerEl, options) {
-    const el = containerEl || document.getElementById("danmaku-container");
-    if (!el || !el.style) return;
-    const nextOpacity = String(cfg.opacity / 100);
-    if (el.style.opacity !== nextOpacity) {
-      el.style.opacity = nextOpacity;
-    }
-    if (!options?.opacityOnly) {
-      const nextHeight = cfg.area + "%";
-      if (el.style.height !== nextHeight) {
-        el.style.height = nextHeight;
-      }
-      const nextFontStyle = cfg.fontStyle || dmSettingsApi.DEFAULT_FONT_STYLE || "modern";
-      if (el.dataset && el.dataset.danmakuFontStyle !== nextFontStyle) {
-        el.dataset.danmakuFontStyle = nextFontStyle;
-      }
-    }
+    dmSettingsApi.applyContainerStyle(cfg, containerEl, options);
   }
 
   function updateDanmakuSettings(patch, reason, options) {
@@ -351,52 +335,8 @@
     return DANMAKU_SPEEDS[key] || DANMAKU_SPEEDS.normal;
   }
 
-  function isWhiteDanmakuColor(color) {
-    if (!color || typeof color !== "string") return true;
-    const normalized = color.trim().toLowerCase().replace(/\s+/g, "");
-    return (
-      normalized === "" ||
-      normalized === "#fff" ||
-      normalized === "#ffffff" ||
-      normalized === "white" ||
-      normalized === "rgb(255,255,255)"
-    );
-  }
-
   function shouldShowDanmakuComment(comment, settings) {
-    if (!comment || typeof comment !== "object") return false;
-    const cfg = settings || getDanmakuSettings();
-    const types = cfg.types || {};
-    const rawMode = typeof comment.mode === "string" ? comment.mode : "rtl";
-    const mode = /^(ltr|top|bottom)$/i.test(rawMode) ? rawMode.toLowerCase() : "rtl";
-    if ((mode === "rtl" || mode === "ltr") && types.scrolling === false) return false;
-    if (mode === "top" && types.top === false) return false;
-    if (mode === "bottom" && types.bottom === false) return false;
-    if (types.colored === false) {
-      const style = comment.style && typeof comment.style === "object" ? comment.style : null;
-      const color = (style && (style.color || style.fillStyle)) || "#ffffff";
-      if (!isWhiteDanmakuColor(color)) return false;
-    }
-    const keywordsLower = Array.isArray(cfg.keywordsLower) ? cfg.keywordsLower : null;
-    if (keywordsLower) {
-      if (keywordsLower.length > 0) {
-        const textLower = String(comment.text || "").toLowerCase();
-        for (let i = 0; i < keywordsLower.length; i++) {
-          const kw = keywordsLower[i];
-          if (kw && textLower.includes(kw)) return false;
-        }
-      }
-    } else {
-      const keywords = Array.isArray(cfg.keywords) ? cfg.keywords : [];
-      if (keywords.length > 0) {
-        const textLower = String(comment.text || "").toLowerCase();
-        for (let i = 0; i < keywords.length; i++) {
-          const kw = keywords[i];
-          if (kw && textLower.includes(kw.toLowerCase())) return false;
-        }
-      }
-    }
-    return true;
+    return dmSettingsApi.shouldShowComment(comment, settings || getDanmakuSettings());
   }
 
   function getStoredDanmakuSizeEntry() {
@@ -421,148 +361,19 @@
     return entry.scale;
   }
 
-  function scaleDanmakuComment(c, scale, isRunning) {
-    const style = c?.style;
-    if (!style || typeof style !== "object") return false;
-    let baseline = danmakuFontBaselines.get(style);
-    if (!baseline) {
-      if (scale === 1) return false;
-      const parsed = parseFloat(style.fontSize);
-      baseline = {
-        size: Number.isFinite(parsed) && parsed > 0 ? parsed : 25,
-        fontSize: style.fontSize,
-        font: style.font,
-      };
-      danmakuFontBaselines.set(style, baseline);
-    }
-    if (scale === 1) {
-      if (baseline.fontSize === undefined) delete style.fontSize;
-      else style.fontSize = baseline.fontSize;
-      if (baseline.font === undefined) delete style.font;
-      else style.font = baseline.font;
-    } else {
-      const px = Math.max(12, Math.round(baseline.size * scale)) + "px";
-      style.fontSize = px;
-      style.font =
-        typeof baseline.font === "string" && baseline.font
-          ? baseline.font.replace(/\d+(?:\.\d+)?px/, px)
-          : px + " sans-serif";
-    }
-    if (c.node && c.node.style) {
-      if (c.style.font) c.node.style.font = c.style.font;
-      if (c.style.fontSize) c.node.style.fontSize = c.style.fontSize;
-    }
-    if (isRunning) {
-      return Boolean(c.node);
-    }
-    delete c.width;
-    delete c.height;
-    return false;
-  }
-
   function applyDanmakuScaleToInstance(dm) {
-    const target = dm || window.dm;
-    const scale = getDanmakuScale();
-    if (!target) return scale;
-    const runningList = Array.isArray(target._?.runningList) ? target._.runningList : [];
-    const runningSet = new Set(runningList);
-    const runningToMeasure = [];
-    if (Array.isArray(target.comments)) {
-      for (let i = 0; i < target.comments.length; i++) {
-        const c = target.comments[i];
-        if (scaleDanmakuComment(c, scale, runningSet.has(c))) {
-          runningToMeasure.push(c);
-        }
-      }
-    }
-    for (let i = 0; i < runningToMeasure.length; i++) {
-      const c = runningToMeasure[i];
-      const nextW = c.node.offsetWidth;
-      const nextH = c.node.offsetHeight;
-      if (nextW > 0) c.width = nextW;
-      if (nextH > 0) c.height = nextH;
-    }
-    if (!target._mikuEmitWrapped && typeof target.emit === "function") {
-      const origEmit = target.emit;
-      target.emit = function (obj) {
-        if (obj && typeof obj === "object") {
-          if (!shouldShowDanmakuComment(obj, getDanmakuSettings())) {
-            return this;
-          }
-          scaleDanmakuComment(obj, getDanmakuScale(), false);
-        }
-        return origEmit.call(this, obj);
-      };
-      target._mikuEmitWrapped = true;
-    }
-    return scale;
+    return dmSettingsApi.applyScaleToInstance(dm, getDanmakuScale, getDanmakuSettings);
   }
 
   function applyDanmakuPreferencesToInstance(dm, settings, reason, options) {
-    const target = dm || window.dm;
-    const cfg = settings || getDanmakuSettings();
-    if (!options?.skipContainerStyle) {
-      applyDanmakuContainerStyle(cfg, target && target._ && target._.container);
-    }
-    if (!target) return cfg;
-
-    if (typeof target.speed === "number" || target._) {
-      target.speed = getDanmakuSpeedPx(cfg.speed);
-    }
-
-    const shouldRefilter =
-      !reason || reason === "filter" || reason === "reset" || reason === "storage";
-    const shouldScale =
-      reason !== "opacity" && reason !== "speed" && reason !== "area" && reason !== "enabled";
-    const shouldResize =
-      reason !== "mount" && reason !== "opacity" && reason !== "speed" && reason !== "enabled";
-
-    if (shouldRefilter && Array.isArray(target.comments)) {
-      if (!Array.isArray(target._mikuAllComments)) {
-        target._mikuAllComments = target.comments.slice();
-      }
-      const filtered = target._mikuAllComments.filter((c) => shouldShowDanmakuComment(c, cfg));
-      target.comments.length = 0;
-      for (let i = 0; i < filtered.length; i++) {
-        target.comments.push(filtered[i]);
-      }
-      const media = target.media || (target._ && target._.media);
-      if (target._ && media && typeof media.currentTime === "number") {
-        const now = media.currentTime;
-        let lo = 0;
-        let hi = target.comments.length;
-        while (lo < hi) {
-          const mid = (lo + hi) >> 1;
-          const tVal =
-            typeof target.comments[mid]?.time === "number" ? target.comments[mid].time : 0;
-          if (tVal < now) lo = mid + 1;
-          else hi = mid;
-        }
-        target._.position = lo;
-      }
-    }
-
-    if (shouldRefilter && target._ && Array.isArray(target._.runningList)) {
-      for (let i = target._.runningList.length - 1; i >= 0; i--) {
-        const c = target._.runningList[i];
-        if (!shouldShowDanmakuComment(c, cfg)) {
-          if (c.node && c.node.parentNode) {
-            c.node.parentNode.removeChild(c.node);
-          }
-          target._.runningList.splice(i, 1);
-        }
-      }
-    }
-
-    if (shouldScale) {
-      applyDanmakuScaleToInstance(target);
-    }
-    if (shouldResize && typeof target.resize === "function") {
-      try {
-        target.resize();
-      } catch {}
-    }
-    return cfg;
+    return dmSettingsApi.applyPreferencesToInstance(
+      dm,
+      settings || getDanmakuSettings(),
+      reason,
+      options,
+      getDanmakuScale,
+      getDanmakuSettings
+    );
   }
 
   function blocksPlayerShortcut(event) {
