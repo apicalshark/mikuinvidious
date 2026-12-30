@@ -71,6 +71,28 @@ class TestCdnProtocolValidation(unittest.IsolatedAsyncioTestCase):
         await conn.send_request()
         writer.write.assert_called_once()
 
+    async def test_send_request_formats_host_header_with_ports_and_ipv6_brackets(self):
+        cases = [
+            ("https://cdn.example.com/v.m4s", None, "cdn.example.com"),
+            ("https://cdn.example.com:443/v.m4s", None, "cdn.example.com"),
+            ("http://cdn.example.com/v.m4s", None, "cdn.example.com"),
+            ("http://cdn.example.com:80/v.m4s", None, "cdn.example.com"),
+            ("https://mcdn.example.com:4480/v.m4s", None, "mcdn.example.com:4480"),
+            ("http://127.0.0.1:18080/v.m4s", None, "127.0.0.1:18080"),
+            ("https://[2001:db8::1]/v.m4s", None, "[2001:db8::1]"),
+            ("http://[::1]/v.m4s", None, "[::1]"),
+            ("https://[::1]:4483/v.m4s", None, "[::1]:4483"),
+            ("http://[::1]:8080/v.m4s", None, "[::1]:8080"),
+            ("https://mcdn.example.com:4480/v.m4s", {"Host": "override.example:9999"}, "override.example:9999"),
+        ]
+        for url, headers, expected_host in cases:
+            with self.subTest(url=url, headers=headers):
+                conn, writer = _make_connected_conn(url, headers=headers)
+                await conn.send_request()
+                writer.write.assert_called_once()
+                raw = writer.write.call_args.args[0].decode("ascii")
+                self.assertIn(f"\r\nhost: {expected_host}\r\n", raw)
+
     async def test_http_connect_tunnel_rejects_control_chars_and_whitespace(self):
         writer = MagicMock()
         writer.write = MagicMock()

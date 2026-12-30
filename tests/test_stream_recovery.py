@@ -2467,6 +2467,189 @@ function runCase(mode) {{
 """
         assert_node_script(self, script)
 
+    def test_vod_quality_bfcache_teardown_clears_listener_and_reinit_stops_buffer_controller(self):
+        script = _build_harness(
+            """
+win.is_live = false;
+win.is_dash = false;
+win.is_audio = false;
+win.current_vid = "BV1vodbf1";
+win.idx = 0;
+win.supported_src = [
+  { quality: 80, new_description: "1080P", ext: ".mp4" },
+  { quality: 64, new_description: "720P", ext: ".mp4" },
+];
+let capturedOnSelect = null;
+win.MikuPlayerUI = {
+  mount() {},
+  setupVodMenu(opts) {
+    capturedOnSelect = opts.onSelectVideo;
+  },
+};
+
+let playCalls = 0;
+video.play = () => {
+  playCalls += 1;
+  return Promise.resolve();
+};
+video.src = "/proxy/video/BV1vodbf1_0_64.mp4";
+video.currentTime = 77;
+video.paused = false;
+
+win.initMikuPlayer();
+assert(typeof capturedOnSelect === "function", "expected onSelectVideo");
+const firstController = win.vodBufferController;
+assert(firstController !== null, "expected VodBufferController on init");
+assert(intervals.filter((i) => !i.cleared).length === 1, "expected 1 active buffer interval");
+
+// Re-initializing without teardown must stop the previous VodBufferController interval
+win.initMikuPlayer();
+assert(intervals.filter((i) => !i.cleared).length === 1, "re-init must stop old VodBufferController interval");
+assert(win.vodBufferController !== firstController, "expected fresh VodBufferController");
+
+// Trigger quality switch, then fire bfcache teardown before loadedmetadata arrives
+video.currentTime = 88;
+capturedOnSelect({ quality: 80, new_description: "1080P", ext: ".mp4" });
+win.teardownMikuPlayerForBfcache();
+
+// Late loadedmetadata after teardown must NOT seek or play
+video.currentTime = 0;
+playCalls = 0;
+video.dispatchEvent(new Event("loadedmetadata"));
+assert(video.currentTime === 0, "stale quality loadedmetadata must not overwrite currentTime after teardown");
+assert(playCalls === 0, "stale quality loadedmetadata must not call play() after teardown");
+"""
+        )
+        assert_node_script(self, script)
+
+    def test_native_recovery_cancelled_on_bfcache_teardown_and_abort_timer_cleared(self):
+        script = _build_harness(
+            """
+win.is_live = false;
+win.is_dash = false;
+win.is_audio = false;
+win.current_vid = "BV1natbf1";
+video.src = "/proxy/video/BV1natbf1_0_64.mp4";
+video.currentTime = 33;
+video.removeAttribute = (name) => {
+  if (name === "src") video.src = "";
+};
+let loadCalls = 0;
+let playCalls = 0;
+video.load = () => {
+  loadCalls += 1;
+};
+video.play = () => {
+  playCalls += 1;
+  return Promise.resolve();
+};
+
+const exported = vm.runInContext("({ triggerNativeRecovery, abortVideoLoad })", ctx);
+
+(async () => {
+  // 1. abortVideoLoad clears its 400ms fallback timer when emptied fires early
+  video.src = "/proxy/video/BV1natbf1_0_64.mp4";
+  const abortPromise = exported.abortVideoLoad(video);
+  assert(activeTimers().length === 1, "expected 400ms fallback timer in abortVideoLoad");
+  video.dispatchEvent(new Event("emptied"));
+  await abortPromise;
+  assert(activeTimers().length === 0, "emptied event must clear 400ms fallback timer");
+
+  // 2. triggerNativeRecovery cancelled during abortVideoLoad by bfcache teardown
+  video.src = "/proxy/video/BV1natbf1_0_64.mp4";
+  loadCalls = 0;
+  playCalls = 0;
+  const recPromise = exported.triggerNativeRecovery(video);
+  assert(win.isNativeRecovering === true, "expected isNativeRecovering true");
+  win.teardownMikuPlayerForBfcache();
+  assert(win.isNativeRecovering === false, "teardown must clear isNativeRecovering");
+  // Resolve abortVideoLoad via emptied
+  video.dispatchEvent(new Event("emptied"));
+  await recPromise;
+  assert(activeTimers().length === 0, "teardown must leave zero active recovery timers");
+  assert(loadCalls === 1, "cancelled recovery must not call video.load() a second time after abort");
+  assert(playCalls === 0, "cancelled recovery must not call play()");
+  assert(container.querySelector("[data-native-retry-overlay]") === null, "cancelled recovery must not mount retry overlay");
+
+  // 3. triggerNativeRecovery cancelled while waiting for loadedmetadata clears 15s timer and ignores late events
+  win._mikuBfcacheHidden = false;
+  win.lastNativeRecoveryTime = 0;
+  video.src = "/proxy/video/BV1natbf1_0_64.mp4";
+  const rec2 = exported.triggerNativeRecovery(video);
+  video.dispatchEvent(new Event("emptied"));
+  await rec2;
+  assert(activeTimers().length === 1, "expected 15s metadata timer");
+  win.teardownMikuPlayerForBfcache();
+  assert(activeTimers().length === 0, "teardown must clear 15s metadata timer");
+  video.dispatchEvent(new Event("loadedmetadata"));
+  assert(playCalls === 0, "late loadedmetadata after teardown must be ignored");
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+"""
+        )
+        assert_node_script(self, script)
+
+    def test_setup_live_player_resets_lock_on_throw_and_cleans_native_hls_listener(self):
+        script = _build_harness(
+            """
+win.is_live = true;
+win.live_format = "hls";
+win.current_vid = "99999";
+win.supported_src = [
+  { quality: 10000, new_description: "1080p", url: "/proxy/live/99999_10000.m3u8" },
+];
+const exported = vm.runInContext("({ setupLivePlayer, mountLiveHlsPlayer })", ctx);
+
+// 1. Throwing destroy() on stale players must not wedge window.isSettingUp
+win._mikuHlsRecovery = { destroy() { throw new Error("recovery boom"); } };
+win.hls = { destroy() { throw new Error("hls boom"); } };
+win.liveManager = { destroy() { throw new Error("live boom"); } };
+exported.setupLivePlayer(video);
+assert(win.isSettingUp === false, "setupLivePlayer must reset isSettingUp even when destroy() throws");
+assert(win._mikuHlsRecovery !== null || win.hls !== null, "new HLS player should mount after stale destroy throws");
+
+// 2. Throwing mount must still release window.isSettingUp via finally
+const origHls = ctx.Hls;
+ctx.Hls = class BrokenHls {
+  static isSupported() { return true; }
+  constructor() { throw new Error("ctor boom"); }
+};
+let threw = false;
+try {
+  exported.setupLivePlayer(video);
+} catch {
+  threw = true;
+}
+assert(threw === true, "expected ctor error to propagate");
+assert(win.isSettingUp === false, "finally must reset isSettingUp when mount throws");
+
+// 3. Native HLS (Safari) deduplicates loadedmetadata listener and clears it on bfcache teardown
+ctx.Hls = class UnsupportedHls {
+  static isSupported() { return false; }
+};
+video.canPlayType = (mime) => (mime === "application/vnd.apple.mpegurl" ? "maybe" : "");
+let playCount = 0;
+video.play = () => {
+  playCount += 1;
+  return Promise.resolve();
+};
+exported.mountLiveHlsPlayer(video, "/proxy/live/99999_10000?format=hls");
+exported.mountLiveHlsPlayer(video, "/proxy/live/99999_10000?format=hls");
+video.dispatchEvent(new Event("loadedmetadata"));
+assert(playCount === 1, "repeated native HLS mounts must only fire play() once, got " + playCount);
+
+// Mounting again then tearing down for bfcache must remove pending loadedmetadata listener
+exported.mountLiveHlsPlayer(video, "/proxy/live/99999_10000?format=hls");
+win.teardownMikuPlayerForBfcache();
+video.dispatchEvent(new Event("loadedmetadata"));
+assert(playCount === 1, "teardown must clear pending native HLS loadedmetadata listener, got " + playCount);
+ctx.Hls = origHls;
+"""
+        )
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()

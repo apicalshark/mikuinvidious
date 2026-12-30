@@ -2224,3 +2224,87 @@ class VideoMetadataValidationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("#autoplay-unlock-btn:hover {", css)
         self.assertIn('[data-audio-mode="true"] #autoplay-unlock-btn {', css)
         self.assertIn('.dark [data-audio-mode="true"] #autoplay-unlock-btn {', css)
+
+
+class TestDateFilterUndefined(unittest.TestCase):
+    def test_date_filter_handles_undefined_bool_and_invalid_inputs(self):
+        from jinja2 import ChainableUndefined, StrictUndefined, Undefined
+        from miku.app import app
+
+        date_flt = app.jinja_env.filters["date"]
+        for val in (
+            Undefined(name="pubdate"),
+            StrictUndefined(name="pubdate"),
+            ChainableUndefined(name="pubdate"),
+            True,
+            False,
+            None,
+            "",
+            0,
+            "not-a-ts",
+            float("inf"),
+            float("nan"),
+        ):
+            with self.subTest(val=val):
+                self.assertEqual(date_flt(val), "")
+
+        self.assertRegex(date_flt(1600000000), r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$")
+
+    def test_video_and_read_templates_render_without_pubdate_or_publish_time(self):
+        from miku.app import app
+
+        helper = TestM3Video()
+        helper.setUp()
+        helper.env.filters["date"] = app.jinja_env.filters["date"]
+
+        video_tpl = helper.env.get_template("themes/modern/video.html")
+        video_html = video_tpl.render(
+            vid="BV1missingdate",
+            vinfo={
+                "bvid": "BV1missingdate",
+                "title": "No Pubdate Video",
+                "pic": "",
+                "desc": "Desc",
+                "tid": 1,
+                "tname": "Music",
+                "stat": {"view": 10, "like": 1, "coin": 0, "favorite": 0, "share": 0},
+                "owner": {"mid": 1, "name": "Up", "face": ""},
+            },
+            vset=[{"page": 1, "part": "P1"}],
+            idx=0,
+            is_live=False,
+            is_audio=False,
+            is_progressive_audio=False,
+            supported_src=[],
+            vtags=[],
+            vrelated=[],
+            ato=False,
+            site_allow_download=False,
+            csrf_token="tok",
+            asset_version="1",
+            i18n_catalog={},
+            locale="en",
+            csp_nonce="nonce",
+            vcomments={"page": {"count": 0}, "replies": []},
+        )
+        self.assertIn("No Pubdate Video", video_html)
+
+        read_tpl = helper.env.get_template("themes/modern/read.html")
+        read_html = read_tpl.render(
+            cvid=12345,
+            arinfo={
+                "title": "No Publish Time Article",
+                "author": {"mid": 1, "name": "Author", "face": ""},
+                "stats": {"view": 5, "like": 1, "reply": 0},
+                "banner_url": "",
+                "image_urls": [],
+            },
+            article_content="<p>Hello</p>",
+            arcomments={"page": {"count": 0}, "replies": []},
+            csrf_token="tok",
+            asset_version="1",
+            i18n_catalog={},
+            locale="en",
+            csp_nonce="nonce",
+        )
+        self.assertIn("No Publish Time Article", read_html)

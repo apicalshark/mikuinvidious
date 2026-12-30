@@ -686,6 +686,34 @@ class BangumiNullFieldTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([ep["ep_id"] for ep in sections[0]["episodes"]], [1002, 1001])
         self.assertEqual([ep["ep_id"] for ep in sections[1]["episodes"]], [2001])
 
+    async def test_bangumi_index_handles_non_string_cover_and_non_dict_entries(self):
+        payload = {
+            "list": [
+                None,
+                "bad-entry",
+                123,
+                {"season_id": 1001, "title": "Non-String Cover", "cover": ["not-a-string"]},
+                {"season_id": 1002, "title": "Valid Show", "cover": "http://i0.hdslb.com/bfs/bangumi/ok.jpg"},
+            ],
+            "has_next": 0,
+        }
+        client = miku.app.app.test_client()
+        with patch.object(views_bangumi, "cached_singleflight_load", AsyncMock(return_value=(payload, False))):
+            resp = await client.get("/bangumi/")
+            body = await resp.get_data(as_text=True)
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("Non-String Cover", body)
+        self.assertIn("Valid Show", body)
+        self.assertNotIn("/bangumi/view/None", body)
+
+        meta = views_bangumi._meta_from_season({"title": "Show", "cover": ["bad"]})
+        self.assertEqual(meta["cover"], "")
+        merged = views_bangumi._merge_legacy_meta(meta, {"cover": "http://i0.hdslb.com/bfs/bangumi/legacy.jpg"})
+        self.assertEqual(merged["cover"], "https://i0.hdslb.com/bfs/bangumi/legacy.jpg")
+        merged_bad = views_bangumi._merge_legacy_meta({"title": "Show", "cover": ""}, {"cover": {"bad": 1}})
+        self.assertEqual(merged_bad["cover"], "")
+
 
 if __name__ == "__main__":
     unittest.main()

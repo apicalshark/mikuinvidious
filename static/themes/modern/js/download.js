@@ -1440,14 +1440,16 @@
   }
 
   async function pollStatus() {
-    if (!active || active.terminal) return;
+    if (!active || active.terminal || active.cancelled) return;
     var current = active;
     var jobId = current.jobId;
     try {
       var resp = await fetch("/download/status/" + encodeURIComponent(jobId), {
         credentials: "same-origin",
       });
-      if (active !== current || active.jobId !== jobId) return;
+      if (active !== current || active.jobId !== jobId || current.cancelled || current.terminal) {
+        return;
+      }
       if (resp.status === 404) {
         current.terminal = true;
         render({ state: "error", error: I18n.t("Task expired, please download again") });
@@ -1455,7 +1457,9 @@
       }
       if (!resp.ok) throw new Error("HTTP " + resp.status);
       var st = await resp.json();
-      if (active !== current || active.jobId !== jobId) return;
+      if (active !== current || active.jobId !== jobId || current.cancelled || current.terminal) {
+        return;
+      }
       current.failures = 0;
       render(st);
       if (st.state === "ready" || st.state === "error" || st.state === "cancelled") {
@@ -1464,7 +1468,9 @@
         return;
       }
     } catch {
-      if (active !== current || active.jobId !== jobId) return;
+      if (active !== current || active.jobId !== jobId || current.cancelled || current.terminal) {
+        return;
+      }
       current.failures += 1;
       if (current.failures >= MAX_POLL_FAILURES) {
         current.terminal = true;
@@ -1472,7 +1478,9 @@
         return;
       }
     }
-    if (active !== current || active.jobId !== jobId) return;
+    if (active !== current || active.jobId !== jobId || current.cancelled || current.terminal) {
+      return;
+    }
     current.timer = setTimeout(pollStatus, POLL_MS);
   }
 
@@ -1531,12 +1539,29 @@
   }
 
   function onPageHide() {
-    if (active && !active.terminal && active.jobId) {
+    if (!active || active.terminal) return;
+    var current = active;
+    var jobId = current.jobId;
+    stopPolling();
+    current.cancelled = true;
+    current.terminal = true;
+    if (current.abortController && typeof current.abortController.abort === "function") {
       try {
-        navigator.sendBeacon("/download/cancel/" + encodeURIComponent(active.jobId));
+        current.abortController.abort();
       } catch (err) {
         void err;
       }
+    }
+    if (jobId) {
+      try {
+        navigator.sendBeacon("/download/cancel/" + encodeURIComponent(jobId));
+      } catch (err) {
+        void err;
+      }
+    }
+    setDownloadButtonStatus(null);
+    if (sheet && !sheet.backdrop.classList.contains("hidden")) {
+      hideDialog();
     }
   }
 

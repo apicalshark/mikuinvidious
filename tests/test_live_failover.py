@@ -1688,5 +1688,206 @@ class TestLiveProxyAndVodMirrorFailover(unittest.IsolatedAsyncioTestCase):
         self.assertLess(elapsed2, 0.22)
 
 
+def _make_flv_tag(tag_type: int, payload: bytes, timestamp: int = 0) -> bytes:
+    ts_lo = timestamp & 0xFFFFFF
+    ts_hi = (timestamp >> 24) & 0xFF
+    header = (
+        bytes([tag_type])
+        + len(payload).to_bytes(3, "big")
+        + ts_lo.to_bytes(3, "big")
+        + bytes([ts_hi])
+        + b"\x00\x00\x00"
+    )
+    return header + payload + (11 + len(payload)).to_bytes(4, "big")
+
+
+def _parse_and_validate_flv(raw: bytes) -> list[tuple[int, int, bytes]]:
+    if len(raw) < 13 or raw[:3] != b"FLV":
+        raise AssertionError(f"Invalid FLV header: {raw[:13]!r}")
+    data_offset = int.from_bytes(raw[5:9], "big")
+    pos = data_offset + 4
+    tags: list[tuple[int, int, bytes]] = []
+    while pos < len(raw):
+        if pos + 11 > len(raw):
+            raise AssertionError(f"Truncated FLV tag header at offset {pos}")
+        tag_type = raw[pos]
+        if tag_type not in (0x08, 0x09, 0x12):
+            raise AssertionError(f"Corrupt FLV tag_type=0x{tag_type:02x} at offset {pos}")
+        data_size = int.from_bytes(raw[pos + 1 : pos + 4], "big")
+        ts = int.from_bytes(raw[pos + 4 : pos + 7], "big") | (raw[pos + 7] << 24)
+        end = pos + 11 + data_size + 4
+        if end > len(raw):
+            raise AssertionError(f"Truncated FLV tag payload at offset {pos} (size={data_size})")
+        prev_size = int.from_bytes(raw[pos + 11 + data_size : end], "big")
+        if prev_size != 11 + data_size:
+            raise AssertionError(f"PreviousTagSize mismatch at offset {pos}: got {prev_size}, want {11 + data_size}")
+        tags.append((tag_type, ts, raw[pos + 11 : pos + 11 + data_size]))
+        pos = end
+    return tags
+
+
+class TestLiveFlvFraming(unittest.IsolatedAsyncioTestCase):
+    @staticmethod
+    def _build_synthetic_flv(gop_count: int = 3, inter_per_gop: int = 4) -> bytes:
+        flv_hdr = b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"
+        meta = _make_flv_tag(0x12, b"\x02\x00\x0aonMetaData\x08\x00\x00\x00\x00\x00\x00\x09", 0)
+        vseq = _make_flv_tag(0x09, b"\x17\x00\x00\x00\x00\x01\x42\x00\x1e", 0)
+        aseq = _make_flv_tag(0x08, b"\xaf\x00\x12\x10", 0)
+        parts = [flv_hdr, meta, vseq, aseq]
+        ts = 0
+        for gop in range(gop_count):
+            parts.append(_make_flv_tag(0x09, b"\x17\x01\x00\x00\x00" + bytes([gop]) * 40, ts))
+            ts += 33
+            for idx in range(inter_per_gop):
+                parts.append(_make_flv_tag(0x09, b"\x27\x01\x00\x00\x00" + bytes([idx]) * 30, ts))
+                parts.append(_make_flv_tag(0x08, b"\xaf\x01" + bytes([idx]) * 20, ts))
+                ts += 33
+        return b"".join(parts)
+
+    async def test_arbitrary_73_byte_chunks_valid_for_initial_and_late_joiners(self):
+        from miku.media.live_manager import LiveStream
+
+        raw = self._build_synthetic_flv(gop_count=4, inter_per_gop=5)
+        slices = [raw[i : i + 73] for i in range(0, len(raw), 73)]
+
+        stream = LiveStream("https://d1--ov-gotcha207.bilivideo.com/live/framing.flv", {}, {})
+        q_initial = stream.add_client("initial")
+        q_early_late = None
+        q_post_rollover = None
+
+        for idx, sl in enumerate(slices):
+            units = stream._ingest_upstream_chunk(sl)
+            for u in units:
+                stream._broadcast_unit(u)
+            if idx == len(slices) // 3 and q_early_late is None:
+                q_early_late = stream.add_client("early-late")
+            if idx == (2 * len(slices)) // 3 and q_post_rollover is None:
+                q_post_rollover = stream.add_client("post-rollover")
+
+        def _drain(q: asyncio.Queue) -> bytes:
+            out = []
+            while not q.empty():
+                item = q.get_nowait()
+                if item is not None:
+                    out.append(item)
+            return b"".join(out)
+
+        for label, q in (("initial", q_initial), ("early_late", q_early_late), ("post_rollover", q_post_rollover)):
+            with self.subTest(client=label):
+                data = _drain(q)
+                tags = _parse_and_validate_flv(data)
+                self.assertEqual(data.count(b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"), 1)
+                self.assertGreater(len(tags), 3)
+                if label != "initial":
+                    first_media_video = next(
+                        (p for t, _ts, p in tags if t == 0x09 and not LiveStream._is_video_seq_header(p)),
+                        None,
+                    )
+                    self.assertIsNotNone(first_media_video)
+                    self.assertTrue(LiveStream._is_video_keyframe(first_media_video))
+
+    async def test_slow_client_overflow_recovery_stays_tag_aligned(self):
+        from miku.media.live_manager import LiveStream
+
+        raw = self._build_synthetic_flv(gop_count=3, inter_per_gop=3)
+        slices = [raw[i : i + 73] for i in range(0, len(raw), 73)]
+
+        stream = LiveStream("https://d1--ov-gotcha207.bilivideo.com/live/overflow.flv", {}, {})
+        q_slow: asyncio.Queue = asyncio.Queue(maxsize=12)
+        stream.clients["slow"] = q_slow
+        stream._client_prev_qsize["slow"] = 0
+
+        received = bytearray()
+        overflow_triggered = False
+        for sl in slices:
+            units = stream._ingest_upstream_chunk(sl)
+            for u in units:
+                if not received and q_slow.qsize() >= 1:
+                    received.extend(q_slow.get_nowait())
+                stream._broadcast_unit(u)
+                if stream._client_overflows.get("slow", 0) > 0:
+                    overflow_triggered = True
+                    while not q_slow.empty():
+                        item = q_slow.get_nowait()
+                        if item is not None:
+                            received.extend(item)
+
+        while not q_slow.empty():
+            item = q_slow.get_nowait()
+            if item is not None:
+                received.extend(item)
+
+        self.assertTrue(overflow_triggered)
+        self.assertEqual(bytes(received).count(b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"), 1)
+        tags = _parse_and_validate_flv(bytes(received))
+        self.assertGreater(len(tags), 3)
+
+    async def test_keepalive_timeout_emits_aligned_script_tag_only_after_headers(self):
+        from miku.app import app
+        from miku.media import proxy as media_proxy
+        from miku.media.live_manager import LiveStream
+
+        primary = "https://d1--ov-gotcha207.bilivideo.com/live/ka.flv"
+        raw = self._build_synthetic_flv(gop_count=1, inter_per_gop=2)
+        stream = LiveStream(primary, {}, {})
+        units = stream._ingest_upstream_chunk(raw)
+        stream.header_ready.set()
+        stream.status_code = 200
+
+        q: asyncio.Queue = asyncio.Queue()
+        for u in units:
+            q.put_nowait(u)
+
+        orig_get = q.get
+        calls = 0
+
+        async def _get_with_pause():
+            nonlocal calls
+            calls += 1
+            if not q.empty():
+                return await orig_get()
+            if calls == len(units) + 1:
+                raise TimeoutError
+            return None
+
+        q.get = _get_with_pause
+
+        redis_map = {
+            "miku_live_flv_100_10000": primary.encode(),
+            "miku_live_flv_100_10000_bak": b"[]",
+        }
+
+        async def _fake_mget(keys):
+            return [redis_map.get(k) for k in keys]
+
+        with (
+            patch.object(media_proxy.appredis, "mget", side_effect=_fake_mget),
+            patch.object(media_proxy, "is_safe_proxy_url", AsyncMock(return_value=True)),
+            patch.object(media_proxy, "_resolve_safe_proxy_ips", AsyncMock(return_value=(True, None, None))),
+            patch.object(media_proxy.TicketManager, "get_ticket", AsyncMock(return_value="tkt")),
+            patch.object(media_proxy.live_manager, "subscribe", AsyncMock(return_value=(stream, q))),
+        ):
+            async with app.test_request_context("/proxy/live/100_10000?format=flv", headers={"X-Real-IP": "10.1.1.2"}):
+                resp = await media_proxy.proxy_main("live/100_10000")
+            async with resp.response as body_stream:
+                body = b"".join([c async for c in aiter(body_stream)])
+
+        self.assertEqual(resp.status_code, 200)
+        tags = _parse_and_validate_flv(body)
+        self.assertEqual(tags[-1], (0x12, 0, b""))
+
+    def test_malformed_oversized_flv_tag_does_not_grow_buffer_unboundedly(self):
+        from miku.media.live_manager import LiveStream
+
+        stream = LiveStream("https://d1--ov-gotcha207.bilivideo.com/live/bad.flv", {}, {})
+        flv_hdr = b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"
+        oversized_tag_hdr = b"\x09" + (LiveStream.MAX_FLV_TAG_BYTES + 100).to_bytes(3, "big") + b"\x00" * 7
+        units = stream._ingest_upstream_chunk(flv_hdr)
+        self.assertEqual(units, [flv_hdr])
+        units2 = stream._ingest_upstream_chunk(oversized_tag_hdr + b"\xaa" * 1024)
+        self.assertEqual(units2, [])
+        self.assertEqual(len(stream._flv_parse_buf), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

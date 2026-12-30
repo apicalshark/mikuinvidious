@@ -871,8 +871,9 @@ async def _failover_dash_conn(
         if shifted is None:
             raise _DashUpstreamError(f"resume range exhausted after {yielded} bytes for {label}")
         headers["range"] = shifted
-    expected = _expected_resume_start(orig_range, yielded) if yielded else None
-    remaining = downstream_total - yielded if downstream_total is not None and yielded else None
+    enforce_resume = bool(yielded) or require_full_coverage
+    expected = _expected_resume_start(orig_range, yielded) if enforce_resume else None
+    remaining = downstream_total - yielded if downstream_total is not None and enforce_resume else None
     if remaining is not None and remaining < 0:
         remaining = 0
     verify_timeout = attempt_timeout or DASH_BODY_IDLE_TIMEOUT
@@ -938,7 +939,7 @@ async def _failover_dash_conn(
                 candidates.remove(shy_url)
         if seen_403_hosts or resp_headers.status_code in (403, 412, 514):
             forbidden_seen = True
-        if yielded:
+        if enforce_resume:
             status = resp_headers.status_code
             used_host = urlparse(used).hostname or ""
             mismatch_log: str | None = None
@@ -960,6 +961,8 @@ async def _failover_dash_conn(
                     continue
                 if expected is None or (start == expected and not verify_tail):
                     _take(used)
+                    if remaining is not None and (expected is None or end is None or end > expected + remaining - 1):
+                        return _ResumedDashConn(conn, 0, remaining), used, resp_headers
                     return conn, used, resp_headers
                 if start is not None and end is not None and expected is not None and start < expected <= end:
                     skip = expected - start
@@ -1019,7 +1022,34 @@ async def _failover_dash_conn(
                     total = int(str(resp_headers.headers.get("content-length") or "").strip())
                 except TypeError, ValueError:
                     total = None
-                if total is not None and total > expected and expected <= _DASH_SALVAGE_MAX_DISCARD_BYTES:
+                if expected == 0 and not verify_tail:
+                    if (
+                        require_full_coverage
+                        and remaining is not None
+                        and remaining > 0
+                        and total is not None
+                        and total < remaining
+                    ):
+                        mismatch_log = (
+                            f"[DashProxy] {label} {used_host} resume 200 too short "
+                            f"(got {total}, need {remaining}), trying next mirror"
+                        )
+                    else:
+                        _take(used)
+                        if remaining is not None and (total is None or total > remaining):
+                            return _ResumedDashConn(conn, 0, remaining), used, resp_headers
+                        return conn, used, resp_headers
+                elif (
+                    total is not None
+                    and total > expected
+                    and expected <= _DASH_SALVAGE_MAX_DISCARD_BYTES
+                    and not (
+                        require_full_coverage
+                        and remaining is not None
+                        and remaining > 0
+                        and total - expected < remaining
+                    )
+                ):
                     limit = total - expected if remaining is None else min(remaining, total - expected)
                     resumed, err = await _salvage_dash_overlap(
                         conn,
@@ -2006,6 +2036,16 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
                     attempt_base = yielded
                     try:
                         async for chunk in _yield_dash_body(conn, floor_watchdog=(media_type == "video")):
+                            truncated = False
+                            if downstream_total is not None:
+                                budget = downstream_total - yielded
+                                if budget <= 0:
+                                    clean = False
+                                    break
+                                if len(chunk) > budget:
+                                    chunk = chunk[:budget]
+                                    clean = False
+                                    truncated = True
                             yielded += len(chunk)
                             if overlap_cap > 0 and chunk:
                                 if len(chunk) >= overlap_cap:
@@ -2015,6 +2055,8 @@ async def _proxy_dash_impl(vid, idx, media_type, qn, cid):
                                     if len(tail) > overlap_cap:
                                         del tail[: len(tail) - overlap_cap]
                             yield chunk
+                            if truncated:
+                                break
                     except asyncio.CancelledError, GeneratorExit:
                         schedule_discarded_conn_close(asyncio.get_running_loop(), conn)
                         print(f"[DashProxy] {label} {host} client disconnected after {yielded} bytes")

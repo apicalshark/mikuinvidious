@@ -479,6 +479,163 @@ async function clickStartAndCancel() {{
         self.assertIn("overflow-y-auto", sheet_block)
         self.assertIn("custom-scrollbar", sheet_block)
 
+    def test_pagehide_stops_polling_hides_dialog_resets_button_and_prevents_stale_resume(self):
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ MockEl, createMockElement, createMockFragment }} = require({str(DOM_MOCK_PATH)!r});
+
+const doc = new globalThis.EventTarget();
+doc.readyState = "complete";
+doc.body = new MockEl("body");
+doc.documentElement = new MockEl("html");
+doc.createElement = (tag) => createMockElement(tag);
+doc.createElementNS = (_ns, tag) => createMockElement(tag);
+doc.createDocumentFragment = () => createMockFragment();
+doc.getElementById = (id) => doc.body.querySelector("#" + id);
+doc.querySelector = (sel) => doc.body.querySelector(sel);
+doc.querySelectorAll = (sel) => doc.body.querySelectorAll(sel);
+
+const win = new globalThis.EventTarget();
+win.helpers = {{
+  closeAllM3Dropdowns() {{}},
+  initM3Dropdown() {{
+    return {{ open() {{}}, close() {{}}, setValue() {{}}, setSelected() {{}}, destroy() {{}} }};
+  }},
+  bindModalDialog() {{
+    return {{ destroy() {{}} }};
+  }},
+  announce() {{}},
+  cleanQualityLabel(s) {{ return String(s || ""); }},
+  formatResolutionTier(h) {{ return h ? String(h) + "p" : ""; }},
+  getPreferredCodec() {{ return "auto"; }},
+  videoCodecRank() {{ return 0; }},
+  storage: {{ get() {{ return undefined; }}, set() {{}}, remove() {{}} }},
+}};
+win.download_options = {{
+  videos: [],
+  audios: [],
+  progressive: [{{ qual: 80, label: "1080P MP4" }}],
+}};
+
+const beaconCalls = [];
+const statusCalls = [];
+const timers = [];
+let nextTimerId = 1;
+let pendingPollResolve = null;
+
+class FakeFormData {{
+  constructor(form) {{
+    this.map = new Map();
+    if (form && form._fields) {{
+      for (const [k, v] of Object.entries(form._fields)) this.map.set(k, v);
+    }}
+  }}
+  get(k) {{ return this.map.has(k) ? this.map.get(k) : null; }}
+  set(k, v) {{ this.map.set(k, String(v)); }}
+  append(k, v) {{ this.map.set(k, String(v)); }}
+  delete(k) {{ this.map.delete(k); }}
+}}
+
+const ctx = {{
+  console, Promise, Map, Set, Date, Math, Number, String, Array, Object, JSON, Error,
+  encodeURIComponent,
+  AbortController: globalThis.AbortController,
+  FormData: FakeFormData,
+  Event: globalThis.Event,
+  setTimeout(fn, ms) {{
+    const id = nextTimerId++;
+    timers.push({{ id, fn, ms, cleared: false }});
+    return id;
+  }},
+  clearTimeout(id) {{
+    const t = timers.find((x) => x.id === id);
+    if (t) t.cleared = true;
+  }},
+  document: doc,
+  window: win,
+  navigator: {{
+    sendBeacon(url, body) {{
+      beaconCalls.push({{ url, body }});
+      return true;
+    }},
+  }},
+  I18n: {{ t: (s) => s }},
+  fetch(url) {{
+    if (url === "/download") {{
+      return Promise.resolve({{
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({{ job_id: "job-bfcache-1" }}),
+      }});
+    }}
+    if (url.startsWith("/download/status/")) {{
+      statusCalls.push(url);
+      return new Promise((resolve) => {{
+        pendingPollResolve = resolve;
+      }});
+    }}
+    return Promise.resolve({{ ok: true, status: 200, json: () => Promise.resolve({{}}) }});
+  }},
+}};
+ctx.globalThis = ctx;
+
+vm.runInNewContext(fs.readFileSync({str(DOWNLOAD_JS)!r}, "utf8"), ctx);
+
+const form = createMockElement("form");
+form.action = "/download";
+form.dataset.title = "BFCache Test";
+form._fields = {{ csrf_token: "csrf-1", id: "BV1bf", cvid: "0", qual: "80" }};
+const triggerBtn = createMockElement("button");
+triggerBtn.type = "submit";
+const labelSpan = createMockElement("span");
+labelSpan.textContent = "Download";
+triggerBtn.appendChild(labelSpan);
+form.appendChild(triggerBtn);
+doc.body.appendChild(form);
+win.MikuDownload.attach(form);
+
+(async () => {{
+  form.dispatchEvent(new globalThis.Event("submit"));
+  const startBtn = doc.body.querySelectorAll("button").find((b) => b.textContent === "Start download");
+  assert.ok(startBtn);
+  startBtn.dispatchEvent(new globalThis.Event("click"));
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+
+  assert.strictEqual(statusCalls.length, 1);
+  assert.strictEqual(statusCalls[0], "/download/status/job-bfcache-1");
+
+  win.dispatchEvent(new globalThis.Event("pagehide"));
+  assert.strictEqual(beaconCalls.length, 1);
+  assert.strictEqual(beaconCalls[0].url, "/download/cancel/job-bfcache-1");
+  assert.strictEqual(labelSpan.textContent, "Download", "button label must reset on pagehide");
+
+  const backdrop = doc.body.children.find((el) => el.getAttribute && el.getAttribute("role") === "dialog" || (el.className && el.className.includes("fixed")));
+  assert.ok(backdrop && backdrop.classList.contains("hidden"), "dialog must hide on pagehide");
+
+  // Resolve in-flight poll after pagehide -> must not schedule another timer or trigger direct download
+  const timersBefore = timers.filter((t) => !t.cleared).length;
+  pendingPollResolve({{
+    ok: true,
+    status: 200,
+    json: () => Promise.resolve({{ state: "downloading", percent: 50 }}),
+  }});
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+  assert.strictEqual(timers.filter((t) => !t.cleared).length, timersBefore, "late poll response after pagehide must not schedule timer");
+
+  // Re-opening sheet after bfcache restore shows picker pane (Start download button visible)
+  form.dispatchEvent(new globalThis.Event("submit"));
+  assert.strictEqual(backdrop.classList.contains("hidden"), false);
+  const pickerStart = doc.body.querySelectorAll("button").find((b) => b.textContent === "Start download");
+  assert.ok(pickerStart && !pickerStart.classList.contains("hidden"));
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()

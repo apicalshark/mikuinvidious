@@ -121,9 +121,10 @@ async def bangumi_home():
     def _normalize_bangumi_index(loaded):
         if not isinstance(loaded, dict):
             return {"list": [], "has_next": 0}
-        if not isinstance(loaded.get("list"), list):
+        raw_list = loaded.get("list")
+        if not isinstance(raw_list, list):
             return {**loaded, "list": []}
-        return loaded
+        return {**loaded, "list": [item for item in raw_list if isinstance(item, dict)]}
 
     res, cache_hit = await cached_singleflight_load(
         _bangumi_sf,
@@ -216,7 +217,7 @@ def _season_missing_hub_metadata(season: dict) -> bool:
 def _meta_from_season(season: dict) -> dict:
     return {
         "title": season.get("title") or "",
-        "cover": season.get("cover") or "",
+        "cover": _normalize_pic_url(season.get("cover")),
         "evaluate": season.get("evaluate") or "",
         "areas": season.get("areas") if isinstance(season.get("areas"), list) else [],
         "styles": season.get("styles") if isinstance(season.get("styles"), list) else [],
@@ -231,8 +232,10 @@ def _merge_legacy_meta(meta: dict, raw_media: dict) -> dict:
     merged = dict(meta)
     if not merged.get("title") and raw_media.get("title"):
         merged["title"] = raw_media["title"]
-    if not merged.get("cover") and raw_media.get("cover"):
-        merged["cover"] = raw_media["cover"]
+    if not merged.get("cover"):
+        legacy_cover = _normalize_pic_url(raw_media.get("cover"))
+        if legacy_cover:
+            merged["cover"] = legacy_cover
     if not merged.get("evaluate") and raw_media.get("evaluate"):
         merged["evaluate"] = raw_media["evaluate"]
     if not merged.get("areas") and isinstance(raw_media.get("areas"), list):
@@ -515,7 +518,7 @@ async def bangumi_play(ep_id):
         vinfo = {
             "title": f"{res.get('title', '')} - {current_ep.get('title', '')}",
             "desc": res.get("evaluate", "No description"),
-            "pic": current_ep.get("cover") or res.get("cover"),
+            "pic": _normalize_pic_url(current_ep.get("cover")) or _normalize_pic_url(res.get("cover")),
             "owner": {"name": "Bangumi (Official)", "mid": 0, "face": ""},
             "stat": {
                 "view": _safe_int(stat.get("views")),

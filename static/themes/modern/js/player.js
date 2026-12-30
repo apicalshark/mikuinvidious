@@ -2821,7 +2821,12 @@ function abortVideoLoad(video) {
       resolve();
       return;
     }
+    let timer = null;
     const done = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
       video.removeEventListener("emptied", done);
       resolve();
     };
@@ -2829,7 +2834,7 @@ function abortVideoLoad(video) {
     video.pause();
     video.removeAttribute("src");
     video.load();
-    setTimeout(resolve, 400);
+    timer = setTimeout(done, 400);
   });
 }
 
@@ -2856,7 +2861,7 @@ function showNativeRetryOverlay(video) {
 }
 
 async function triggerNativeRecovery(video) {
-  if (window.isNativeRecovering) return;
+  if (window.isNativeRecovering || window._mikuBfcacheHidden) return;
 
   const now = Date.now();
   if (window.lastNativeRecoveryTime && now - window.lastNativeRecoveryTime < 30000) {
@@ -2875,6 +2880,15 @@ async function triggerNativeRecovery(video) {
   const existingOverlay = container ? container.querySelector("[data-native-retry-overlay]") : null;
   if (existingOverlay) existingOverlay.remove();
 
+  if (typeof window._mikuCancelNativeRecovery === "function") {
+    try {
+      window._mikuCancelNativeRecovery();
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const gen = window._mikuPlayerBootstrapGen || 0;
   window.lastNativeRecoveryTime = now;
   window.isNativeRecovering = true;
   window._mikuNativeReconnectCount = (window._mikuNativeReconnectCount || 0) + 1;
@@ -2885,6 +2899,9 @@ async function triggerNativeRecovery(video) {
   let metadataTimer = null;
   let seekTimer = null;
   let onSeeked = null;
+
+  const isStale = () =>
+    settled || window._mikuBfcacheHidden || (window._mikuPlayerBootstrapGen || 0) !== gen;
 
   const cleanup = () => {
     video.removeEventListener("loadedmetadata", onLoaded);
@@ -2903,36 +2920,67 @@ async function triggerNativeRecovery(video) {
     }
   };
 
+  const cancel = () => {
+    if (settled) return;
+    settled = true;
+    cleanup();
+    if (window._mikuCancelNativeRecovery === cancel) {
+      window._mikuCancelNativeRecovery = null;
+    }
+    window.isNativeRecovering = false;
+  };
+
+  window._mikuCancelNativeRecovery = cancel;
+
   const finish = (msg) => {
     if (settled) return;
     settled = true;
     cleanup();
+    if (window._mikuCancelNativeRecovery === cancel) {
+      window._mikuCancelNativeRecovery = null;
+    }
     window.isNativeRecovering = false;
     console.log(msg);
   };
 
   const fail = (msg) => {
     if (settled) return;
+    const hideOverlay = window._mikuBfcacheHidden || (window._mikuPlayerBootstrapGen || 0) !== gen;
     settled = true;
     cleanup();
+    if (window._mikuCancelNativeRecovery === cancel) {
+      window._mikuCancelNativeRecovery = null;
+    }
     window.isNativeRecovering = false;
     console.warn(msg);
-    showNativeRetryOverlay(video);
+    if (!hideOverlay) {
+      showNativeRetryOverlay(video);
+    }
   };
 
   const onError = () => {
+    if (isStale()) {
+      cancel();
+      return;
+    }
     fail("[Player] Native recovery reload error.");
   };
 
   const onLoaded = () => {
-    if (settled) return;
+    if (isStale()) {
+      cancel();
+      return;
+    }
     video.removeEventListener("loadedmetadata", onLoaded);
     if (metadataTimer) {
       clearTimeout(metadataTimer);
       metadataTimer = null;
     }
     onSeeked = () => {
-      if (settled) return;
+      if (isStale()) {
+        cancel();
+        return;
+      }
       video.play().catch(() => {});
       finish("[Player] Native recovery successful.");
     };
@@ -2944,7 +2992,10 @@ async function triggerNativeRecovery(video) {
       return;
     }
     seekTimer = setTimeout(() => {
-      if (settled || !window.isNativeRecovering) return;
+      if (isStale() || !window.isNativeRecovering) {
+        cancel();
+        return;
+      }
       video.play().catch(() => {});
       finish("[Player] Native recovery successful (seek timeout).");
     }, 2000);
@@ -2958,10 +3009,18 @@ async function triggerNativeRecovery(video) {
     console.log("[Player] Triggering native recovery at:", currentTime.toFixed(2));
 
     await abortVideoLoad(video);
+    if (isStale()) {
+      cancel();
+      return;
+    }
 
     video.addEventListener("loadedmetadata", onLoaded, { once: true });
     video.addEventListener("error", onError, { once: true });
     metadataTimer = setTimeout(() => {
+      if (isStale()) {
+        cancel();
+        return;
+      }
       fail("[Player] Native recovery timed out waiting for metadata.");
     }, 15000);
 
@@ -3529,6 +3588,14 @@ async function initMikuPlayer() {
   }
 
   // 2.5. Buffer Controller for VOD (FLV, and progressive MP4). DASH manages its own buffer via dash.js.
+  if (window.vodBufferController) {
+    try {
+      window.vodBufferController.stop?.();
+    } catch {
+      /* ignore */
+    }
+    window.vodBufferController = null;
+  }
   if (!window.is_live && !window.is_dash) {
     window.vodBufferController = new VodBufferController(video);
     window.vodBufferController.start();
@@ -4211,105 +4278,139 @@ function mountLiveHlsPlayer(video, hlsUrl) {
     typeof video.canPlayType === "function" &&
     video.canPlayType("application/vnd.apple.mpegurl")
   ) {
+    clearPendingNativeHlsLoadedHandler(video);
     video.src = hlsUrl;
     window.MikuPlayerUI?.setupLiveMenu({ items: [] });
-    video.addEventListener("loadedmetadata", () => {
+    const onNativeHlsLoaded = () => {
+      if (pendingNativeHlsLoadedHandlers.get(video) === onNativeHlsLoaded) {
+        pendingNativeHlsLoadedHandlers.delete(video);
+      }
+      video.removeEventListener("loadedmetadata", onNativeHlsLoaded);
+      if (window._mikuBfcacheHidden) return;
       video.play().catch(() => {});
-    });
+    };
+    pendingNativeHlsLoadedHandlers.set(video, onNativeHlsLoaded);
+    video.addEventListener("loadedmetadata", onNativeHlsLoaded, { once: true });
+  }
+}
+
+const pendingNativeHlsLoadedHandlers = new WeakMap();
+
+function clearPendingNativeHlsLoadedHandler(video) {
+  if (!video) return;
+  const prev = pendingNativeHlsLoadedHandlers.get(video);
+  if (prev) {
+    video.removeEventListener("loadedmetadata", prev);
+    pendingNativeHlsLoadedHandlers.delete(video);
   }
 }
 
 function setupLivePlayer(video) {
   if (window.isSettingUp) return;
   window.isSettingUp = true;
-  const setupGen = (window._mikuLiveSetupGen = (window._mikuLiveSetupGen || 0) + 1);
+  try {
+    const setupGen = (window._mikuLiveSetupGen = (window._mikuLiveSetupGen || 0) + 1);
 
-  // Get the first supported source to check format. The server owns the
-  // format decision (window.live_format); URL sniffing is only a fallback
-  // for Bilibili master URLs, which don't always carry an .m3u8 suffix.
-  const firstSrc = window.supported_src && window.supported_src[0];
-  const liveUrl = firstSrc
-    ? `/proxy/live/${window.current_vid}_${firstSrc.quality}`
-    : `/proxy/live/${window.current_vid}`;
-  const isHls =
-    window.live_format === "hls" || (firstSrc && firstSrc.url && firstSrc.url.includes(".m3u8"));
+    // Get the first supported source to check format. The server owns the
+    // format decision (window.live_format); URL sniffing is only a fallback
+    // for Bilibili master URLs, which don't always carry an .m3u8 suffix.
+    const firstSrc = window.supported_src && window.supported_src[0];
+    const liveUrl = firstSrc
+      ? `/proxy/live/${window.current_vid}_${firstSrc.quality}`
+      : `/proxy/live/${window.current_vid}`;
+    const isHls =
+      window.live_format === "hls" || (firstSrc && firstSrc.url && firstSrc.url.includes(".m3u8"));
 
-  // Clean up any existing players
-  if (window._mikuHlsRecovery) {
-    window._mikuHlsRecovery.destroy();
-    window._mikuHlsRecovery = null;
-  }
-  if (window.hls) {
-    window.hls.destroy();
-    window.hls = null;
-  }
-  if (window.liveManager) {
-    window.liveManager.destroy();
-    window.liveManager = null;
-  }
+    // Clean up any existing players
+    if (window._mikuHlsRecovery) {
+      try {
+        window._mikuHlsRecovery.destroy?.();
+      } catch {
+        /* ignore */
+      }
+      window._mikuHlsRecovery = null;
+    }
+    if (window.hls) {
+      try {
+        window.hls.destroy?.();
+      } catch {
+        /* ignore */
+      }
+      window.hls = null;
+    }
+    if (window.liveManager) {
+      try {
+        window.liveManager.destroy?.();
+      } catch {
+        /* ignore */
+      }
+      window.liveManager = null;
+    }
 
-  if (isHls) {
-    const hlsUrl = `${liveUrl}${liveUrl.includes("?") ? "&" : "?"}format=hls`;
-    if (typeof Hls !== "undefined") {
-      mountLiveHlsPlayer(video, hlsUrl);
+    if (isHls) {
+      const hlsUrl = `${liveUrl}${liveUrl.includes("?") ? "&" : "?"}format=hls`;
+      if (typeof Hls !== "undefined") {
+        mountLiveHlsPlayer(video, hlsUrl);
+      } else {
+        loadStreamingScript("hls")
+          .then(() => {
+            const activeVideo =
+              typeof document !== "undefined" ? document.getElementById("player") : null;
+            if (
+              window._mikuBfcacheHidden ||
+              setupGen !== window._mikuLiveSetupGen ||
+              !window.is_live ||
+              video.isConnected === false ||
+              (activeVideo && activeVideo !== video)
+            ) {
+              return;
+            }
+            mountLiveHlsPlayer(video, hlsUrl);
+          })
+          .catch((err) => {
+            console.error("[Player] Failed to load hls.js:", err);
+            const activeVideo =
+              typeof document !== "undefined" ? document.getElementById("player") : null;
+            if (
+              window._mikuBfcacheHidden ||
+              setupGen !== window._mikuLiveSetupGen ||
+              !window.is_live ||
+              video.isConnected === false ||
+              (activeVideo && activeVideo !== video)
+            ) {
+              return;
+            }
+            mountLiveHlsPlayer(video, hlsUrl);
+          });
+      }
     } else {
-      loadStreamingScript("hls")
-        .then(() => {
-          const activeVideo =
-            typeof document !== "undefined" ? document.getElementById("player") : null;
-          if (
-            window._mikuBfcacheHidden ||
-            setupGen !== window._mikuLiveSetupGen ||
-            !window.is_live ||
-            video.isConnected === false ||
-            (activeVideo && activeVideo !== video)
-          ) {
-            return;
-          }
-          mountLiveHlsPlayer(video, hlsUrl);
-        })
-        .catch((err) => {
-          console.error("[Player] Failed to load hls.js:", err);
-          const activeVideo =
-            typeof document !== "undefined" ? document.getElementById("player") : null;
-          if (
-            window._mikuBfcacheHidden ||
-            setupGen !== window._mikuLiveSetupGen ||
-            !window.is_live ||
-            video.isConnected === false ||
-            (activeVideo && activeVideo !== video)
-          ) {
-            return;
-          }
-          mountLiveHlsPlayer(video, hlsUrl);
-        });
+      const flvUrl = `${liveUrl}${liveUrl.includes("?") ? "&" : "?"}format=flv`;
+      if (typeof mpegts !== "undefined") {
+        mountLiveFlvPlayer(video, flvUrl);
+      } else if (hasMediaSourceSupport()) {
+        loadStreamingScript("mpegts")
+          .then(() => {
+            const activeVideo =
+              typeof document !== "undefined" ? document.getElementById("player") : null;
+            if (
+              window._mikuBfcacheHidden ||
+              setupGen !== window._mikuLiveSetupGen ||
+              !window.is_live ||
+              video.isConnected === false ||
+              (activeVideo && activeVideo !== video)
+            ) {
+              return;
+            }
+            mountLiveFlvPlayer(video, flvUrl);
+          })
+          .catch((err) => {
+            console.error("[Player] Failed to load mpegts.js:", err);
+          });
+      }
     }
-  } else {
-    const flvUrl = `${liveUrl}${liveUrl.includes("?") ? "&" : "?"}format=flv`;
-    if (typeof mpegts !== "undefined") {
-      mountLiveFlvPlayer(video, flvUrl);
-    } else if (hasMediaSourceSupport()) {
-      loadStreamingScript("mpegts")
-        .then(() => {
-          const activeVideo =
-            typeof document !== "undefined" ? document.getElementById("player") : null;
-          if (
-            window._mikuBfcacheHidden ||
-            setupGen !== window._mikuLiveSetupGen ||
-            !window.is_live ||
-            video.isConnected === false ||
-            (activeVideo && activeVideo !== video)
-          ) {
-            return;
-          }
-          mountLiveFlvPlayer(video, flvUrl);
-        })
-        .catch((err) => {
-          console.error("[Player] Failed to load mpegts.js:", err);
-        });
-    }
+  } finally {
+    window.isSettingUp = false;
   }
-  window.isSettingUp = false;
 }
 
 function mountLiveFlvPlayer(video, flvUrl) {
@@ -4413,8 +4514,18 @@ function updateLiveQualityMenu(video, hls, isHls) {
 
 const pendingVodQualityLoadedHandlers = new WeakMap();
 
+function clearPendingVodQualityLoadedHandler(video) {
+  if (!video) return;
+  const prevOnLoaded = pendingVodQualityLoadedHandlers.get(video);
+  if (prevOnLoaded) {
+    video.removeEventListener("loadedmetadata", prevOnLoaded);
+    pendingVodQualityLoadedHandlers.delete(video);
+  }
+}
+
 function setupVodQuality(video) {
   if (!window.supported_src) return;
+  clearPendingVodQualityLoadedHandler(video);
   const menuSources = window.is_dash
     ? window.supported_src
     : filterPlayableProgressiveSources(window.supported_src);
@@ -4427,11 +4538,7 @@ function setupVodQuality(video) {
         window.dashManager?.setQuality(src);
         return;
       }
-      const prevOnLoaded = pendingVodQualityLoadedHandlers.get(video);
-      if (prevOnLoaded) {
-        video.removeEventListener("loadedmetadata", prevOnLoaded);
-        pendingVodQualityLoadedHandlers.delete(video);
-      }
+      clearPendingVodQualityLoadedHandler(video);
       const chosenQn = parseInt(src?.quality, 10);
       if (Number.isFinite(chosenQn) && chosenQn > 0) {
         playerStorageSet(QUALITY_STORAGE_KEY, String(chosenQn));
@@ -4461,11 +4568,15 @@ function setupVodQuality(video) {
         video.src = newUrl;
         attachNativeErrorRecovery(video);
       }
+      const switchGen = window._mikuPlayerBootstrapGen || 0;
       const onLoaded = () => {
         if (pendingVodQualityLoadedHandlers.get(video) === onLoaded) {
           pendingVodQualityLoadedHandlers.delete(video);
         }
         video.removeEventListener("loadedmetadata", onLoaded);
+        if (window._mikuBfcacheHidden || (window._mikuPlayerBootstrapGen || 0) !== switchGen) {
+          return;
+        }
         video.currentTime = time;
         if (!paused) video.play().catch(() => {});
       };
@@ -5038,6 +5149,16 @@ function teardownMikuPlayerForBfcache() {
   window._mikuPlayerBootstrapGen = (window._mikuPlayerBootstrapGen || 0) + 1;
   window._mikuLiveSetupGen = (window._mikuLiveSetupGen || 0) + 1;
   window._mikuBfcacheHidden = true;
+  if (typeof window._mikuCancelNativeRecovery === "function") {
+    try {
+      window._mikuCancelNativeRecovery();
+    } catch {
+      /* ignore */
+    }
+    window._mikuCancelNativeRecovery = null;
+  }
+  clearPendingVodQualityLoadedHandler(video);
+  clearPendingNativeHlsLoadedHandler(video);
   window.isNativeRecovering = false;
   window.isSettingUp = false;
   if (window.dashManager) {

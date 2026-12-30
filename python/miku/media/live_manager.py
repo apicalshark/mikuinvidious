@@ -129,6 +129,7 @@ def expand_live_url_candidates(
 class LiveStream:
     MAX_CLIENT_OVERFLOWS = 3
     FLV_HEADER_SCAN_LIMIT = 256 * 1024
+    MAX_FLV_TAG_BYTES = 4 * 1024 * 1024
     CHUNK_READ_SIZE = 16384
     CHUNK_READ_TIMEOUT = 5.0
     CHUNK_BUFFER_MAXLEN = 128
@@ -156,6 +157,8 @@ class LiveStream:
         self._chunk_buffer_bytes = 0
         self._flv_scan_bytes = 0
         self._flv_scan_buf = bytearray()
+        self._flv_mode = "init"
+        self._flv_parse_buf = bytearray()
         self.flv_header = b""
         self.metadata_tag = b""
         self.video_seq_header = b""
@@ -196,6 +199,163 @@ class LiveStream:
         ):
             dropped = self.chunk_buffer.popleft()
             self._chunk_buffer_bytes -= len(dropped)
+
+    @staticmethod
+    def _is_video_seq_header(payload: memoryview | bytes) -> bool:
+        if len(payload) < 2:
+            return False
+        first = payload[0]
+        if first & 0x80:
+            packet_type = first & 0x0F
+            return packet_type == 0 and len(payload) >= 5
+        frame_type = (first >> 4) & 0x0F
+        codec_id = first & 0x0F
+        return frame_type == 1 and codec_id in (7, 12) and payload[1] == 0x00
+
+    @staticmethod
+    def _is_video_keyframe(payload: memoryview | bytes) -> bool:
+        if not payload:
+            return False
+        first = payload[0]
+        if first & 0x80:
+            frame_type = (first >> 4) & 0x07
+            packet_type = first & 0x0F
+            return frame_type == 1 and packet_type != 0
+        frame_type = (first >> 4) & 0x0F
+        codec_id = first & 0x0F
+        if frame_type != 1:
+            return False
+        if codec_id in (7, 12) and len(payload) >= 2 and payload[1] == 0x00:
+            return False
+        return True
+
+    @staticmethod
+    def _is_audio_seq_header(payload: memoryview | bytes) -> bool:
+        return len(payload) >= 2 and (payload[0] >> 4) == 10 and payload[1] == 0x00
+
+    def _record_flv_tag(self, tag: bytes) -> None:
+        tag_type = tag[0]
+        payload = memoryview(tag)[11:-4]
+        if tag_type == 0x12:
+            if b"onMetaData" in bytes(payload):
+                self.metadata_tag = tag
+            return
+        if tag_type == 0x09:
+            if self._is_video_seq_header(payload):
+                self.video_seq_header = tag
+                return
+            if self._is_video_keyframe(payload):
+                self.chunk_buffer.clear()
+                self._chunk_buffer_bytes = 0
+                self._append_chunk_buffer(tag)
+                return
+            if self.chunk_buffer or not self.video_seq_header:
+                self._append_chunk_buffer(tag)
+            return
+        if tag_type == 0x08:
+            if self._is_audio_seq_header(payload):
+                self.audio_seq_header = tag
+                return
+            if self.chunk_buffer or not self.video_seq_header:
+                self._append_chunk_buffer(tag)
+
+    def _ingest_upstream_chunk(self, chunk: bytes) -> list[bytes]:
+        if self._flv_mode == "passthrough":
+            self._parse_flv_tags(chunk)
+            self._append_chunk_buffer(chunk)
+            return [chunk]
+
+        buf = self._flv_parse_buf
+        buf.extend(chunk)
+        emitted: list[bytes] = []
+
+        if self._flv_mode == "init":
+            if len(buf) < 3:
+                return emitted
+            if buf[:3] != b"FLV":
+                self._flv_mode = "passthrough"
+                raw = bytes(buf)
+                buf.clear()
+                self._parse_flv_tags(raw)
+                self._append_chunk_buffer(raw)
+                return [raw]
+            if len(buf) < 9:
+                return emitted
+            data_offset = int.from_bytes(buf[5:9], "big")
+            if data_offset < 9 or data_offset > 1024:
+                self._flv_mode = "passthrough"
+                raw = bytes(buf)
+                buf.clear()
+                self._parse_flv_tags(raw)
+                self._append_chunk_buffer(raw)
+                return [raw]
+            hdr_len = data_offset + 4
+            if len(buf) < hdr_len:
+                return emitted
+            if len(buf) > hdr_len and buf[hdr_len] not in (0x08, 0x09, 0x12):
+                self._flv_mode = "passthrough"
+                raw = bytes(buf)
+                buf.clear()
+                self._parse_flv_tags(raw)
+                self._append_chunk_buffer(raw)
+                return [raw]
+            hdr = bytes(buf[:hdr_len])
+            del buf[:hdr_len]
+            self._flv_mode = "flv"
+            if not self.flv_header:
+                self.flv_header = hdr
+                emitted.append(hdr)
+
+        while len(buf) >= 11:
+            tag_type = buf[0]
+            data_size = int.from_bytes(buf[1:4], "big")
+            if tag_type not in (0x08, 0x09, 0x12) or data_size > self.MAX_FLV_TAG_BYTES:
+                buf.clear()
+                break
+            total_len = 11 + data_size + 4
+            if len(buf) < total_len:
+                break
+            prev_tag_size = int.from_bytes(buf[11 + data_size : total_len], "big")
+            if prev_tag_size not in (11 + data_size, 0):
+                buf.clear()
+                break
+            tag = bytes(buf[:total_len])
+            del buf[:total_len]
+            self._record_flv_tag(tag)
+            emitted.append(tag)
+
+        return emitted
+
+    def _broadcast_unit(self, unit: bytes) -> None:
+        disconnected_client_ids: list[str] | None = None
+        for cid, q in self.clients.items():
+            cur_size = q.qsize()
+            if cur_size < self._client_prev_qsize.get(cid, 0):
+                self._client_overflows.pop(cid, None)
+            try:
+                q.put_nowait(unit)
+                self._client_prev_qsize[cid] = cur_size + 1
+            except asyncio.QueueFull:
+                overflows = self._client_overflows.get(cid, 0) + 1
+                if overflows >= self.MAX_CLIENT_OVERFLOWS:
+                    if disconnected_client_ids is None:
+                        disconnected_client_ids = [cid]
+                    else:
+                        disconnected_client_ids.append(cid)
+                else:
+                    self._client_overflows[cid] = overflows
+                    self._drain_queue(q)
+                    self._send_burst(q, send_flv_header=False)
+                    self._client_prev_qsize[cid] = q.qsize()
+            except Exception:
+                if disconnected_client_ids is None:
+                    disconnected_client_ids = [cid]
+                else:
+                    disconnected_client_ids.append(cid)
+
+        if disconnected_client_ids:
+            for cid in disconnected_client_ids:
+                self.remove_client(cid, reason="Stalled consumer")
 
     def _parse_flv_tags(self, data):
         """Refined FLV parser to extract exact headers and tags."""
@@ -448,6 +608,8 @@ class LiveStream:
                                     self._has_connected_once = True
                                     self._flv_scan_bytes = 0
                                     self._flv_scan_buf.clear()
+                                    self._flv_mode = "init"
+                                    self._flv_parse_buf.clear()
                                     retry_count = 0
 
                                     last_signal_time = time.time()
@@ -492,41 +654,15 @@ class LiveStream:
                                                 print("[LiveManager] No clients for 5s. Killing upstream.")
                                                 return
 
-                                            self._parse_flv_tags(chunk)
-                                            self._append_chunk_buffer(chunk)
+                                            units = self._ingest_upstream_chunk(chunk)
+                                            if not units:
+                                                continue
 
                                             if not self.header_ready.is_set():
                                                 self.header_ready.set()
 
-                                            disconnected_client_ids: list[str] | None = None
-                                            for cid, q in self.clients.items():
-                                                cur_size = q.qsize()
-                                                if cur_size < self._client_prev_qsize.get(cid, 0):
-                                                    self._client_overflows.pop(cid, None)
-                                                try:
-                                                    q.put_nowait(chunk)
-                                                    self._client_prev_qsize[cid] = cur_size + 1
-                                                except asyncio.QueueFull:
-                                                    overflows = self._client_overflows.get(cid, 0) + 1
-                                                    if overflows >= self.MAX_CLIENT_OVERFLOWS:
-                                                        if disconnected_client_ids is None:
-                                                            disconnected_client_ids = [cid]
-                                                        else:
-                                                            disconnected_client_ids.append(cid)
-                                                    else:
-                                                        self._client_overflows[cid] = overflows
-                                                        self._drain_queue(q)
-                                                        self._send_burst(q, send_flv_header=False)
-                                                        self._client_prev_qsize[cid] = q.qsize()
-                                                except Exception:
-                                                    if disconnected_client_ids is None:
-                                                        disconnected_client_ids = [cid]
-                                                    else:
-                                                        disconnected_client_ids.append(cid)
-
-                                            if disconnected_client_ids:
-                                                for cid in disconnected_client_ids:
-                                                    self.remove_client(cid, reason="Stalled consumer")
+                                            for unit in units:
+                                                self._broadcast_unit(unit)
                                     finally:
                                         if next_chunk_task is not None and not next_chunk_task.done():
                                             next_chunk_task.cancel()
