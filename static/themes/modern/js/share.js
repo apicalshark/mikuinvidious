@@ -102,7 +102,7 @@
     var backdrop = document.createElement("div");
     backdrop.id = "miku-share-backdrop";
     backdrop.className =
-      "fixed inset-0 z-[100] hidden items-center justify-center bg-black/60 backdrop-blur-xs p-4";
+      "fixed inset-0 z-100 hidden items-center justify-center bg-black/60 backdrop-blur-xs p-4";
 
     var dialog = document.createElement("div");
     dialog.id = "miku-share-dialog";

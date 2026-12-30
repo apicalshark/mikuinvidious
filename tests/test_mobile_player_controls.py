@@ -80,7 +80,7 @@ class MobilePlayerControlsTests(unittest.TestCase):
 
         # Compact, grouped layout and sleeker switches
         self.assertIn("gap-3", sheet_snippet)
-        self.assertIn("rounded-2xl bg-white/[0.06]", sheet_snippet)
+        self.assertIn("rounded-2xl bg-white/6", sheet_snippet)
         self.assertIn("data-mobile-settings-back", sheet_snippet)
         self.assertIn("data-mobile-settings-other-shortcut", sheet_snippet)
         self.assertIn("h-6 w-11", sheet_snippet)
@@ -111,7 +111,7 @@ class MobilePlayerControlsTests(unittest.TestCase):
         menus_src = PLAYER_UI_MENUS_JS.read_text(encoding="utf-8")
         self.assertIn("flex min-w-0 flex-wrap items-center justify-between", menus_src)
         self.assertIn("danmaku-seg-btn miku-dm-seg min-w-0 truncate", menus_src)
-        self.assertIn("rounded-xl bg-white/[0.1]", js_src)
+        self.assertIn("rounded-xl bg-white/10", js_src)
 
     def test_mobile_control_bar_responsive_classes_prevent_overlap(self):
         from template_test_helpers import create_template_env
@@ -2741,7 +2741,7 @@ function mkPtr(type, y, target, id = 7) {{
 
         macros_html = (ROOT / "templates" / "macros.html").read_text(encoding="utf-8")
         self.assertIn("data-shortcuts-modal", macros_html)
-        self.assertRegex(macros_html, r"data-shortcuts-modal[^>]*fixed inset-0 z-\[70\]")
+        self.assertRegex(macros_html, r"data-shortcuts-modal[^>]*fixed inset-0 z-70")
         self.assertIn("var(--safe-bottom)", macros_html)
         self.assertIn("boost_val == '1'", macros_html)
 
@@ -2752,7 +2752,7 @@ function mkPtr(type, y, target, id = 7) {{
         self.assertIn("[data-player-drawer] #danmaku-list-viewport", player_css)
 
         menus_js = (ROOT / "static" / "themes" / "modern" / "js" / "player_ui_menus.js").read_text(encoding="utf-8")
-        self.assertIn('overlay.className = "fixed inset-0 z-[70] flex items-center justify-center p-4"', menus_js)
+        self.assertIn('overlay.className = "fixed inset-0 z-70 flex items-center justify-center p-4"', menus_js)
 
         helpers_js = ROOT / "static" / "themes" / "modern" / "js" / "_helpers.js"
         player_ui_js = ROOT / "static" / "themes" / "modern" / "js" / "player_ui.js"

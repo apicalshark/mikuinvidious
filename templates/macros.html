@@ -106,7 +106,7 @@
         {% endif %}
         <div id="miku-player"
              tabindex="0"
-             class="{% if is_audio %}relative w-full p-4 md:p-5 text-on-surface dark:text-white select-none outline-none flex flex-col gap-3.5 focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:outline-white{% else %}relative w-full h-full bg-black text-white select-none outline-none overflow-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-white{% endif %}">
+             class="{% if is_audio %}relative w-full p-4 md:p-5 text-on-surface dark:text-white select-none outline-none flex flex-col gap-3.5 focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-(--md-sys-color-primary,#a85383) dark:focus-visible:outline-white{% else %}relative w-full h-full bg-black text-white select-none outline-none overflow-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-white{% endif %}">
             {% if is_audio %}
                 <div class="relative z-10 flex items-start gap-3.5 md:gap-4">
                     <div class="miku-audio-cover size-20 sm:size-24 rounded-xl overflow-hidden shrink-0 shadow-md ring-1 ring-black/10 dark:ring-white/15 bg-black/5 dark:bg-white/10">
@@ -128,7 +128,7 @@
                                    title="{{ _('Video mode') }}"
                                    aria-label="{{ _('Video mode') }}"
                                    href="{{ ('/bangumi/play/ep' ~ ep_id) if ep_id else ('/video/' ~ vid ~ (':' ~ idx if idx else '')) }}?listen=0{{ '&ato=1' if ato else '' }}"
-                                   class="miku-audio-ctrl-btn inline-flex size-10 -mt-1 -mr-1 shrink-0 items-center justify-center rounded-full text-on-surface-variant dark:text-white/80 hover:text-on-surface dark:hover:text-white active:scale-95 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white">
+                                   class="miku-audio-ctrl-btn inline-flex size-10 -mt-1 -mr-1 shrink-0 items-center justify-center rounded-full text-on-surface-variant dark:text-white/80 hover:text-on-surface dark:hover:text-white active:scale-95 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--md-sys-color-primary,#a85383) dark:focus-visible:ring-white">
                                     <i class="icon ion-md-videocam text-xl" aria-hidden="true"></i>
                                 </a>
                             {% endif %}
@@ -149,7 +149,7 @@
                                         aria-haspopup="dialog"
                                         aria-expanded="false"
                                         aria-controls="chapters-menu"
-                                        class="hidden miku-chapter-pill miku-audio-chapter-pill max-w-full cursor-pointer touch-manipulation items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium outline-none transition-colors active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white">
+                                        class="hidden miku-chapter-pill miku-audio-chapter-pill max-w-full cursor-pointer touch-manipulation items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium outline-none transition-colors active:scale-95 focus-visible:ring-2 focus-visible:ring-(--md-sys-color-primary,#a85383) dark:focus-visible:ring-white">
                                     <span data-chapter-pill-label class="truncate"></span>
                                     {{ _player_icon('chevron_down', 'size-3.5 shrink-0 transition-transform duration-150', 'data-chapter-pill-chevron') }}
                                 </button>
@@ -192,7 +192,7 @@
                 <div id="miku-caption-stage"
                      data-caption-stage
                      aria-live="off"
-                     class="{{ 'miku-caption-band hidden relative z-10 min-h-10 rounded-xl px-3 py-2 text-center' if is_audio else 'miku-caption-stage hidden pointer-events-none absolute inset-x-0 z-15 flex flex-col items-center justify-end gap-1 px-4 text-center' }}">
+                     class="{{ 'miku-caption-band hidden relative z-10 min-h-10 rounded-xl px-3 py-2 text-center' if is_audio else 'miku-caption-stage hidden pointer-events-none absolute inset-x-0 z-15 not-[.hidden]:flex flex-col items-center justify-end gap-1 px-4 text-center' }}">
                 </div>
             {% endif %}
             <div data-player-spinner
@@ -321,12 +321,12 @@
                                     </div>
                                 {% endif %}
                                 <div data-scrubber-track
-                                     class="relative {{ 'miku-audio-track h-1.5' if is_audio else 'h-1 bg-white/25' }} w-full origin-center overflow-hidden rounded-full transition-transform duration-150 ease-out motion-reduce:transition-none group-data-[pointing]/slider:scale-y-150 group-data-[dragging]/slider:scale-y-150">
+                                     class="relative {{ 'miku-audio-track h-1.5' if is_audio else 'h-1 bg-white/25' }} w-full origin-center overflow-hidden rounded-full transition-transform duration-150 ease-out motion-reduce:transition-none group-data-pointing/slider:scale-y-150 group-data-dragging/slider:scale-y-150">
                                     <div data-scrubber-buffer
                                          class="absolute inset-y-0 left-0 w-0 {{ 'miku-audio-buffer' if is_audio else 'bg-white/40' }}">
                                     </div>
                                     <div data-scrubber-fill
-                                         class="absolute inset-y-0 left-0 w-0 {{ 'miku-audio-fill' if is_audio else 'bg-[var(--player-primary,#ff97b5)]' }}">
+                                         class="absolute inset-y-0 left-0 w-0 {{ 'miku-audio-fill' if is_audio else 'bg-(--player-primary,#ff97b5)' }}">
                                     </div>
                                     <div data-scrubber-chapters class="pointer-events-none absolute inset-0"></div>
                                     {% if not is_live %}
@@ -341,10 +341,10 @@
                                     {% endif %}
                                 </div>
                                 <div data-scrubber-thumb
-                                     class="absolute left-0 size-3.5 -translate-x-1/2 rounded-full outline-none transition-[opacity,scale] duration-150 ease-out motion-reduce:transition-none {{ 'miku-audio-thumb scale-100 opacity-100 shadow-sm group-hover/slider:scale-125' if is_audio else 'bg-[var(--player-primary,#ff97b5)] scale-50 opacity-0 @max-md:scale-100 @max-md:opacity-100 group-focus-visible/slider:scale-100 group-focus-visible/slider:opacity-100 group-focus-visible/slider:ring-2 group-focus-visible/slider:ring-white/70 group-data-[pointing]/slider:scale-100 group-data-[pointing]/slider:opacity-100 group-data-[dragging]/slider:scale-125 group-data-[dragging]/slider:opacity-100' }}">
+                                     class="absolute left-0 size-3.5 -translate-x-1/2 rounded-full outline-none transition-[opacity,scale] duration-150 ease-out motion-reduce:transition-none {{ 'miku-audio-thumb scale-100 opacity-100 shadow-sm group-hover/slider:scale-125' if is_audio else 'bg-(--player-primary,#ff97b5) scale-50 opacity-0 @max-md:scale-100 @max-md:opacity-100 group-focus-visible/slider:scale-100 group-focus-visible/slider:opacity-100 group-focus-visible/slider:ring-2 group-focus-visible/slider:ring-white/70 group-data-pointing/slider:scale-100 group-data-pointing/slider:opacity-100 group-data-dragging/slider:scale-125 group-data-dragging/slider:opacity-100' }}">
                                 </div>
                                 <div data-scrubber-tooltip
-                                     class="pointer-events-none absolute bottom-full left-0 {{ 'mb-2' if is_audio else 'mb-1.5' }} -translate-x-1/2 rounded bg-black/85 px-2 py-0.5 text-xs text-white tabular-nums opacity-0 transition-opacity duration-100 motion-reduce:transition-none group-data-[pointing]/slider:opacity-100 group-data-[dragging]/slider:opacity-100">
+                                     class="pointer-events-none absolute bottom-full left-0 {{ 'mb-2' if is_audio else 'mb-1.5' }} -translate-x-1/2 rounded bg-black/85 px-2 py-0.5 text-xs text-white tabular-nums opacity-0 transition-opacity duration-100 motion-reduce:transition-none group-data-pointing/slider:opacity-100 group-data-dragging/slider:opacity-100">
                                     {% if not is_audio %}
                                         <div data-scrubber-preview
                                              class="hidden overflow-hidden rounded-lg bg-black/90 mb-1.5"></div>
@@ -361,7 +361,7 @@
                         <button type="button"
                                 data-time-toggle
                                 data-time-duration-compact
-                                class="{{ 'inline-flex text-on-surface-variant dark:text-white/75 font-medium hover:text-on-surface dark:hover:text-white focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white' if is_audio else 'hidden @max-lg:inline-flex text-white hover:text-white focus-visible:ring-white' }} shrink-0 cursor-pointer items-center min-h-6 rounded px-1 py-0.5 text-xs tabular-nums outline-none transition-colors focus-visible:ring-2">
+                                class="{{ 'inline-flex text-on-surface-variant dark:text-white/75 font-medium hover:text-on-surface dark:hover:text-white focus-visible:ring-(--md-sys-color-primary,#a85383) dark:focus-visible:ring-white' if is_audio else 'hidden @max-lg:inline-flex text-white hover:text-white focus-visible:ring-white' }} shrink-0 cursor-pointer items-center min-h-6 rounded px-1 py-0.5 text-xs tabular-nums outline-none transition-colors focus-visible:ring-2">
                             0:00
                         </button>
                     </div>
@@ -375,7 +375,7 @@
                                    data-prev-part
                                    aria-label="{{ _('Previous part') }}"
                                    title="{{ _('Previous part') }}"
-                                   class="{{ 'miku-audio-ctrl-btn relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white' if is_audio else 'relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
+                                   class="{{ 'miku-audio-ctrl-btn relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-(--md-sys-color-primary,#a85383) dark:focus-visible:ring-white' if is_audio else 'relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
                                     <svg class="size-5"
                                          viewBox="0 0 24 24"
                                          fill="none"
@@ -394,7 +394,7 @@
                                         data-audio-skip-back
                                         aria-label="{{ _('Seek backward 10 seconds') }}"
                                         title="{{ _('Seek backward 10 seconds') }}"
-                                        class="miku-audio-ctrl-btn relative inline-flex size-9 @max-md:size-8 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white">
+                                        class="miku-audio-ctrl-btn relative inline-flex size-9 @max-md:size-8 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-(--md-sys-color-primary,#a85383) dark:focus-visible:ring-white">
                                     <svg class="size-4.5"
                                          viewBox="0 0 24 24"
                                          fill="none"
@@ -413,7 +413,7 @@
                                     data-play-btn
                                     aria-label="{{ _('Play') }}"
                                     title="{{ _('Play') }}"
-                                    class="{{ 'miku-audio-play-btn relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full outline-none transition-transform duration-150 ease-out motion-reduce:transition-none active:scale-95 shadow-sm focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white' if is_audio else 'relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
+                                    class="{{ 'miku-audio-play-btn relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full outline-none transition-transform duration-150 ease-out motion-reduce:transition-none active:scale-95 shadow-sm focus-visible:ring-2 focus-visible:ring-(--md-sys-color-primary,#a85383) dark:focus-visible:ring-white' if is_audio else 'relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
                                 {{ _player_icon('play', 'size-5 fill-current', 'data-icon-play') }}
                                 <svg data-icon-pause
                                      class="hidden size-5 fill-current"
@@ -428,7 +428,7 @@
                                         data-audio-skip-fwd
                                         aria-label="{{ _('Seek forward 10 seconds') }}"
                                         title="{{ _('Seek forward 10 seconds') }}"
-                                        class="miku-audio-ctrl-btn relative inline-flex size-9 @max-md:size-8 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white">
+                                        class="miku-audio-ctrl-btn relative inline-flex size-9 @max-md:size-8 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-(--md-sys-color-primary,#a85383) dark:focus-visible:ring-white">
                                     <svg class="size-4.5"
                                          viewBox="0 0 24 24"
                                          fill="none"
@@ -448,7 +448,7 @@
                                    data-next-part
                                    aria-label="{{ _('Next part') }}"
                                    title="{{ _('Next part') }}"
-                                   class="{{ 'miku-audio-ctrl-btn relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white' if is_audio else 'relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
+                                   class="{{ 'miku-audio-ctrl-btn relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-(--md-sys-color-primary,#a85383) dark:focus-visible:ring-white' if is_audio else 'relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
                                     <svg class="size-5"
                                          viewBox="0 0 24 24"
                                          fill="none"
@@ -469,7 +469,7 @@
                                     data-mute-btn
                                     aria-label="{{ _('Mute') }}"
                                     title="{{ _('Mute') }}"
-                                    class="{{ 'miku-audio-ctrl-btn relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white' if is_audio else 'relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
+                                    class="{{ 'miku-audio-ctrl-btn relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-(--md-sys-color-primary,#a85383) dark:focus-visible:ring-white' if is_audio else 'relative inline-flex size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
                                 {{ _player_icon('vol_high', 'size-5', 'data-icon-vol-high') }}
                                 <svg data-icon-vol-low
                                      class="hidden size-5"
@@ -545,7 +545,7 @@
                                     aria-label="{{ _('Loop') }}"
                                     title="{{ _('Loop') }}"
                                     aria-pressed="false"
-                                    class="{{ 'miku-bar-btn miku-audio-ctrl-btn relative inline-flex @max-md:hidden size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-[transform,color,background-color] duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white' if is_audio else 'miku-bar-btn relative inline-flex @max-md:hidden size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color,background-color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
+                                    class="{{ 'miku-bar-btn miku-audio-ctrl-btn relative inline-flex @max-md:hidden size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-[transform,color,background-color] duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-(--md-sys-color-primary,#a85383) dark:focus-visible:ring-white' if is_audio else 'miku-bar-btn relative inline-flex @max-md:hidden size-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color,background-color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
                                 {{ _player_icon('loop', 'size-5') }}
                             </button>
                         {% endif %}
@@ -564,7 +564,7 @@
                                     data-speed-btn
                                     aria-label="{{ _('Playback speed') }}"
                                     title="{{ _('Playback speed') }}"
-                                    class="miku-audio-ctrl-btn inline-flex h-10 @max-md:h-9 px-2.5 @max-md:px-2 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-xs font-semibold text-on-surface dark:text-white/90 tabular-nums outline-none transition-colors active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white">
+                                    class="miku-audio-ctrl-btn inline-flex h-10 @max-md:h-9 px-2.5 @max-md:px-2 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-xs font-semibold text-on-surface dark:text-white/90 tabular-nums outline-none transition-colors active:scale-95 focus-visible:ring-2 focus-visible:ring-(--md-sys-color-primary,#a85383) dark:focus-visible:ring-white">
                                 1.0x
                             </button>
                         {% endif %}
@@ -577,7 +577,7 @@
                                     aria-expanded="false"
                                     aria-pressed="false"
                                     aria-controls="captions-menu"
-                                    class="{{ 'miku-bar-btn miku-audio-ctrl-btn relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-[transform,color] duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white' if is_audio else 'miku-bar-btn relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
+                                    class="{{ 'miku-bar-btn miku-audio-ctrl-btn relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-[transform,color] duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-(--md-sys-color-primary,#a85383) dark:focus-visible:ring-white' if is_audio else 'miku-bar-btn relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
                                 <svg class="size-5"
                                      viewBox="0 0 24 24"
                                      fill="none"
@@ -598,7 +598,7 @@
                                 aria-haspopup="menu"
                                 aria-controls="quality-menu"
                                 aria-expanded="false"
-                                class="{{ 'miku-audio-ctrl-btn relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-[var(--md-sys-color-primary,#a85383)] dark:focus-visible:ring-white' if is_audio else 'relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
+                                class="{{ 'miku-audio-ctrl-btn relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-on-surface dark:text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none active:scale-95 focus-visible:ring-2 focus-visible:ring-(--md-sys-color-primary,#a85383) dark:focus-visible:ring-white' if is_audio else 'relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-transform duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white' }}">
                             <svg class="size-5"
                                  viewBox="0 0 24 24"
                                  fill="none"
@@ -619,7 +619,7 @@
                                     aria-expanded="false"
                                     aria-pressed="false"
                                     aria-controls="miku-player-drawer"
-                                    class="miku-bar-btn hidden relative inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
+                                    class="miku-bar-btn hidden relative not-[.hidden]:inline-flex size-10 @max-md:size-9 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full text-white outline-none transition-[transform,color] duration-150 ease-out motion-reduce:transition-none before:pointer-events-none before:absolute before:inset-1 before:rounded-full before:transition-colors before:duration-150 hover:before:bg-white/15 active:scale-95 focus-visible:ring-2 focus-visible:ring-white">
                                 {% if is_live %}
                                     <svg class="size-5"
                                          viewBox="0 0 24 24"
@@ -847,7 +847,7 @@
                  role="dialog"
                  aria-modal="true"
                  aria-labelledby="shortcuts-modal-title"
-                 class="hidden fixed inset-0 z-[70] items-center justify-center p-4 bg-black/55 opacity-0 pointer-events-none transition-opacity duration-150 ease-out motion-reduce:transition-none">
+                 class="hidden fixed inset-0 z-70 items-center justify-center p-4 bg-black/55 opacity-0 pointer-events-none transition-opacity duration-150 ease-out motion-reduce:transition-none">
                 <div data-shortcuts-panel
                      class="w-full max-w-[660px] max-h-full overflow-y-auto custom-scrollbar rounded-2xl ring-1 ring-white/15 dark:bg-black p-5 text-white">
                     <div class="flex items-start justify-between gap-4 mb-4">
@@ -866,7 +866,7 @@
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4">
                         <div class="space-y-4">
                             <div>
-                                <h3 class="text-xs font-medium uppercase tracking-wider text-[var(--player-primary,#ffb4cb)] mb-2">
+                                <h3 class="text-xs font-medium uppercase tracking-wider text-(--player-primary,#ffb4cb) mb-2">
                                     {{ _("Playback") }}
                                 </h3>
                                 <div class="space-y-1.5 text-xs">
@@ -911,7 +911,7 @@
                                 </div>
                             </div>
                             <div>
-                                <h3 class="text-xs font-medium uppercase tracking-wider text-[var(--player-primary,#ffb4cb)] mb-2">
+                                <h3 class="text-xs font-medium uppercase tracking-wider text-(--player-primary,#ffb4cb) mb-2">
                                     {{ _("Volume") if is_live else _("Seeking & volume") }}
                                 </h3>
                                 <div class="space-y-1.5 text-xs">
@@ -973,7 +973,7 @@
                         </div>
                         <div class="space-y-4">
                             <div>
-                                <h3 class="text-xs font-medium uppercase tracking-wider text-[var(--player-primary,#ffb4cb)] mb-2">
+                                <h3 class="text-xs font-medium uppercase tracking-wider text-(--player-primary,#ffb4cb) mb-2">
                                     {{ _("View & overlays") }}
                                 </h3>
                                 <div class="space-y-1.5 text-xs">
@@ -1015,7 +1015,7 @@
                             </div>
                             {% if not is_live %}
                                 <div>
-                                    <h3 class="text-xs font-medium uppercase tracking-wider text-[var(--player-primary,#ffb4cb)] mb-2">
+                                    <h3 class="text-xs font-medium uppercase tracking-wider text-(--player-primary,#ffb4cb) mb-2">
                                         {{ _("Parts & collections") }}
                                     </h3>
                                     <div class="space-y-1.5 text-xs">
@@ -1126,7 +1126,7 @@
                                     {{ row_attr }}
                                     aria-expanded="false"
                                     {% if aria_controls %}aria-controls="{{ aria_controls }}"{% endif %}
-                                    class="flex min-h-11 w-full min-w-0 items-center justify-between gap-2 px-3.5 py-2 text-left transition-colors hover:bg-white/[0.06]">
+                                    class="flex min-h-11 w-full min-w-0 items-center justify-between gap-2 px-3.5 py-2 text-left transition-colors hover:bg-white/6">
                                 <span class="flex min-w-0 flex-1 items-center gap-2.5">
                                     {{ caller() }}
                                     <span class="truncate text-[13px] font-medium text-white">{{ label }}</span>
@@ -1134,7 +1134,7 @@
                                 <span class="{{ 'flex shrink-0 items-center gap-1.5 text-xs text-white/65' if value_attr else 'flex shrink-0 items-center text-white/65' }}">
                                     {% if value_attr %}
                                         <span {{ value_attr }}
-                                              class="max-w-28 truncate rounded-md bg-white/[0.08] px-1.5 py-0.5 text-[11px] font-medium text-white/85">{{ value_text }}</span>
+                                              class="max-w-28 truncate rounded-md bg-white/8 px-1.5 py-0.5 text-[11px] font-medium text-white/85">{{ value_text }}</span>
                                     {% endif %}
                                     <svg {{ chevron_attr }}
                                          class="size-4 shrink-0 transition-transform duration-200"
@@ -1156,9 +1156,9 @@
                                     role="switch"
                                     aria-checked="{{ 'true' if checked else 'false' }}"
                                     aria-label="{{ aria_label }}"
-                                    class="{{ 'flex h-6 w-11 shrink-0 cursor-pointer items-center justify-end rounded-full bg-[var(--player-primary,#ff97b5)] p-1 transition-colors duration-200' if checked else 'flex h-6 w-11 shrink-0 cursor-pointer items-center justify-start rounded-full bg-white/20 p-1 transition-colors duration-200' }}">
+                                    class="{{ 'flex h-6 w-11 shrink-0 cursor-pointer items-center justify-end rounded-full bg-(--player-primary,#ff97b5) p-1 transition-colors duration-200' if checked else 'flex h-6 w-11 shrink-0 cursor-pointer items-center justify-start rounded-full bg-white/20 p-1 transition-colors duration-200' }}">
                                 <span {{ knob_attr }}
-                                      class="{{ 'flex size-4 items-center justify-center rounded-full bg-[var(--player-on-primary,#000)] shadow-sm transition-transform duration-200' if checked else 'flex size-4 items-center justify-center rounded-full bg-white/70 shadow-sm transition-transform duration-200' }}">
+                                      class="{{ 'flex size-4 items-center justify-center rounded-full bg-(--player-on-primary,#000) shadow-sm transition-transform duration-200' if checked else 'flex size-4 items-center justify-center rounded-full bg-white/70 shadow-sm transition-transform duration-200' }}">
                                     {{ _player_icon('check', 'size-2.5 text-[var(--player-primary,#ff97b5)]' if checked else 'hidden size-2.5 text-[var(--player-primary,#ff97b5)]', check_attr, '3') }}
                                 </span>
                             </button>
@@ -1174,7 +1174,7 @@
                         {% endmacro %}
                         <div data-mobile-settings-pane="main"
                              class="flex min-w-0 shrink-0 flex-col gap-3">
-                            <div class="flex min-w-0 shrink-0 items-center gap-2 rounded-2xl bg-white/[0.06] px-3 py-2">
+                            <div class="flex min-w-0 shrink-0 items-center gap-2 rounded-2xl bg-white/6 px-3 py-2">
                                 <button type="button"
                                         data-mobile-mute-btn
                                         aria-label="{{ _('Mute') }}"
@@ -1192,18 +1192,17 @@
                                      class="relative flex h-8 min-w-0 flex-1 cursor-pointer touch-none items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-white/70">
                                     <div class="h-1.5 w-full overflow-hidden rounded-full bg-white/15">
                                         <div data-mobile-volume-fill
-                                             class="h-full w-full rounded-full bg-[var(--player-primary,#ff97b5)]">
-                                        </div>
+                                             class="h-full w-full rounded-full bg-(--player-primary,#ff97b5)"></div>
                                     </div>
                                     <div data-mobile-volume-thumb
-                                         class="absolute top-1/2 left-full size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--player-primary,#ff97b5)] shadow-sm">
+                                         class="absolute top-1/2 left-full size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-(--player-primary,#ff97b5) shadow-sm">
                                     </div>
                                 </div>
                                 <span data-mobile-volume-readout
                                       class="w-9 shrink-0 text-right text-xs font-medium text-white/85 tabular-nums">100%</span>
                             </div>
                             <div data-mobile-options-card
-                                 class="flex min-w-0 shrink-0 flex-col overflow-hidden rounded-2xl bg-white/[0.06] py-1">
+                                 class="flex min-w-0 shrink-0 flex-col overflow-hidden rounded-2xl bg-white/6 py-1">
                                 <div data-mobile-quality-section
                                      class="{{ 'hidden' if is_audio else 'flex' }} min-w-0 flex-col">
                                     {% call _mobile_settings_expandable_row('data-mobile-quality-row', _('Quality'), 'data-mobile-quality-chevron', 'data-mobile-quality-value', _('Auto')) %}
@@ -1243,7 +1242,7 @@
                                                 {% for rate in ['0.25', '0.5', '0.75', '1', '1.25', '1.5', '1.75', '2', '2.5', '3'] %}
                                                     <button type="button"
                                                             data-mobile-speed-rate="{{ rate }}"
-                                                            class="h-8 min-w-0 rounded-full px-1 text-xs font-medium text-white/80 tabular-nums transition-colors hover:bg-white/[0.08] hover:text-white active:scale-95">
+                                                            class="h-8 min-w-0 rounded-full px-1 text-xs font-medium text-white/80 tabular-nums transition-colors hover:bg-white/8 hover:text-white active:scale-95">
                                                         {{ rate }}x
                                                     </button>
                                                 {% endfor %}
@@ -1253,7 +1252,7 @@
                                                 <button type="button"
                                                         data-mobile-speed-dec
                                                         aria-label="{{ _('Decrease speed by 0.05x') }}"
-                                                        class="inline-flex size-7 shrink-0 items-center justify-center rounded-md bg-white/[0.08] text-xs font-semibold text-white/85 hover:bg-white/15 active:scale-95">
+                                                        class="inline-flex size-7 shrink-0 items-center justify-center rounded-md bg-white/8 text-xs font-semibold text-white/85 hover:bg-white/15 active:scale-95">
                                                     −
                                                 </button>
                                                 <input type="range"
@@ -1267,7 +1266,7 @@
                                                 <button type="button"
                                                         data-mobile-speed-inc
                                                         aria-label="{{ _('Increase speed by 0.05x') }}"
-                                                        class="inline-flex size-7 shrink-0 items-center justify-center rounded-md bg-white/[0.08] text-xs font-semibold text-white/85 hover:bg-white/15 active:scale-95">
+                                                        class="inline-flex size-7 shrink-0 items-center justify-center rounded-md bg-white/8 text-xs font-semibold text-white/85 hover:bg-white/15 active:scale-95">
                                                     +
                                                 </button>
                                                 <span data-mobile-speed-readout
@@ -1290,18 +1289,18 @@
                                             <div class="grid min-w-0 grid-cols-3 gap-1.5">
                                                 <button type="button"
                                                         data-mobile-ab-set-a
-                                                        class="min-w-0 truncate rounded-lg bg-white/[0.08] px-2 py-1.5 text-xs font-medium text-white/90 hover:bg-white/15 active:scale-95">
+                                                        class="min-w-0 truncate rounded-lg bg-white/8 px-2 py-1.5 text-xs font-medium text-white/90 hover:bg-white/15 active:scale-95">
                                                     {{ _("Set A") }}
                                                 </button>
                                                 <button type="button"
                                                         data-mobile-ab-set-b
-                                                        class="min-w-0 truncate rounded-lg bg-white/[0.08] px-2 py-1.5 text-xs font-medium text-white/90 hover:bg-white/15 active:scale-95">
+                                                        class="min-w-0 truncate rounded-lg bg-white/8 px-2 py-1.5 text-xs font-medium text-white/90 hover:bg-white/15 active:scale-95">
                                                     {{ _("Set B") }}
                                                 </button>
                                                 <button type="button"
                                                         data-mobile-ab-clear
                                                         disabled
-                                                        class="min-w-0 truncate rounded-lg bg-white/[0.06] px-2 py-1.5 text-xs font-medium text-white/60 hover:bg-white/15 disabled:opacity-40 active:scale-95">
+                                                        class="min-w-0 truncate rounded-lg bg-white/6 px-2 py-1.5 text-xs font-medium text-white/60 hover:bg-white/15 disabled:opacity-40 active:scale-95">
                                                     {{ _("Clear") }}
                                                 </button>
                                             </div>
@@ -1317,7 +1316,7 @@
                                 {% endif %}
                                 <button type="button"
                                         data-mobile-settings-other-shortcut
-                                        class="flex min-h-11 w-full min-w-0 items-center justify-between gap-2 px-3.5 py-2 text-left transition-colors hover:bg-white/[0.06]">
+                                        class="flex min-h-11 w-full min-w-0 items-center justify-between gap-2 px-3.5 py-2 text-left transition-colors hover:bg-white/6">
                                     <span class="flex min-w-0 flex-1 items-center gap-2.5">
                                         {{ _player_icon('sliders', 'size-4 shrink-0 text-white/75') }}
                                         <span class="truncate text-[13px] font-medium text-white">{{ _("Other settings") }}</span>
@@ -1336,7 +1335,7 @@
                             </div>
                             {% if not is_live %}
                                 <div data-mobile-chapters-section
-                                     class="hidden min-w-0 shrink-0 flex-col overflow-hidden rounded-2xl bg-white/[0.06]">
+                                     class="hidden min-w-0 shrink-0 flex-col overflow-hidden rounded-2xl bg-white/6">
                                     {% call _mobile_settings_expandable_row('data-mobile-chapters-row', _('Chapters'), 'data-mobile-chapters-chevron', 'data-mobile-chapters-value', '', 'mobile-chapters-list') %}
                                         {{ _player_icon('list', 'size-4 shrink-0 text-white/75') }}
                                     {% endcall %}
@@ -1350,20 +1349,20 @@
                         <div data-mobile-settings-pane="other"
                              class="hidden min-w-0 shrink-0 flex-col gap-3">
                             <div data-mobile-boost-section
-                                 class="flex min-w-0 shrink-0 flex-col gap-2 rounded-2xl bg-white/[0.06] p-3.5">
+                                 class="flex min-w-0 shrink-0 flex-col gap-2 rounded-2xl bg-white/6 p-3.5">
                                 <span class="text-[11px] font-medium text-white/60">{{ _("Volume boost") }}</span>
                                 <div data-mobile-boost-pills class="grid min-w-0 grid-cols-4 gap-1.5">
                                     {% for boost_val, boost_lbl in [('1', _('Off')), ('1.5', '150%'), ('2', '200%'), ('3', '300%')] %}
                                         <button type="button"
                                                 data-mobile-boost-level="{{ boost_val }}"
                                                 aria-pressed="{{ 'true' if boost_val == '1' else 'false' }}"
-                                                class="h-8 min-w-0 rounded-full px-1 text-xs font-medium tabular-nums transition-colors hover:text-white active:scale-95 {{ 'bg-white text-black' if boost_val == '1' else 'bg-white/[0.08] text-white/85' }}">
+                                                class="h-8 min-w-0 rounded-full px-1 text-xs font-medium tabular-nums transition-colors hover:text-white active:scale-95 {{ 'bg-white text-black' if boost_val == '1' else 'bg-white/8 text-white/85' }}">
                                             {{ boost_lbl }}
                                         </button>
                                     {% endfor %}
                                 </div>
                             </div>
-                            <div class="flex min-w-0 shrink-0 flex-col overflow-hidden rounded-2xl bg-white/[0.06] py-1">
+                            <div class="flex min-w-0 shrink-0 flex-col overflow-hidden rounded-2xl bg-white/6 py-1">
                                 {% if not is_audio %}
                                     <div data-mobile-codec-section class="hidden min-w-0 flex-col">
                                         {% call _mobile_settings_expandable_row('data-mobile-codec-row', _('Codec'), 'data-mobile-codec-chevron', 'data-mobile-codec-value', _('Auto')) %}
@@ -1454,29 +1453,29 @@
                             </div>
                             {% if not is_audio %}
                                 <div data-mobile-quick-actions
-                                     class="flex min-w-0 shrink-0 flex-col gap-2 rounded-2xl bg-white/[0.06] p-3">
+                                     class="flex min-w-0 shrink-0 flex-col gap-2 rounded-2xl bg-white/6 p-3">
                                     <span class="text-[11px] font-medium text-white/60">{{ _("Quick actions") }}</span>
                                     <div class="grid min-w-0 grid-cols-2 gap-1.5">
                                         <button type="button"
                                                 data-mobile-action-pip
                                                 aria-pressed="false"
-                                                class="hidden min-w-0 items-center justify-center gap-1.5 rounded-lg bg-white/[0.08] px-2 py-2 text-xs font-medium text-white/90 hover:bg-white/15 active:scale-95">
+                                                class="hidden min-w-0 items-center justify-center gap-1.5 rounded-lg bg-white/8 px-2 py-2 text-xs font-medium text-white/90 hover:bg-white/15 active:scale-95">
                                             <span class="truncate">{{ _("Picture-in-Picture") }}</span>
                                         </button>
                                         <button type="button"
                                                 data-mobile-action-save-frame
-                                                class="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-lg bg-white/[0.08] px-2 py-2 text-xs font-medium text-white/90 hover:bg-white/15 active:scale-95">
+                                                class="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-lg bg-white/8 px-2 py-2 text-xs font-medium text-white/90 hover:bg-white/15 active:scale-95">
                                             <span class="truncate">{{ _("Save video frame") }}</span>
                                         </button>
                                         <button type="button"
                                                 data-mobile-action-copy-frame
-                                                class="hidden min-w-0 items-center justify-center gap-1.5 rounded-lg bg-white/[0.08] px-2 py-2 text-xs font-medium text-white/90 hover:bg-white/15 active:scale-95">
+                                                class="hidden min-w-0 items-center justify-center gap-1.5 rounded-lg bg-white/8 px-2 py-2 text-xs font-medium text-white/90 hover:bg-white/15 active:scale-95">
                                             <span class="truncate">{{ _("Copy video frame") }}</span>
                                         </button>
                                         {% if not is_live %}
                                             <button type="button"
                                                     data-mobile-action-copy-url-time
-                                                    class="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-lg bg-white/[0.08] px-2 py-2 text-xs font-medium text-white/90 hover:bg-white/15 active:scale-95">
+                                                    class="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-lg bg-white/8 px-2 py-2 text-xs font-medium text-white/90 hover:bg-white/15 active:scale-95">
                                                 <span class="truncate">{{ _("Copy video URL at current time") }}</span>
                                             </button>
                                         {% endif %}
@@ -1488,9 +1487,9 @@
                     <div data-mobile-sheet-captions
                          class="hidden min-w-0 shrink-0 flex-col gap-3">
                         <div data-mobile-captions-tracks
-                             class="flex min-w-0 flex-col overflow-hidden rounded-2xl bg-white/[0.06] py-1"></div>
+                             class="flex min-w-0 flex-col overflow-hidden rounded-2xl bg-white/6 py-1"></div>
                         <div data-mobile-secondary-caption-section
-                             class="hidden min-w-0 flex-col overflow-hidden rounded-2xl bg-white/[0.06]">
+                             class="hidden min-w-0 flex-col overflow-hidden rounded-2xl bg-white/6">
                             {% call _mobile_settings_expandable_row('data-mobile-secondary-caption-row', _('Secondary track'), 'data-mobile-secondary-caption-chevron', 'data-mobile-secondary-caption-value', _('Off')) %}
                                 <svg class="size-4 shrink-0 text-white/75"
                                      viewBox="0 0 24 24"
@@ -1508,7 +1507,7 @@
                                  class="hidden min-w-0 flex-col pb-1"></div>
                         </div>
                         <div data-mobile-transcript-section
-                             class="hidden min-w-0 flex-col overflow-hidden rounded-2xl bg-white/[0.06]">
+                             class="hidden min-w-0 flex-col overflow-hidden rounded-2xl bg-white/6">
                             {% call _mobile_settings_expandable_row('data-mobile-transcript-row', _('Transcript'), 'data-mobile-transcript-chevron') %}
                                 <svg class="size-4 shrink-0 text-white/75"
                                      viewBox="0 0 24 24"
@@ -1527,7 +1526,7 @@
                                  class="hidden min-w-0 flex-col max-h-56 overflow-y-auto overscroll-contain custom-scrollbar px-2.5 pb-2.5 gap-1">
                             </div>
                         </div>
-                        <div class="flex min-w-0 flex-col overflow-hidden rounded-2xl bg-white/[0.06]">
+                        <div class="flex min-w-0 flex-col overflow-hidden rounded-2xl bg-white/6">
                             {% call _mobile_settings_expandable_row('data-mobile-caption-settings-row', _('Caption settings'), 'data-mobile-caption-settings-chevron') %}
                                 {{ _player_icon('sliders', 'size-4 shrink-0 text-white/75') }}
                             {% endcall %}

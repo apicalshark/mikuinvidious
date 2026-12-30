@@ -52,8 +52,8 @@
 
       const checkIcon = document.createElement("i");
       checkIcon.className = isCompact
-        ? "icon ion-md-checkmark text-[10px] text-[var(--player-primary,var(--md-sys-color-primary,#ff97b5))]"
-        : "icon ion-md-checkmark text-xs text-[var(--player-primary,var(--md-sys-color-primary,#ff97b5))]";
+        ? "icon ion-md-checkmark text-[10px] text-(--player-primary,var(--md-sys-color-primary,#ff97b5))"
+        : "icon ion-md-checkmark text-xs text-(--player-primary,var(--md-sys-color-primary,#ff97b5))";
       checkIcon.setAttribute("aria-hidden", "true");
 
       const badgeText = document.createElement("span");
@@ -77,8 +77,7 @@
 
     const fill = document.createElement("div");
     fill.setAttribute("data-watch-progress-fill", "1");
-    fill.className =
-      "h-full min-w-[2px] bg-[var(--player-primary,var(--md-sys-color-primary,#ff97b5))]";
+    fill.className = "h-full min-w-[2px] bg-(--player-primary,var(--md-sys-color-primary,#ff97b5))";
     fill.style.width = `${pct}%`;
 
     track.appendChild(fill);

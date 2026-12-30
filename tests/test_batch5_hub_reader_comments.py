@@ -457,7 +457,7 @@ class TestTask8ReaderGalleryAndToolbar(unittest.IsolatedAsyncioTestCase):
 
         read_html = (ROOT / "templates/themes/modern/read.html").read_text(encoding="utf-8")
         self.assertIn("prose-headings:scroll-mt-36", read_html)
-        self.assertIn("p-6 sm:p-8 md:p-12 pb-6", read_html)
+        self.assertIn("p-6 space-y-6", read_html)
 
         prose_css = (ROOT / "static/themes/modern/css/prose.css").read_text(encoding="utf-8")
         main_css = (ROOT / "static/themes/modern/css/main.css").read_text(encoding="utf-8")
@@ -713,7 +713,7 @@ assert.strictEqual(storage.get("miku_reader_line_width"), "comfortable");
         from node_test_helpers import DOM_MOCK_PATH, assert_node_script
 
         bangumi_html = (ROOT / "templates/themes/modern/bangumi_view.html").read_text(encoding="utf-8")
-        self.assertIn("aspect-[3/4]", bangumi_html)
+        self.assertIn("aspect-3/4", bangumi_html)
         self.assertIn("md:w-64", bangumi_html)
         self.assertIn("data-bangumi-hero-cta", bangumi_html)
         self.assertIn("line-clamp-3 md:line-clamp-none", bangumi_html)

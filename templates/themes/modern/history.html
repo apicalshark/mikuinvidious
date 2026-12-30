@@ -105,7 +105,7 @@
             <div id="history-status-banner"
                  role="status"
                  aria-live="polite"
-                 class="hidden mb-5 px-4 py-3 rounded-2xl bg-surface-container text-sm text-on-surface flex items-center justify-between gap-3">
+                 class="hidden mb-5 px-4 py-3 rounded-2xl bg-surface-container text-sm text-on-surface not-[.hidden]:flex items-center justify-between gap-3">
                 <span id="history-status-text"></span>
                 <button id="history-status-close"
                         type="button"
@@ -233,11 +233,11 @@
                 <div id="subs-group-strip"
                      role="group"
                      aria-label="{{ _('Group filter') }}"
-                     class="hidden flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"></div>
+                     class="hidden not-[.hidden]:flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"></div>
 
                 <div id="subs-creator-strip"
                      aria-label="{{ _('Creator filter') }}"
-                     class="hidden flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-1"></div>
+                     class="hidden not-[.hidden]:flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-1"></div>
 
                 <div id="subs-group-editor"
                      role="region"
@@ -287,14 +287,14 @@
 
                 <div id="subs-degraded-banner"
                      role="status"
-                     class="hidden flex items-center gap-3 px-4 py-2.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-sm">
+                     class="hidden not-[.hidden]:flex items-center gap-3 px-4 py-2.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-sm">
                     <i class="icon ion-ios-warning text-amber-600 dark:text-amber-400 text-lg shrink-0"
                        aria-hidden="true"></i>
                     <p id="subs-degraded-text"></p>
                 </div>
 
                 <div id="subs-loading"
-                     class="hidden flex flex-col items-center justify-center py-14 space-y-3">
+                     class="hidden not-[.hidden]:flex flex-col items-center justify-center py-14 space-y-3">
                     {{ m3_spinner("md") }}
                     <p class="text-sm text-on-surface-variant">{{ _("Loading subscriptions...") }}</p>
                 </div>

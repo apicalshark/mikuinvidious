@@ -251,7 +251,7 @@
 
       var msgEl = document.createElement("div");
       msgEl.className =
-        "py-1 px-2 hover:bg-surface-variant/10 transition-colors rounded break-words break-all";
+        "py-1 px-2 hover:bg-surface-variant/10 transition-colors rounded wrap-break-word break-all";
 
       var userSpan = document.createElement("span");
       userSpan.className = "font-bold text-primary mr-1 whitespace-nowrap";
