@@ -1,3 +1,30 @@
+#player-wrapper:not([data-audio-mode="true"]) {
+  --player-radius: 0px;
+  overflow: hidden;
+  border-radius: var(--player-radius);
+  background: var(--md-sys-color-surface-container-low, #fdfcfc);
+  box-shadow:
+    0 2px 12px -4px rgb(0 0 0 / 0.08),
+    0 1px 2px rgb(0 0 0 / 0.04);
+}
+
+@media (min-width: 768px) {
+  #player-wrapper:not([data-audio-mode="true"]) {
+    --player-radius: 1rem;
+  }
+}
+
+.dark #player-wrapper:not([data-audio-mode="true"]) {
+  background: #000;
+  box-shadow: 0 4px 20px -6px rgb(0 0 0 / 0.5);
+}
+
+#player-wrapper:not([data-audio-mode="true"]) #miku-player,
+#player-wrapper:not([data-audio-mode="true"]) video#player {
+  border-radius: inherit;
+  background: transparent;
+}
+
 #miku-player {
   accent-color: var(--player-primary, var(--theme-primary, #ff97b5));
   background: #000;
@@ -16,7 +43,7 @@ video#player {
   height: 100%;
   object-fit: contain;
   object-position: center center;
-  background: #000;
+  background: transparent;
   accent-color: var(--player-primary, var(--theme-primary, #ff97b5));
 }
 
@@ -166,16 +193,9 @@ audio#player {
       )
       100%
   );
-  border: 1px solid
-    color-mix(
-      in srgb,
-      var(--md-sys-color-primary, #a85383) 18%,
-      var(--md-sys-color-outline-variant, #e5dce0)
-    );
   box-shadow:
-    0 12px 32px -14px
-      color-mix(in srgb, var(--md-sys-color-primary, #a85383) 20%, rgb(0 0 0 / 0.14)),
-    inset 0 1px 0 rgb(255 255 255 / 0.72);
+    0 2px 12px -4px rgb(0 0 0 / 0.08),
+    0 1px 2px rgb(0 0 0 / 0.04);
 }
 
 .dark .miku-audio-card {
@@ -185,10 +205,7 @@ audio#player {
     #040406 50%,
     color-mix(in srgb, var(--md-sys-color-tertiary, #8ab4f8) 15%, #000000) 100%
   );
-  border: 1px solid rgb(255 255 255 / 0.12);
-  box-shadow:
-    0 16px 40px -16px rgb(0 0 0 / 0.92),
-    inset 0 1px 0 rgb(255 255 255 / 0.08);
+  box-shadow: 0 4px 20px -6px rgb(0 0 0 / 0.5);
 }
 
 .miku-audio-bg-art {
@@ -349,7 +366,6 @@ audio#player {
 
 .miku-audio-volume-pill {
   background: color-mix(in srgb, var(--md-sys-color-on-surface, #201a1d) 6%, transparent);
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-on-surface, #201a1d) 8%, transparent);
 }
 
 .miku-audio-volume-pill:hover {
@@ -358,7 +374,6 @@ audio#player {
 
 .dark .miku-audio-volume-pill {
   background: rgb(255 255 255 / 0.06);
-  border-color: rgb(255 255 255 / 0.1);
 }
 
 .dark .miku-audio-volume-pill:hover {
@@ -477,7 +492,7 @@ audio#player {
 [data-scrubber-tooltip][data-rich="1"] {
   padding: 0.375rem;
   border-radius: 0.75rem;
-  background: rgb(24 24 28 / 0.92);
+  background: rgb(0 0 0 / 0.92);
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
 }
@@ -492,6 +507,20 @@ audio#player {
   height: 90px;
 }
 
+.miku-player-drawer {
+  background: rgb(0 0 0 / 0.88);
+  color: #f4f4f5;
+}
+
+.miku-player-drawer-close {
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.miku-player-drawer-close:hover {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 10%, transparent);
+  color: var(--md-sys-color-on-surface);
+}
+
 [data-player-drawer],
 [data-mobile-sheet-panel] {
   --md-sys-color-primary: var(--player-primary, #ff97b5);
@@ -499,22 +528,43 @@ audio#player {
   --md-sys-color-primary-container: color-mix(in srgb, var(--player-primary, #ff97b5), #000000 65%);
   --md-sys-color-on-primary-container: #ffffff;
   --md-sys-color-secondary: #d8c2c8;
-  --md-sys-color-on-secondary: #18181b;
+  --md-sys-color-on-secondary: #000000;
   --md-sys-color-secondary-container: rgba(255, 255, 255, 0.14);
   --md-sys-color-on-secondary-container: #f4f4f5;
   --md-sys-color-background: #000000;
   --md-sys-color-on-background: #f4f4f5;
-  --md-sys-color-surface: #18181b;
+  --md-sys-color-surface: #000000;
   --md-sys-color-on-surface: #f4f4f5;
-  --md-sys-color-surface-variant: #27272a;
+  --md-sys-color-surface-variant: #121212;
   --md-sys-color-on-surface-variant: #d4d4d8;
-  --md-sys-color-surface-container-lowest: #09090b;
-  --md-sys-color-surface-container-low: #18181b;
-  --md-sys-color-surface-container: #202024;
-  --md-sys-color-surface-container-high: #27272a;
-  --md-sys-color-surface-container-highest: #323237;
+  --md-sys-color-surface-container-lowest: #000000;
+  --md-sys-color-surface-container-low: #0a0a0a;
+  --md-sys-color-surface-container: #121212;
+  --md-sys-color-surface-container-high: #1a1a1a;
+  --md-sys-color-surface-container-highest: #242424;
   --md-sys-color-outline: #a1a1aa;
   --md-sys-color-outline-variant: rgba(255, 255, 255, 0.16);
+  --color-primary: var(--md-sys-color-primary);
+  --color-on-primary: var(--md-sys-color-on-primary);
+  --color-primary-container: var(--md-sys-color-primary-container);
+  --color-on-primary-container: var(--md-sys-color-on-primary-container);
+  --color-secondary: var(--md-sys-color-secondary);
+  --color-on-secondary: var(--md-sys-color-on-secondary);
+  --color-secondary-container: var(--md-sys-color-secondary-container);
+  --color-on-secondary-container: var(--md-sys-color-on-secondary-container);
+  --color-background: var(--md-sys-color-background);
+  --color-on-background: var(--md-sys-color-on-background);
+  --color-surface: var(--md-sys-color-surface);
+  --color-on-surface: var(--md-sys-color-on-surface);
+  --color-surface-variant: var(--md-sys-color-surface-variant);
+  --color-on-surface-variant: var(--md-sys-color-on-surface-variant);
+  --color-surface-container-lowest: var(--md-sys-color-surface-container-lowest);
+  --color-surface-container-low: var(--md-sys-color-surface-container-low);
+  --color-surface-container: var(--md-sys-color-surface-container);
+  --color-surface-container-high: var(--md-sys-color-surface-container-high);
+  --color-surface-container-highest: var(--md-sys-color-surface-container-highest);
+  --color-outline: var(--md-sys-color-outline);
+  --color-outline-variant: var(--md-sys-color-outline-variant);
 }
 
 [data-player-drawer] [data-in-drawer] {
@@ -534,6 +584,65 @@ audio#player {
   flex-direction: column;
   flex: 1 1 0%;
   min-height: 0;
+}
+
+[data-player-drawer] [data-playlist-panel] > div > h2 {
+  display: none;
+}
+
+[data-player-drawer]
+  [data-playlist-panel]
+  > .flex.items-center.justify-between:has(> h2:only-child) {
+  display: none;
+}
+
+[data-player-drawer] [data-playlist-toolbar] [data-playlist-search] {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+  border-color: transparent;
+  color: var(--md-sys-color-on-surface);
+}
+
+[data-player-drawer] [data-playlist-toolbar] [data-playlist-search]:focus {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+  border-color: var(--md-sys-color-primary);
+}
+
+[data-player-drawer] [data-playlist-reverse],
+[data-player-drawer] [data-playlist-jump] {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+[data-player-drawer] [data-playlist-reverse]:hover,
+[data-player-drawer] [data-playlist-jump]:hover {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 14%, transparent);
+  color: var(--md-sys-color-on-surface);
+}
+
+[data-player-drawer] [data-playlist-tabs] [role="tablist"] {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+}
+
+[data-player-drawer] [data-playlist-tab][aria-selected="true"] {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  box-shadow: none;
+}
+
+[data-player-drawer] [data-playlist-item] {
+  border-radius: 0.75rem;
+}
+
+[data-player-drawer] [data-playlist-item]:hover {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+}
+
+[data-player-drawer] [data-playlist-item][aria-current="page"] {
+  background: var(--md-sys-color-secondary-container);
+}
+
+[data-player-drawer] [data-playlist-item][aria-current="page"] p {
+  color: var(--md-sys-color-on-secondary-container);
 }
 
 [data-player-drawer] [data-playlist-panel] > .overflow-y-auto {
@@ -660,13 +769,13 @@ audio#player {
 #quality-menu,
 #captions-menu,
 #chapters-menu {
-  background: rgb(24 24 24 / 0.94);
+  background: rgb(0 0 0 / 0.92);
   box-shadow: 0 12px 40px rgb(0 0 0 / 0.75);
   overflow-x: hidden;
 }
 
 [data-shortcuts-panel] {
-  background: rgb(24 24 24 / 0.94);
+  background: rgb(0 0 0 / 0.92);
   box-shadow: 0 12px 40px rgb(0 0 0 / 0.75);
 }
 
@@ -935,10 +1044,17 @@ audio#player {
 }
 
 #miku-player:fullscreen,
-#miku-player[data-css-fullscreen="true"] {
+#miku-player[data-css-fullscreen="true"],
+#player-wrapper:not([data-audio-mode="true"]) #miku-player:fullscreen,
+#player-wrapper:not([data-audio-mode="true"]) #miku-player[data-css-fullscreen="true"],
+#player-wrapper:not([data-audio-mode="true"]) #miku-player:fullscreen video#player,
+#player-wrapper:not([data-audio-mode="true"])
+  #miku-player[data-css-fullscreen="true"]
+  video#player {
   width: 100%;
   height: 100%;
   border-radius: 0;
+  background: #000;
 }
 
 #miku-player[data-css-fullscreen="true"] {
@@ -951,6 +1067,86 @@ audio#player {
 
 html[data-miku-css-fullscreen="true"] {
   overflow: hidden;
+}
+
+#danmaku-container {
+  --dm-font-modern:
+    "PingFang SC", "Hiragino Sans GB", "HarmonyOS Sans SC", "MiSans", "Noto Sans CJK SC",
+    "Microsoft YaHei", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+#danmaku-container[data-danmaku-font-style="modern"] > div > div {
+  font-family: var(--dm-font-modern) !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.01em;
+  text-shadow:
+    0 0 2px rgb(0 0 0 / 0.92),
+    0 1px 2px rgb(0 0 0 / 0.88),
+    0 0 4px rgb(0 0 0 / 0.45) !important;
+}
+
+#danmaku-container[data-danmaku-font-style="modern"] > div > div[style*="color: rgb(0, 0, 0)"],
+#danmaku-container[data-danmaku-font-style="modern"] > div > div[style*="color:rgb(0, 0, 0)"],
+#danmaku-container[data-danmaku-font-style="modern"] > div > div[style*="color: #000000"],
+#danmaku-container[data-danmaku-font-style="modern"] > div > div[style*="color:#000000"] {
+  text-shadow:
+    0 0 2px rgb(255 255 255 / 0.95),
+    0 1px 2px rgb(255 255 255 / 0.9) !important;
+}
+
+#danmaku-container[data-danmaku-font-style="soft"] > div > div {
+  font-family: var(--dm-font-modern) !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.02em;
+  text-shadow:
+    0 1px 4px rgb(0 0 0 / 0.9),
+    0 0 1.5px rgb(0 0 0 / 0.6),
+    0 2px 8px rgb(0 0 0 / 0.45) !important;
+}
+
+#danmaku-container[data-danmaku-font-style="soft"] > div > div[style*="color: rgb(0, 0, 0)"],
+#danmaku-container[data-danmaku-font-style="soft"] > div > div[style*="color:rgb(0, 0, 0)"],
+#danmaku-container[data-danmaku-font-style="soft"] > div > div[style*="color: #000000"],
+#danmaku-container[data-danmaku-font-style="soft"] > div > div[style*="color:#000000"] {
+  text-shadow:
+    0 1px 4px rgb(255 255 255 / 0.95),
+    0 0 2px rgb(255 255 255 / 0.85) !important;
+}
+
+#danmaku-container[data-danmaku-font-style="stroke"] > div > div {
+  font-family: var(--dm-font-modern) !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.01em;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 2.4px rgb(0 0 0 / 0.82);
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.65) !important;
+}
+
+#danmaku-container[data-danmaku-font-style="stroke"] > div > div[style*="color: rgb(0, 0, 0)"],
+#danmaku-container[data-danmaku-font-style="stroke"] > div > div[style*="color:rgb(0, 0, 0)"],
+#danmaku-container[data-danmaku-font-style="stroke"] > div > div[style*="color: #000000"],
+#danmaku-container[data-danmaku-font-style="stroke"] > div > div[style*="color:#000000"] {
+  -webkit-text-stroke: 2.4px rgb(255 255 255 / 0.92);
+  text-shadow: 0 1px 3px rgb(255 255 255 / 0.6) !important;
+}
+
+#danmaku-container[data-danmaku-font-style="bold"] > div > div {
+  font-family: var(--dm-font-modern) !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.005em;
+  text-shadow:
+    0 1px 0 rgb(0 0 0 / 0.92),
+    0 0 3px rgb(0 0 0 / 0.88),
+    0 2px 6px rgb(0 0 0 / 0.72) !important;
+}
+
+#danmaku-container[data-danmaku-font-style="bold"] > div > div[style*="color: rgb(0, 0, 0)"],
+#danmaku-container[data-danmaku-font-style="bold"] > div > div[style*="color:rgb(0, 0, 0)"],
+#danmaku-container[data-danmaku-font-style="bold"] > div > div[style*="color: #000000"],
+#danmaku-container[data-danmaku-font-style="bold"] > div > div[style*="color:#000000"] {
+  text-shadow:
+    0 1px 0 rgb(255 255 255 / 0.95),
+    0 0 3px rgb(255 255 255 / 0.9) !important;
 }
 
 #miku-player:fullscreen #danmaku-container,

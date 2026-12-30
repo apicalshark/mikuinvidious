@@ -22,7 +22,9 @@
       normal: 144,
       fast: 216,
     };
+    var FONT_STYLES = ["modern", "classic", "soft", "stroke", "bold"];
     var DEFAULT_SIZE_KEY = "0.8";
+    var DEFAULT_FONT_STYLE = "modern";
 
     function storageGet(key) {
       try {
@@ -73,6 +75,7 @@
       var rawArea = Number(obj.area);
       var area = AREAS.includes(rawArea) ? rawArea : 100;
       var speed = Object.prototype.hasOwnProperty.call(SPEEDS, obj.speed) ? obj.speed : "normal";
+      var fontStyle = FONT_STYLES.includes(obj.fontStyle) ? obj.fontStyle : DEFAULT_FONT_STYLE;
       var rawTypes = obj.types && typeof obj.types === "object" ? obj.types : {};
       var scrollEnabled =
         rawTypes.scrolling !== undefined ? rawTypes.scrolling !== false : rawTypes.scroll !== false;
@@ -91,6 +94,7 @@
         area: area,
         speed: speed,
         size: validSize,
+        fontStyle: fontStyle,
         types: {
           scrolling: scrollEnabled,
           scroll: scrollEnabled,
@@ -152,7 +156,9 @@
       SIZES: SIZES,
       AREAS: AREAS,
       SPEEDS: SPEEDS,
+      FONT_STYLES: FONT_STYLES,
       DEFAULT_SIZE_KEY: DEFAULT_SIZE_KEY,
+      DEFAULT_FONT_STYLE: DEFAULT_FONT_STYLE,
       normalizeKeywordLists: normalizeKeywordLists,
       normalize: normalize,
       load: load,

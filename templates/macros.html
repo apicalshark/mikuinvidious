@@ -72,7 +72,7 @@
     {% set _cover_thumb = (_cover_raw|pic_thumb_sm) if _cover_raw else '' %}
     <div id="player-wrapper"
          {% if is_audio %}data-audio-mode="true"{% endif %}
-         class="{% if is_audio %}miku-audio-card relative w-full text-on-surface dark:text-white md:rounded-3xl rounded-none{% else %}relative w-full bg-black md:rounded-xl rounded-none overflow-hidden shadow-2xl aspect-video max-h-[85vh]{% endif %}">
+         class="{% if is_audio %}miku-audio-card relative w-full text-on-surface dark:text-white md:rounded-2xl rounded-none{% else %}relative w-full md:rounded-2xl rounded-none aspect-video max-h-[85vh]{% endif %}">
         {% if is_audio %}
             <div class="miku-audio-backdrop pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]">
                 {% if _cover_backdrop %}
@@ -137,7 +137,7 @@
                            class="text-sm text-on-surface-variant dark:text-white/75 truncate mt-0.5">{{ _owner_name }}</p>
                         <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
                             <div data-audio-part
-                                 class="{{ '' if _part_label else 'hidden ' }}miku-audio-part-badge inline-flex max-w-full items-center px-2.5 py-0.5 rounded-full text-xs font-medium truncate">
+                                 class="{{ 'inline-flex' if (_part_label|trim) else 'hidden' }} miku-audio-part-badge max-w-full items-center px-2.5 py-0.5 rounded-full text-xs font-medium truncate">
                                 {{ _part_label }}
                             </div>
                             {% if not is_live %}
@@ -183,6 +183,7 @@
             {% endif %}
             {% if not is_audio %}
                 <div id="danmaku-container"
+                     data-danmaku-font-style="modern"
                      aria-hidden="true"
                      class="absolute inset-0 pointer-events-none z-10 overflow-hidden"></div>
                 <div data-player-gesture-layer class="absolute inset-0 z-15"></div>
@@ -299,7 +300,7 @@
             {% endif %}
             <div data-skin-bottom
                  data-visible
-                 class="{% if is_audio %}@container relative z-30 flex flex-col gap-2.5{% else %}@container absolute inset-x-0 bottom-0 z-30 flex flex-col bg-linear-to-t from-black/75 via-black/35 to-transparent px-2 pt-4 pb-1.5 contrast-more:from-black/95 [@media(prefers-reduced-transparency:reduce)]:bg-black/90 transition-[opacity,translate,display] transition-discrete duration-100 ease-out will-change-[opacity,translate] motion-reduce:transition-none starting:translate-y-1 starting:opacity-0 [&:not([data-visible]):not(:has(:focus-visible))]:pointer-events-none [&:not([data-visible]):not(:has(:focus-visible))]:translate-y-1 [&:not([data-visible]):not(:has(:focus-visible))]:opacity-0 [&:not([data-visible]):not(:has(:focus-visible))]:duration-300 [&:not([data-visible]):not(:has(:focus-visible))]:hidden{% endif %}">
+                 class="{% if is_audio %}@container relative z-30 flex flex-col gap-2.5{% else %}@container absolute inset-x-0 bottom-0 z-30 flex flex-col bg-linear-to-t from-black/75 via-black/35 to-transparent px-2.5 pt-4 pb-2 contrast-more:from-black/95 [@media(prefers-reduced-transparency:reduce)]:bg-black/90 transition-[opacity,translate,display] transition-discrete duration-100 ease-out will-change-[opacity,translate] motion-reduce:transition-none starting:translate-y-1 starting:opacity-0 [&:not([data-visible]):not(:has(:focus-visible))]:pointer-events-none [&:not([data-visible]):not(:has(:focus-visible))]:translate-y-1 [&:not([data-visible]):not(:has(:focus-visible))]:opacity-0 [&:not([data-visible]):not(:has(:focus-visible))]:duration-300 [&:not([data-visible]):not(:has(:focus-visible))]:hidden{% endif %}">
                 {% if not is_live %}
                     <div class="flex items-center gap-3 {{ 'px-0 text-on-surface-variant dark:text-white/75' if is_audio else 'px-2 text-white' }} text-xs tabular-nums">
                         <span data-time-current-compact
@@ -368,7 +369,7 @@
                 <div class="flex items-center justify-between gap-1.5 @max-md:gap-1 {{ 'pt-0.5' if is_audio else 'pt-0' }}">
                     <div class="flex shrink-0 items-center gap-2 @max-md:gap-1">
                         <span data-transport-pill
-                              class="flex h-10 {{ '' if is_audio else '@max-md:h-9 bg-black/30' }} items-center rounded-full">
+                              class="flex h-10 {{ 'gap-1.5' if is_audio else '@max-md:h-9 bg-black/30' }} items-center rounded-full">
                             {% if not is_live and prev_url %}
                                 <a href="{{ prev_url }}"
                                    data-prev-part
@@ -724,7 +725,7 @@
                      inert
                      role="dialog"
                      aria-label="{{ _('Chapters') }}"
-                     class="hidden absolute z-35 w-80 max-w-[calc(100%-1rem)] overflow-x-hidden rounded-2xl shadow-2xl ring-1 ring-white/10 dark:ring-white/15 bg-[rgb(24_24_24/0.94)] dark:bg-black text-sm text-white">
+                     class="hidden absolute z-35 w-80 max-w-[calc(100%-1rem)] overflow-x-hidden rounded-2xl shadow-2xl ring-1 ring-white/10 dark:ring-white/15 bg-black/95 dark:bg-black text-sm text-white">
                     <div class="flex items-center justify-between gap-2 border-b border-white/10 px-3.5 py-2.5">
                         <div class="flex min-w-0 items-center gap-2">
                             <span data-chapters-heading
@@ -750,7 +751,7 @@
                      inert
                      role="menu"
                      aria-label="{{ _('Captions') }}"
-                     class="absolute opacity-0 pointer-events-none scale-95 transition-[opacity,scale] duration-150 ease-out motion-reduce:transition-none {{ 'origin-top-right' if is_audio else 'origin-bottom-right' }} z-35 p-1.5 min-w-56 max-w-[calc(100%-1rem)] overflow-x-hidden rounded-2xl shadow-2xl ring-1 ring-white/10 dark:ring-white/15 bg-[rgb(24_24_24/0.94)] dark:bg-black text-sm text-white">
+                     class="absolute opacity-0 pointer-events-none scale-95 transition-[opacity,scale] duration-150 ease-out motion-reduce:transition-none {{ 'origin-top-right' if is_audio else 'origin-bottom-right' }} z-35 p-1.5 min-w-56 max-w-[calc(100%-1rem)] overflow-x-hidden rounded-2xl shadow-2xl ring-1 ring-white/10 dark:ring-white/15 bg-black/95 dark:bg-black text-sm text-white">
                     <div id="captions-list"
                          class="flex flex-col gap-0.5 max-h-[320px] overflow-y-auto overscroll-contain custom-scrollbar">
                     </div>
@@ -836,7 +837,7 @@
                  inert
                  role="menu"
                  aria-labelledby="quality-btn"
-                 class="absolute opacity-0 pointer-events-none scale-95 transition-[opacity,scale] duration-150 ease-out motion-reduce:transition-none {{ 'origin-top-right' if is_audio else 'origin-bottom-right' }} z-35 p-1.5 min-w-56 max-w-[calc(100%-1rem)] overflow-x-hidden rounded-2xl shadow-2xl ring-1 ring-white/10 dark:ring-white/15 bg-[rgb(24_24_24/0.94)] dark:bg-black text-sm text-white">
+                 class="absolute opacity-0 pointer-events-none scale-95 transition-[opacity,scale] duration-150 ease-out motion-reduce:transition-none {{ 'origin-top-right' if is_audio else 'origin-bottom-right' }} z-35 p-1.5 min-w-56 max-w-[calc(100%-1rem)] overflow-x-hidden rounded-2xl shadow-2xl ring-1 ring-white/10 dark:ring-white/15 bg-black/95 dark:bg-black text-sm text-white">
                 <div id="quality-list"
                      class="flex flex-col gap-0.5 max-h-[320px] overflow-y-auto overscroll-contain custom-scrollbar">
                 </div>
@@ -1058,23 +1059,22 @@
                        aria-label="{{ _('Live chat') if is_live else _('Episodes') }}"
                        aria-hidden="true"
                        inert
-                       class="hidden absolute top-4 right-4 bottom-24 z-35 w-80 max-w-[calc(100%-2rem)] flex-col rounded-2xl bg-[rgb(24_24_28/0.82)] backdrop-blur-md border border-white/15 text-white shadow-2xl overflow-hidden">
-                    <div class="shrink-0 flex items-center justify-between gap-2 px-4 py-3 border-b border-white/10">
-                        <h2 data-player-drawer-title
-                            class="text-sm font-semibold text-white truncate">
+                       class="miku-player-drawer hidden absolute top-4 right-4 bottom-24 z-35 w-80 max-w-[calc(100%-2rem)] flex-col rounded-2xl backdrop-blur-xl shadow-2xl overflow-hidden">
+                    <div class="miku-player-drawer-header shrink-0 flex items-center justify-between gap-2 px-4 py-3">
+                        <h2 data-player-drawer-title class="text-sm font-semibold truncate">
                             {{ _("Live chat") if is_live else _("Episodes") }}
                         </h2>
                         <button type="button"
                                 data-drawer-close
                                 aria-label="{{ _('Close') }}"
                                 title="{{ _('Close') }}"
-                                class="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-white/75 hover:bg-white/15 hover:text-white active:scale-95 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white">
+                                class="miku-player-drawer-close inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full active:scale-95 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-current">
                             {{ _player_icon('close', 'size-4') }}
                         </button>
                     </div>
                     <div data-player-drawer-tabs
                          role="tablist"
-                         class="hidden shrink-0 items-center gap-1 px-3 py-2 border-b border-white/10"></div>
+                         class="miku-player-drawer-tabs hidden shrink-0 items-center gap-1 px-3 py-2"></div>
                     <div data-player-drawer-body
                          class="flex-1 min-h-0 flex flex-col overflow-hidden"></div>
                 </aside>
@@ -1085,17 +1085,33 @@
                  aria-modal="true"
                  aria-label="{{ _('Player Controls') }}"
                  class="fixed inset-0 z-50 hidden items-end justify-center overflow-x-hidden md:hidden">
-                <div data-mobile-sheet-backdrop
-                     class="absolute inset-0 bg-black/60 transition-opacity duration-200"></div>
+                <div data-mobile-sheet-backdrop class="absolute inset-0 bg-transparent"></div>
                 <div data-mobile-sheet-panel
-                     class="relative z-10 box-border flex max-h-[85dvh] w-full max-w-full flex-col gap-2.5 overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-2xl border-t border-white/10 dark:border-white/15 bg-[#18181b] dark:bg-black pl-[calc(0.875rem+var(--safe-left))] pr-[calc(0.875rem+var(--safe-right))] pt-2 pb-[calc(1rem+var(--safe-bottom))] text-white shadow-2xl transition-transform duration-200 ease-out motion-reduce:transition-none">
+                     class="relative z-10 box-border flex max-h-[85dvh] w-full max-w-full flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-3xl bg-black pl-[calc(1rem+var(--safe-left))] pr-[calc(1rem+var(--safe-right))] pt-2 pb-[calc(1.25rem+var(--safe-bottom))] text-white shadow-[0_-8px_32px_rgba(0,0,0,0.65)] transition-transform duration-200 ease-out motion-reduce:transition-none">
                     <div data-mobile-sheet-handle
                          class="flex w-full shrink-0 cursor-grab touch-none justify-center py-0.5 active:cursor-grabbing">
                         <div class="h-1 w-8 rounded-full bg-white/25"></div>
                     </div>
                     <div class="flex min-w-0 shrink-0 items-center justify-between gap-2">
-                        <h2 data-mobile-sheet-title
-                            class="min-w-0 truncate text-sm font-semibold text-white">{{ _("Player Controls") }}</h2>
+                        <div class="flex min-w-0 items-center gap-1.5">
+                            <button type="button"
+                                    data-mobile-settings-back
+                                    aria-label="{{ _('Back') }}"
+                                    class="hidden size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-white/75 transition-colors hover:bg-white/10 hover:text-white active:scale-95">
+                                <svg class="size-4"
+                                     viewBox="0 0 24 24"
+                                     fill="none"
+                                     stroke="currentColor"
+                                     stroke-width="2"
+                                     stroke-linecap="round"
+                                     stroke-linejoin="round"
+                                     aria-hidden="true">
+                                    <path d="m15 18-6-6 6-6" />
+                                </svg>
+                            </button>
+                            <h2 data-mobile-sheet-title
+                                class="min-w-0 truncate text-sm font-semibold text-white">{{ _("Player Controls") }}</h2>
+                        </div>
                         <button type="button"
                                 data-mobile-sheet-close
                                 aria-label="{{ _('Close') }}"
@@ -1104,97 +1120,13 @@
                         </button>
                     </div>
                     <div data-mobile-sheet-settings
-                         class="flex min-w-0 shrink-0 flex-col gap-2.5">
-                        <div class="flex min-w-0 shrink-0 flex-col gap-2.5 rounded-xl border border-white/10 bg-white/[0.04] p-2.5">
-                            <div class="flex min-w-0 items-center gap-2">
-                                <button type="button"
-                                        data-mobile-mute-btn
-                                        aria-label="{{ _('Mute') }}"
-                                        class="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-white/80 transition-colors hover:bg-white/10 hover:text-white">
-                                    {{ _player_icon('vol_high', 'size-4', 'data-mobile-icon-vol-high') }}
-                                    {{ _player_icon('vol_muted', 'hidden size-4', 'data-mobile-icon-vol-muted') }}
-                                </button>
-                                <div data-mobile-volume-slider
-                                     role="slider"
-                                     tabindex="0"
-                                     aria-label="{{ _('Volume') }}"
-                                     aria-valuemin="0"
-                                     aria-valuemax="100"
-                                     aria-valuenow="100"
-                                     class="relative flex h-8 min-w-0 flex-1 cursor-pointer touch-none items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-white/70">
-                                    <div class="h-1.5 w-full overflow-hidden rounded-full bg-white/15">
-                                        <div data-mobile-volume-fill
-                                             class="h-full w-full rounded-full bg-[var(--player-primary,#ff97b5)]">
-                                        </div>
-                                    </div>
-                                    <div data-mobile-volume-thumb
-                                         class="absolute top-1/2 left-full size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--player-primary,#ff97b5)] shadow-sm">
-                                    </div>
-                                </div>
-                                <span data-mobile-volume-readout
-                                      class="w-9 shrink-0 text-right text-xs font-medium text-white/85 tabular-nums">100%</span>
-                            </div>
-                            <div data-mobile-boost-section class="flex min-w-0 flex-col gap-1.5">
-                                <span class="text-[11px] font-medium text-white/60">{{ _("Volume boost") }}</span>
-                                <div data-mobile-boost-pills
-                                     class="grid min-w-0 grid-cols-4 gap-1 rounded-lg bg-white/[0.06] p-1">
-                                    {% for boost_val, boost_lbl in [('1', _('Off')), ('1.5', '150%'), ('2', '200%'), ('3', '300%')] %}
-                                        <button type="button"
-                                                data-mobile-boost-level="{{ boost_val }}"
-                                                aria-pressed="{{ 'true' if boost_val == '1' else 'false' }}"
-                                                class="h-7 min-w-0 rounded-md px-1 text-xs font-medium tabular-nums transition-colors hover:text-white active:scale-95 {{ 'bg-white text-black' if boost_val == '1' else 'bg-white/10 text-white/85' }}">
-                                            {{ boost_lbl }}
-                                        </button>
-                                    {% endfor %}
-                                </div>
-                            </div>
-                            {% if not is_live %}
-                                <div class="flex min-w-0 flex-col gap-1.5">
-                                    <span class="text-[11px] font-medium text-white/60">{{ _("Playback speed") }}</span>
-                                    <div data-mobile-speed-pills
-                                         class="grid min-w-0 grid-cols-5 gap-1 rounded-lg bg-white/[0.06] p-1">
-                                        {% for rate in ['0.25', '0.5', '0.75', '1', '1.25', '1.5', '1.75', '2', '2.5', '3'] %}
-                                            <button type="button"
-                                                    data-mobile-speed-rate="{{ rate }}"
-                                                    class="h-8 min-w-0 rounded-md px-1 text-xs font-medium text-white/80 tabular-nums transition-colors hover:text-white active:scale-95">
-                                                {{ rate }}x
-                                            </button>
-                                        {% endfor %}
-                                    </div>
-                                    <div data-mobile-custom-speed
-                                         class="flex min-w-0 items-center gap-1.5 pt-0.5">
-                                        <button type="button"
-                                                data-mobile-speed-dec
-                                                aria-label="{{ _('Decrease speed by 0.05x') }}"
-                                                class="inline-flex size-7 shrink-0 items-center justify-center rounded-md bg-white/[0.08] text-xs font-semibold text-white/85 hover:bg-white/15 active:scale-95">
-                                            −
-                                        </button>
-                                        <input type="range"
-                                               data-mobile-speed-slider
-                                               min="0.25"
-                                               max="3"
-                                               step="0.05"
-                                               value="1"
-                                               aria-label="{{ _('Custom playback speed') }}"
-                                               class="danmaku-range miku-dm-slider min-w-0 flex-1 outline-none focus-visible:ring-2 focus-visible:ring-white/70" />
-                                        <button type="button"
-                                                data-mobile-speed-inc
-                                                aria-label="{{ _('Increase speed by 0.05x') }}"
-                                                class="inline-flex size-7 shrink-0 items-center justify-center rounded-md bg-white/[0.08] text-xs font-semibold text-white/85 hover:bg-white/15 active:scale-95">
-                                            +
-                                        </button>
-                                        <span data-mobile-speed-readout
-                                              class="w-11 shrink-0 text-right text-xs font-medium text-white/90 tabular-nums">1x</span>
-                                    </div>
-                                </div>
-                            {% endif %}
-                        </div>
+                         class="flex min-w-0 shrink-0 flex-col gap-3">
                         {% macro _mobile_settings_expandable_row(row_attr, label, chevron_attr, value_attr="", value_text="", aria_controls="") %}
                             <button type="button"
                                     {{ row_attr }}
                                     aria-expanded="false"
                                     {% if aria_controls %}aria-controls="{{ aria_controls }}"{% endif %}
-                                    class="flex min-h-10 w-full min-w-0 items-center justify-between gap-2 px-3 py-2 text-left transition-colors hover:bg-white/[0.06]">
+                                    class="flex min-h-11 w-full min-w-0 items-center justify-between gap-2 px-3.5 py-2 text-left transition-colors hover:bg-white/[0.06]">
                                 <span class="flex min-w-0 flex-1 items-center gap-2.5">
                                     {{ caller() }}
                                     <span class="truncate text-[13px] font-medium text-white">{{ label }}</span>
@@ -1232,7 +1164,7 @@
                             </button>
                         {% endmacro %}
                         {% macro _mobile_settings_switch_row(switch_attr, knob_attr, check_attr, label, aria_label, checked=false) %}
-                            <div class="flex min-h-10 w-full min-w-0 items-center justify-between gap-2 px-3 py-2">
+                            <div class="flex min-h-11 w-full min-w-0 items-center justify-between gap-2 px-3.5 py-2">
                                 <span class="flex min-w-0 flex-1 items-center gap-2.5">
                                     {{ caller() }}
                                     <span class="truncate text-[13px] font-medium text-white">{{ label }}</span>
@@ -1240,29 +1172,41 @@
                                 {{ _mobile_settings_switch(switch_attr, knob_attr, check_attr, aria_label, checked) }}
                             </div>
                         {% endmacro %}
-                        <div data-mobile-options-card
-                             class="flex min-w-0 shrink-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-white/[0.04] divide-y divide-white/[0.08]">
-                            <div data-mobile-quality-section
-                                 class="{{ 'hidden' if is_audio else 'flex' }} min-w-0 flex-col">
-                                {% call _mobile_settings_expandable_row('data-mobile-quality-row', _('Quality'), 'data-mobile-quality-chevron', 'data-mobile-quality-value', _('Auto')) %}
-                                    <svg class="size-4 shrink-0 text-white/75"
-                                         viewBox="0 0 24 24"
-                                         fill="none"
-                                         stroke="currentColor"
-                                         stroke-width="2"
-                                         stroke-linecap="round"
-                                         stroke-linejoin="round"
-                                         aria-hidden="true">
-                                        <rect x="2" y="4" width="20" height="16" rx="2" />
-                                        <path d="M6 8v8M6 12h4M10 8v8M14 8h2a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2V8z" />
-                                    </svg>
-                                {% endcall %}
-                                <div data-mobile-quality-options
-                                     class="hidden min-w-0 flex-wrap gap-1.5 px-3 pt-0.5 pb-2.5"></div>
+                        <div data-mobile-settings-pane="main"
+                             class="flex min-w-0 shrink-0 flex-col gap-3">
+                            <div class="flex min-w-0 shrink-0 items-center gap-2 rounded-2xl bg-white/[0.06] px-3 py-2">
+                                <button type="button"
+                                        data-mobile-mute-btn
+                                        aria-label="{{ _('Mute') }}"
+                                        class="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-white/80 transition-colors hover:bg-white/10 hover:text-white">
+                                    {{ _player_icon('vol_high', 'size-4', 'data-mobile-icon-vol-high') }}
+                                    {{ _player_icon('vol_muted', 'hidden size-4', 'data-mobile-icon-vol-muted') }}
+                                </button>
+                                <div data-mobile-volume-slider
+                                     role="slider"
+                                     tabindex="0"
+                                     aria-label="{{ _('Volume') }}"
+                                     aria-valuemin="0"
+                                     aria-valuemax="100"
+                                     aria-valuenow="100"
+                                     class="relative flex h-8 min-w-0 flex-1 cursor-pointer touch-none items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-white/70">
+                                    <div class="h-1.5 w-full overflow-hidden rounded-full bg-white/15">
+                                        <div data-mobile-volume-fill
+                                             class="h-full w-full rounded-full bg-[var(--player-primary,#ff97b5)]">
+                                        </div>
+                                    </div>
+                                    <div data-mobile-volume-thumb
+                                         class="absolute top-1/2 left-full size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--player-primary,#ff97b5)] shadow-sm">
+                                    </div>
+                                </div>
+                                <span data-mobile-volume-readout
+                                      class="w-9 shrink-0 text-right text-xs font-medium text-white/85 tabular-nums">100%</span>
                             </div>
-                            {% if not is_audio %}
-                                <div data-mobile-codec-section class="hidden min-w-0 flex-col">
-                                    {% call _mobile_settings_expandable_row('data-mobile-codec-row', _('Codec'), 'data-mobile-codec-chevron', 'data-mobile-codec-value', _('Auto')) %}
+                            <div data-mobile-options-card
+                                 class="flex min-w-0 shrink-0 flex-col overflow-hidden rounded-2xl bg-white/[0.06] py-1">
+                                <div data-mobile-quality-section
+                                     class="{{ 'hidden' if is_audio else 'flex' }} min-w-0 flex-col">
+                                    {% call _mobile_settings_expandable_row('data-mobile-quality-row', _('Quality'), 'data-mobile-quality-chevron', 'data-mobile-quality-value', _('Auto')) %}
                                         <svg class="size-4 shrink-0 text-white/75"
                                              viewBox="0 0 24 24"
                                              fill="none"
@@ -1271,18 +1215,114 @@
                                              stroke-linecap="round"
                                              stroke-linejoin="round"
                                              aria-hidden="true">
-                                            <rect x="4" y="4" width="16" height="16" rx="2" />
-                                            <rect x="9" y="9" width="6" height="6" />
-                                            <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3" />
+                                            <rect x="2" y="4" width="20" height="16" rx="2" />
+                                            <path d="M6 8v8M6 12h4M10 8v8M14 8h2a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2V8z" />
                                         </svg>
                                     {% endcall %}
-                                    <div data-mobile-codec-options
-                                         class="hidden min-w-0 flex-wrap gap-1.5 px-3 pt-0.5 pb-2.5"></div>
+                                    <div data-mobile-quality-options
+                                         class="hidden min-w-0 flex-col gap-0.5 px-2 pb-2"></div>
                                 </div>
-                            {% endif %}
-                            <div data-mobile-audio-section class="hidden min-w-0 flex-col">
-                                {% call _mobile_settings_expandable_row('data-mobile-audio-row', _('Audio'), 'data-mobile-audio-chevron', 'data-mobile-audio-value', _('Auto')) %}
-                                    <svg class="size-4 shrink-0 text-white/75"
+                                {% if not is_live %}
+                                    <div data-mobile-speed-section class="flex min-w-0 flex-col">
+                                        {% call _mobile_settings_expandable_row('data-mobile-speed-row', _('Playback speed'), 'data-mobile-speed-chevron', 'data-mobile-speed-value', '1x') %}
+                                            <svg class="size-4 shrink-0 text-white/75"
+                                                 viewBox="0 0 24 24"
+                                                 fill="none"
+                                                 stroke="currentColor"
+                                                 stroke-width="2"
+                                                 stroke-linecap="round"
+                                                 stroke-linejoin="round"
+                                                 aria-hidden="true">
+                                                <path d="m12 14 4-4" />
+                                                <path d="M3.34 19a10 10 0 1 1 17.32 0" />
+                                            </svg>
+                                        {% endcall %}
+                                        <div data-mobile-speed-panel
+                                             class="hidden min-w-0 flex-col gap-2 px-3 pb-3">
+                                            <div data-mobile-speed-pills class="grid min-w-0 grid-cols-5 gap-1">
+                                                {% for rate in ['0.25', '0.5', '0.75', '1', '1.25', '1.5', '1.75', '2', '2.5', '3'] %}
+                                                    <button type="button"
+                                                            data-mobile-speed-rate="{{ rate }}"
+                                                            class="h-8 min-w-0 rounded-full px-1 text-xs font-medium text-white/80 tabular-nums transition-colors hover:bg-white/[0.08] hover:text-white active:scale-95">
+                                                        {{ rate }}x
+                                                    </button>
+                                                {% endfor %}
+                                            </div>
+                                            <div data-mobile-custom-speed
+                                                 class="flex min-w-0 items-center gap-1.5 pt-0.5">
+                                                <button type="button"
+                                                        data-mobile-speed-dec
+                                                        aria-label="{{ _('Decrease speed by 0.05x') }}"
+                                                        class="inline-flex size-7 shrink-0 items-center justify-center rounded-md bg-white/[0.08] text-xs font-semibold text-white/85 hover:bg-white/15 active:scale-95">
+                                                    −
+                                                </button>
+                                                <input type="range"
+                                                       data-mobile-speed-slider
+                                                       min="0.25"
+                                                       max="3"
+                                                       step="0.05"
+                                                       value="1"
+                                                       aria-label="{{ _('Custom playback speed') }}"
+                                                       class="danmaku-range miku-dm-slider min-w-0 flex-1 outline-none focus-visible:ring-2 focus-visible:ring-white/70" />
+                                                <button type="button"
+                                                        data-mobile-speed-inc
+                                                        aria-label="{{ _('Increase speed by 0.05x') }}"
+                                                        class="inline-flex size-7 shrink-0 items-center justify-center rounded-md bg-white/[0.08] text-xs font-semibold text-white/85 hover:bg-white/15 active:scale-95">
+                                                    +
+                                                </button>
+                                                <span data-mobile-speed-readout
+                                                      class="w-11 shrink-0 text-right text-xs font-medium text-white/90 tabular-nums">1x</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                {% endif %}
+                                {% if not is_live %}
+                                    <div data-mobile-loop-section class="flex min-w-0 flex-col">
+                                        {% call _mobile_settings_expandable_row('data-mobile-loop-row', _('Loop'), 'data-mobile-loop-chevron', 'data-mobile-loop-value', _('Off')) %}
+                                            {{ _player_icon('loop', 'size-4 shrink-0 text-white/75') }}
+                                        {% endcall %}
+                                        <div data-mobile-loop-panel
+                                             class="hidden min-w-0 flex-col gap-2 px-3 pt-0.5 pb-2.5">
+                                            <div class="flex min-w-0 items-center justify-between gap-2">
+                                                <span class="text-xs font-medium text-white/85">{{ _("Loop") if is_audio else _("Loop video") }}</span>
+                                                {{ _mobile_settings_switch('data-mobile-loop-switch', 'data-mobile-loop-knob', 'data-mobile-loop-check', _('Loop')) }}
+                                            </div>
+                                            <div class="grid min-w-0 grid-cols-3 gap-1.5">
+                                                <button type="button"
+                                                        data-mobile-ab-set-a
+                                                        class="min-w-0 truncate rounded-lg bg-white/[0.08] px-2 py-1.5 text-xs font-medium text-white/90 hover:bg-white/15 active:scale-95">
+                                                    {{ _("Set A") }}
+                                                </button>
+                                                <button type="button"
+                                                        data-mobile-ab-set-b
+                                                        class="min-w-0 truncate rounded-lg bg-white/[0.08] px-2 py-1.5 text-xs font-medium text-white/90 hover:bg-white/15 active:scale-95">
+                                                    {{ _("Set B") }}
+                                                </button>
+                                                <button type="button"
+                                                        data-mobile-ab-clear
+                                                        disabled
+                                                        class="min-w-0 truncate rounded-lg bg-white/[0.06] px-2 py-1.5 text-xs font-medium text-white/60 hover:bg-white/15 disabled:opacity-40 active:scale-95">
+                                                    {{ _("Clear") }}
+                                                </button>
+                                            </div>
+                                            <div data-mobile-ab-status
+                                                 class="hidden text-[11px] text-white/70 tabular-nums"></div>
+                                        </div>
+                                    </div>
+                                {% endif %}
+                                {% if not is_audio %}
+                                    {% call _mobile_settings_switch_row('data-mobile-danmaku-switch', 'data-mobile-danmaku-knob', 'data-mobile-danmaku-check', _('Danmaku'), _('Toggle danmaku'), true) %}
+                                        {{ _player_icon('danmaku', 'size-4 shrink-0 text-white/75') }}
+                                    {% endcall %}
+                                {% endif %}
+                                <button type="button"
+                                        data-mobile-settings-other-shortcut
+                                        class="flex min-h-11 w-full min-w-0 items-center justify-between gap-2 px-3.5 py-2 text-left transition-colors hover:bg-white/[0.06]">
+                                    <span class="flex min-w-0 flex-1 items-center gap-2.5">
+                                        {{ _player_icon('sliders', 'size-4 shrink-0 text-white/75') }}
+                                        <span class="truncate text-[13px] font-medium text-white">{{ _("Other settings") }}</span>
+                                    </span>
+                                    <svg class="size-4 shrink-0 text-white/65"
                                          viewBox="0 0 24 24"
                                          fill="none"
                                          stroke="currentColor"
@@ -1290,48 +1330,116 @@
                                          stroke-linecap="round"
                                          stroke-linejoin="round"
                                          aria-hidden="true">
-                                        <path d="M2 10v4M6 6v12M10 3v18M14 8v8M18 5v14M22 10v4" />
+                                        <path d="m9 18 6-6-6-6" />
                                     </svg>
-                                {% endcall %}
-                                <div data-mobile-audio-options
-                                     class="hidden min-w-0 flex-wrap gap-1.5 px-3 pt-0.5 pb-2.5"></div>
+                                </button>
                             </div>
                             {% if not is_live %}
-                                <div data-mobile-loop-section class="flex min-w-0 flex-col">
-                                    {% call _mobile_settings_expandable_row('data-mobile-loop-row', _('Loop'), 'data-mobile-loop-chevron', 'data-mobile-loop-value', _('Off')) %}
-                                        {{ _player_icon('loop', 'size-4 shrink-0 text-white/75') }}
+                                <div data-mobile-chapters-section
+                                     class="hidden min-w-0 shrink-0 flex-col overflow-hidden rounded-2xl bg-white/[0.06]">
+                                    {% call _mobile_settings_expandable_row('data-mobile-chapters-row', _('Chapters'), 'data-mobile-chapters-chevron', 'data-mobile-chapters-value', '', 'mobile-chapters-list') %}
+                                        {{ _player_icon('list', 'size-4 shrink-0 text-white/75') }}
                                     {% endcall %}
-                                    <div data-mobile-loop-panel
-                                         class="hidden min-w-0 flex-col gap-2 px-3 pt-0.5 pb-2.5">
-                                        <div class="flex min-w-0 items-center justify-between gap-2">
-                                            <span class="text-xs font-medium text-white/85">{{ _("Loop") if is_audio else _("Loop video") }}</span>
-                                            {{ _mobile_settings_switch('data-mobile-loop-switch', 'data-mobile-loop-knob', 'data-mobile-loop-check', _('Loop')) }}
-                                        </div>
-                                        <div class="grid min-w-0 grid-cols-3 gap-1.5">
-                                            <button type="button"
-                                                    data-mobile-ab-set-a
-                                                    class="min-w-0 truncate rounded-lg bg-white/[0.08] px-2 py-1.5 text-xs font-medium text-white/90 hover:bg-white/15 active:scale-95">
-                                                {{ _("Set A") }}
-                                            </button>
-                                            <button type="button"
-                                                    data-mobile-ab-set-b
-                                                    class="min-w-0 truncate rounded-lg bg-white/[0.08] px-2 py-1.5 text-xs font-medium text-white/90 hover:bg-white/15 active:scale-95">
-                                                {{ _("Set B") }}
-                                            </button>
-                                            <button type="button"
-                                                    data-mobile-ab-clear
-                                                    disabled
-                                                    class="min-w-0 truncate rounded-lg bg-white/[0.06] px-2 py-1.5 text-xs font-medium text-white/60 hover:bg-white/15 disabled:opacity-40 active:scale-95">
-                                                {{ _("Clear") }}
-                                            </button>
-                                        </div>
-                                        <div data-mobile-ab-status
-                                             class="hidden text-[11px] text-white/70 tabular-nums"></div>
+                                    <div id="mobile-chapters-list"
+                                         data-mobile-chapters-list
+                                         class="hidden min-w-0 flex-col gap-0.5 max-h-56 overflow-y-auto overscroll-contain custom-scrollbar px-2 pb-2">
                                     </div>
                                 </div>
                             {% endif %}
-                            {% if not is_audio %}
-                                {% call _mobile_settings_switch_row('data-mobile-mirror-switch', 'data-mobile-mirror-knob', 'data-mobile-mirror-check', _('Mirror video'), _('Mirror video')) %}
+                        </div>
+                        <div data-mobile-settings-pane="other"
+                             class="hidden min-w-0 shrink-0 flex-col gap-3">
+                            <div data-mobile-boost-section
+                                 class="flex min-w-0 shrink-0 flex-col gap-2 rounded-2xl bg-white/[0.06] p-3.5">
+                                <span class="text-[11px] font-medium text-white/60">{{ _("Volume boost") }}</span>
+                                <div data-mobile-boost-pills class="grid min-w-0 grid-cols-4 gap-1.5">
+                                    {% for boost_val, boost_lbl in [('1', _('Off')), ('1.5', '150%'), ('2', '200%'), ('3', '300%')] %}
+                                        <button type="button"
+                                                data-mobile-boost-level="{{ boost_val }}"
+                                                aria-pressed="{{ 'true' if boost_val == '1' else 'false' }}"
+                                                class="h-8 min-w-0 rounded-full px-1 text-xs font-medium tabular-nums transition-colors hover:text-white active:scale-95 {{ 'bg-white text-black' if boost_val == '1' else 'bg-white/[0.08] text-white/85' }}">
+                                            {{ boost_lbl }}
+                                        </button>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                            <div class="flex min-w-0 shrink-0 flex-col overflow-hidden rounded-2xl bg-white/[0.06] py-1">
+                                {% if not is_audio %}
+                                    <div data-mobile-codec-section class="hidden min-w-0 flex-col">
+                                        {% call _mobile_settings_expandable_row('data-mobile-codec-row', _('Codec'), 'data-mobile-codec-chevron', 'data-mobile-codec-value', _('Auto')) %}
+                                            <svg class="size-4 shrink-0 text-white/75"
+                                                 viewBox="0 0 24 24"
+                                                 fill="none"
+                                                 stroke="currentColor"
+                                                 stroke-width="2"
+                                                 stroke-linecap="round"
+                                                 stroke-linejoin="round"
+                                                 aria-hidden="true">
+                                                <rect x="4" y="4" width="16" height="16" rx="2" />
+                                                <rect x="9" y="9" width="6" height="6" />
+                                                <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3" />
+                                            </svg>
+                                        {% endcall %}
+                                        <div data-mobile-codec-options
+                                             class="hidden min-w-0 flex-col gap-0.5 px-2 pb-2"></div>
+                                    </div>
+                                {% endif %}
+                                <div data-mobile-audio-section class="hidden min-w-0 flex-col">
+                                    {% call _mobile_settings_expandable_row('data-mobile-audio-row', _('Audio'), 'data-mobile-audio-chevron', 'data-mobile-audio-value', _('Auto')) %}
+                                        <svg class="size-4 shrink-0 text-white/75"
+                                             viewBox="0 0 24 24"
+                                             fill="none"
+                                             stroke="currentColor"
+                                             stroke-width="2"
+                                             stroke-linecap="round"
+                                             stroke-linejoin="round"
+                                             aria-hidden="true">
+                                            <path d="M2 10v4M6 6v12M10 3v18M14 8v8M18 5v14M22 10v4" />
+                                        </svg>
+                                    {% endcall %}
+                                    <div data-mobile-audio-options
+                                         class="hidden min-w-0 flex-col gap-0.5 px-2 pb-2"></div>
+                                </div>
+                                {% if not is_audio %}
+                                    {% call _mobile_settings_switch_row('data-mobile-mirror-switch', 'data-mobile-mirror-knob', 'data-mobile-mirror-check', _('Mirror video'), _('Mirror video')) %}
+                                        <svg class="size-4 shrink-0 text-white/75"
+                                             viewBox="0 0 24 24"
+                                             fill="none"
+                                             stroke="currentColor"
+                                             stroke-width="2"
+                                             stroke-linecap="round"
+                                             stroke-linejoin="round"
+                                             aria-hidden="true">
+                                            <path d="M12 3v18" />
+                                            <path d="M8 7l-5 5 5 5V7z" />
+                                            <path d="M16 7l5 5-5 5V7z" />
+                                        </svg>
+                                    {% endcall %}
+                                    <div class="flex min-w-0 flex-col">
+                                        {% call _mobile_settings_expandable_row('data-mobile-danmaku-settings-row', _('Danmaku settings'), 'data-mobile-danmaku-settings-chevron') %}
+                                            {{ _player_icon('sliders', 'size-4 shrink-0 text-white/75') }}
+                                        {% endcall %}
+                                        <div data-mobile-danmaku-settings-panel class="hidden min-w-0 flex-col"></div>
+                                    </div>
+                                {% endif %}
+                                <div data-mobile-sleep-section class="flex min-w-0 flex-col">
+                                    {% call _mobile_settings_expandable_row('data-mobile-sleep-row', _('Sleep timer'), 'data-mobile-sleep-chevron', 'data-mobile-sleep-value', _('Off')) %}
+                                        <svg class="size-4 shrink-0 text-white/75"
+                                             viewBox="0 0 24 24"
+                                             fill="none"
+                                             stroke="currentColor"
+                                             stroke-width="2"
+                                             stroke-linecap="round"
+                                             stroke-linejoin="round"
+                                             aria-hidden="true">
+                                            <circle cx="12" cy="12" r="9" />
+                                            <polyline points="12 7 12 12 15 15" />
+                                        </svg>
+                                    {% endcall %}
+                                    <div data-mobile-sleep-options
+                                         class="hidden min-w-0 flex-col gap-0.5 px-2 pb-2"></div>
+                                </div>
+                                {% call _mobile_settings_switch_row('data-mobile-stats-switch', 'data-mobile-stats-knob', 'data-mobile-stats-check', _('Stats for nerds'), _('Stats for nerds')) %}
                                     <svg class="size-4 shrink-0 text-white/75"
                                          viewBox="0 0 24 24"
                                          fill="none"
@@ -1340,102 +1448,49 @@
                                          stroke-linecap="round"
                                          stroke-linejoin="round"
                                          aria-hidden="true">
-                                        <path d="M12 3v18" />
-                                        <path d="M8 7l-5 5 5 5V7z" />
-                                        <path d="M16 7l5 5-5 5V7z" />
+                                        <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
                                     </svg>
                                 {% endcall %}
-                                {% call _mobile_settings_switch_row('data-mobile-danmaku-switch', 'data-mobile-danmaku-knob', 'data-mobile-danmaku-check', _('Danmaku'), _('Toggle danmaku'), true) %}
-                                    {{ _player_icon('danmaku', 'size-4 shrink-0 text-white/75') }}
-                                {% endcall %}
-                                <div class="flex min-w-0 flex-col">
-                                    {% call _mobile_settings_expandable_row('data-mobile-danmaku-settings-row', _('Danmaku settings'), 'data-mobile-danmaku-settings-chevron') %}
-                                        {{ _player_icon('sliders', 'size-4 shrink-0 text-white/75') }}
-                                    {% endcall %}
-                                    <div data-mobile-danmaku-settings-panel class="hidden min-w-0 flex-col"></div>
+                            </div>
+                            {% if not is_audio %}
+                                <div data-mobile-quick-actions
+                                     class="flex min-w-0 shrink-0 flex-col gap-2 rounded-2xl bg-white/[0.06] p-3">
+                                    <span class="text-[11px] font-medium text-white/60">{{ _("Quick actions") }}</span>
+                                    <div class="grid min-w-0 grid-cols-2 gap-1.5">
+                                        <button type="button"
+                                                data-mobile-action-pip
+                                                aria-pressed="false"
+                                                class="hidden min-w-0 items-center justify-center gap-1.5 rounded-lg bg-white/[0.08] px-2 py-2 text-xs font-medium text-white/90 hover:bg-white/15 active:scale-95">
+                                            <span class="truncate">{{ _("Picture-in-Picture") }}</span>
+                                        </button>
+                                        <button type="button"
+                                                data-mobile-action-save-frame
+                                                class="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-lg bg-white/[0.08] px-2 py-2 text-xs font-medium text-white/90 hover:bg-white/15 active:scale-95">
+                                            <span class="truncate">{{ _("Save video frame") }}</span>
+                                        </button>
+                                        <button type="button"
+                                                data-mobile-action-copy-frame
+                                                class="hidden min-w-0 items-center justify-center gap-1.5 rounded-lg bg-white/[0.08] px-2 py-2 text-xs font-medium text-white/90 hover:bg-white/15 active:scale-95">
+                                            <span class="truncate">{{ _("Copy video frame") }}</span>
+                                        </button>
+                                        {% if not is_live %}
+                                            <button type="button"
+                                                    data-mobile-action-copy-url-time
+                                                    class="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-lg bg-white/[0.08] px-2 py-2 text-xs font-medium text-white/90 hover:bg-white/15 active:scale-95">
+                                                <span class="truncate">{{ _("Copy video URL at current time") }}</span>
+                                            </button>
+                                        {% endif %}
+                                    </div>
                                 </div>
                             {% endif %}
-                            <div data-mobile-sleep-section class="flex min-w-0 flex-col">
-                                {% call _mobile_settings_expandable_row('data-mobile-sleep-row', _('Sleep timer'), 'data-mobile-sleep-chevron', 'data-mobile-sleep-value', _('Off')) %}
-                                    <svg class="size-4 shrink-0 text-white/75"
-                                         viewBox="0 0 24 24"
-                                         fill="none"
-                                         stroke="currentColor"
-                                         stroke-width="2"
-                                         stroke-linecap="round"
-                                         stroke-linejoin="round"
-                                         aria-hidden="true">
-                                        <circle cx="12" cy="12" r="9" />
-                                        <polyline points="12 7 12 12 15 15" />
-                                    </svg>
-                                {% endcall %}
-                                <div data-mobile-sleep-options
-                                     class="hidden min-w-0 flex-wrap gap-1.5 px-3 pt-0.5 pb-2.5"></div>
-                            </div>
-                            {% call _mobile_settings_switch_row('data-mobile-stats-switch', 'data-mobile-stats-knob', 'data-mobile-stats-check', _('Stats for nerds'), _('Stats for nerds')) %}
-                                <svg class="size-4 shrink-0 text-white/75"
-                                     viewBox="0 0 24 24"
-                                     fill="none"
-                                     stroke="currentColor"
-                                     stroke-width="2"
-                                     stroke-linecap="round"
-                                     stroke-linejoin="round"
-                                     aria-hidden="true">
-                                    <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-                                </svg>
-                            {% endcall %}
                         </div>
-                        {% if not is_audio %}
-                            <div data-mobile-quick-actions
-                                 class="flex min-w-0 shrink-0 flex-col gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] p-2.5">
-                                <span class="text-[11px] font-medium text-white/60">{{ _("Quick actions") }}</span>
-                                <div class="grid min-w-0 grid-cols-2 gap-1.5">
-                                    <button type="button"
-                                            data-mobile-action-pip
-                                            aria-pressed="false"
-                                            class="hidden min-w-0 items-center justify-center gap-1.5 rounded-lg bg-white/[0.08] px-2 py-2 text-xs font-medium text-white/90 hover:bg-white/15 active:scale-95">
-                                        <span class="truncate">{{ _("Picture-in-Picture") }}</span>
-                                    </button>
-                                    <button type="button"
-                                            data-mobile-action-save-frame
-                                            class="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-lg bg-white/[0.08] px-2 py-2 text-xs font-medium text-white/90 hover:bg-white/15 active:scale-95">
-                                        <span class="truncate">{{ _("Save video frame") }}</span>
-                                    </button>
-                                    <button type="button"
-                                            data-mobile-action-copy-frame
-                                            class="hidden min-w-0 items-center justify-center gap-1.5 rounded-lg bg-white/[0.08] px-2 py-2 text-xs font-medium text-white/90 hover:bg-white/15 active:scale-95">
-                                        <span class="truncate">{{ _("Copy video frame") }}</span>
-                                    </button>
-                                    {% if not is_live %}
-                                        <button type="button"
-                                                data-mobile-action-copy-url-time
-                                                class="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-lg bg-white/[0.08] px-2 py-2 text-xs font-medium text-white/90 hover:bg-white/15 active:scale-95">
-                                            <span class="truncate">{{ _("Copy video URL at current time") }}</span>
-                                        </button>
-                                    {% endif %}
-                                </div>
-                            </div>
-                        {% endif %}
-                        {% if not is_live %}
-                            <div data-mobile-chapters-section
-                                 class="hidden min-w-0 shrink-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-white/[0.04]">
-                                {% call _mobile_settings_expandable_row('data-mobile-chapters-row', _('Chapters'), 'data-mobile-chapters-chevron', 'data-mobile-chapters-value', '', 'mobile-chapters-list') %}
-                                    {{ _player_icon('list', 'size-4 shrink-0 text-white/75') }}
-                                {% endcall %}
-                                <div id="mobile-chapters-list"
-                                     data-mobile-chapters-list
-                                     class="hidden min-w-0 flex-col gap-0.5 max-h-56 overflow-y-auto overscroll-contain custom-scrollbar border-t border-white/[0.08] p-1.5">
-                                </div>
-                            </div>
-                        {% endif %}
                     </div>
                     <div data-mobile-sheet-captions
-                         class="hidden min-w-0 shrink-0 flex-col gap-2.5">
+                         class="hidden min-w-0 shrink-0 flex-col gap-3">
                         <div data-mobile-captions-tracks
-                             class="flex min-w-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-white/[0.04] divide-y divide-white/[0.08]">
-                        </div>
+                             class="flex min-w-0 flex-col overflow-hidden rounded-2xl bg-white/[0.06] py-1"></div>
                         <div data-mobile-secondary-caption-section
-                             class="hidden min-w-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-white/[0.04]">
+                             class="hidden min-w-0 flex-col overflow-hidden rounded-2xl bg-white/[0.06]">
                             {% call _mobile_settings_expandable_row('data-mobile-secondary-caption-row', _('Secondary track'), 'data-mobile-secondary-caption-chevron', 'data-mobile-secondary-caption-value', _('Off')) %}
                                 <svg class="size-4 shrink-0 text-white/75"
                                      viewBox="0 0 24 24"
@@ -1450,11 +1505,10 @@
                                 </svg>
                             {% endcall %}
                             <div data-mobile-secondary-caption-options
-                                 class="hidden min-w-0 flex-col divide-y divide-white/[0.06] border-t border-white/[0.08]">
-                            </div>
+                                 class="hidden min-w-0 flex-col pb-1"></div>
                         </div>
                         <div data-mobile-transcript-section
-                             class="hidden min-w-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-white/[0.04]">
+                             class="hidden min-w-0 flex-col overflow-hidden rounded-2xl bg-white/[0.06]">
                             {% call _mobile_settings_expandable_row('data-mobile-transcript-row', _('Transcript'), 'data-mobile-transcript-chevron') %}
                                 <svg class="size-4 shrink-0 text-white/75"
                                      viewBox="0 0 24 24"
@@ -1470,10 +1524,10 @@
                                 </svg>
                             {% endcall %}
                             <div data-mobile-transcript-panel
-                                 class="hidden min-w-0 flex-col max-h-56 overflow-y-auto overscroll-contain custom-scrollbar border-t border-white/[0.08] p-2 gap-1">
+                                 class="hidden min-w-0 flex-col max-h-56 overflow-y-auto overscroll-contain custom-scrollbar px-2.5 pb-2.5 gap-1">
                             </div>
                         </div>
-                        <div class="flex min-w-0 flex-col overflow-hidden rounded-xl border border-white/10 bg-white/[0.04]">
+                        <div class="flex min-w-0 flex-col overflow-hidden rounded-2xl bg-white/[0.06]">
                             {% call _mobile_settings_expandable_row('data-mobile-caption-settings-row', _('Caption settings'), 'data-mobile-caption-settings-chevron') %}
                                 {{ _player_icon('sliders', 'size-4 shrink-0 text-white/75') }}
                             {% endcall %}

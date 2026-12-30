@@ -195,6 +195,14 @@
             btn.setAttribute("aria-pressed", val === cfg.size ? "true" : "false");
           }
         );
+        queryDanmakuButtons(
+          panel,
+          "button[data-dm-font-style]",
+          "button[data-danmaku-font-style]"
+        ).forEach((btn) => {
+          const val = btn.dataset.dmFontStyle ?? btn.dataset.danmakuFontStyle;
+          btn.setAttribute("aria-pressed", val === cfg.fontStyle ? "true" : "false");
+        });
         queryDanmakuButtons(panel, "button[data-dm-type]", "button[data-danmaku-type]").forEach(
           (btn) => {
             const rawKey = btn.dataset.dmType ?? btn.dataset.danmakuType;
@@ -340,14 +348,14 @@
       opacityWrap.appendChild(opacitySlider);
       body.appendChild(opacityWrap);
 
-      const makeSegGroup = (labelText, colsClass, items, onPick) => {
+      const makeSegGroup = (labelText, colsClass, items, onPick, radiusClass = "rounded-full") => {
         const wrap = document.createElement("div");
         wrap.className = "flex min-w-0 flex-col gap-1.5";
         const heading = document.createElement("span");
         heading.className = "text-xs font-medium text-white/75";
         heading.textContent = labelText;
         const grid = document.createElement("div");
-        grid.className = `grid ${colsClass} min-w-0 gap-1 rounded-full bg-black/45 dark:bg-white/[0.06] p-1 ring-1 ring-white/10`;
+        grid.className = `grid ${colsClass} min-w-0 gap-1 ${radiusClass} bg-black/45 dark:bg-white/[0.06] p-1 ring-1 ring-white/10`;
         grid.setAttribute("role", "group");
         grid.setAttribute("aria-label", labelText);
         items.forEach((item) => {
@@ -396,6 +404,26 @@
             attrs: { "data-dm-size": item.value, "data-danmaku-size": item.value },
           })),
           (val) => setDanmakuSizeByKey(val)
+        )
+      );
+
+      body.appendChild(
+        makeSegGroup(
+          I18n.t("Font style"),
+          "grid-cols-3",
+          [
+            { label: I18n.t("Modern"), value: "modern" },
+            { label: I18n.t("Classic"), value: "classic" },
+            { label: I18n.t("Soft"), value: "soft" },
+            { label: I18n.t("Stroke"), value: "stroke" },
+            { label: I18n.t("Bold"), value: "bold" },
+          ].map((item) => ({
+            label: item.label,
+            value: item.value,
+            attrs: { "data-dm-font-style": item.value, "data-danmaku-font-style": item.value },
+          })),
+          (val) => updateDanmakuSettings({ fontStyle: val }, "fontStyle"),
+          "rounded-2xl"
         )
       );
 
@@ -2457,10 +2485,13 @@
         mobileSleepOptions.querySelectorAll("button[data-mobile-sleep-preset]").forEach((btn) => {
           const active = btn.dataset.mobileSleepPreset === sleepMode;
           btn.setAttribute("aria-pressed", active ? "true" : "false");
-          btn.classList.toggle("bg-white", active);
-          btn.classList.toggle("text-black", active);
-          btn.classList.toggle("bg-white/10", !active);
+          btn.classList.toggle("bg-white/[0.1]", active);
+          btn.classList.toggle("font-semibold", active);
+          btn.classList.toggle("text-[var(--player-primary,#ff97b5)]", active);
           btn.classList.toggle("text-white/85", !active);
+          btn.classList.toggle("hover:bg-white/[0.06]", !active);
+          const check = btn.querySelector("[data-sleep-check]");
+          if (check) check.classList.toggle("hidden", !active);
         });
       }
     }
@@ -2647,8 +2678,17 @@
         btn.dataset.mobileSleepPreset = p.key;
         btn.setAttribute("aria-pressed", p.key === sleepMode ? "true" : "false");
         btn.className =
-          "rounded-full px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer bg-white/10 text-white/85";
-        btn.textContent = p.label;
+          "flex w-full min-w-0 items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[13px] transition-colors cursor-pointer text-white/85 hover:bg-white/[0.06]";
+        const labelSpan = document.createElement("span");
+        labelSpan.className = "truncate";
+        labelSpan.textContent = p.label;
+        const check = document.createElement("span");
+        check.dataset.sleepCheck = "1";
+        check.className = "hidden shrink-0 text-xs";
+        check.setAttribute("aria-hidden", "true");
+        check.textContent = "✓";
+        btn.appendChild(labelSpan);
+        btn.appendChild(check);
         btn.addEventListener("click", (e) => {
           e.stopPropagation();
           setSleepTimer(p.key, true);

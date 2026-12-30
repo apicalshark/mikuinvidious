@@ -79,15 +79,15 @@ class MobilePlayerControlsTests(unittest.TestCase):
         self.assertIn("truncate", sheet_snippet)
 
         # Compact, grouped layout and sleeker switches
-        self.assertIn("gap-2.5", sheet_snippet)
-        self.assertIn("rounded-xl border border-white/10 bg-white/[0.04]", sheet_snippet)
-        self.assertIn("divide-y divide-white/[0.08]", sheet_snippet)
+        self.assertIn("gap-3", sheet_snippet)
+        self.assertIn("rounded-2xl bg-white/[0.06]", sheet_snippet)
+        self.assertIn("data-mobile-settings-back", sheet_snippet)
+        self.assertIn("data-mobile-settings-other-shortcut", sheet_snippet)
         self.assertIn("h-6 w-11", sheet_snippet)
         self.assertNotIn("w-[52px]", sheet_snippet)
 
         # True OLED dark mode surfaces in templates
-        self.assertIn("dark:bg-black", sheet_snippet)
-        self.assertIn("dark:border-white/15", sheet_snippet)
+        self.assertIn("bg-black", sheet_snippet)
         self.assertNotIn("bg-[#1f1f22]", sheet_snippet)
         for menu_id in ('id="captions-menu"', 'id="quality-menu"', "data-shortcuts-panel"):
             idx = macros_src.index(menu_id)
@@ -111,7 +111,7 @@ class MobilePlayerControlsTests(unittest.TestCase):
         menus_src = PLAYER_UI_MENUS_JS.read_text(encoding="utf-8")
         self.assertIn("flex min-w-0 flex-wrap items-center justify-between", menus_src)
         self.assertIn("danmaku-seg-btn miku-dm-seg min-w-0 truncate", menus_src)
-        self.assertIn("h-7 rounded-full", js_src)
+        self.assertIn("rounded-xl bg-white/[0.1]", js_src)
 
     def test_mobile_control_bar_responsive_classes_prevent_overlap(self):
         from template_test_helpers import create_template_env
