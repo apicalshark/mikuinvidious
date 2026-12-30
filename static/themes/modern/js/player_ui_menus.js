@@ -2579,7 +2579,7 @@
           btn.setAttribute("aria-pressed", active ? "true" : "false");
           btn.classList.toggle("bg-white", active);
           btn.classList.toggle("text-black", active);
-          btn.classList.toggle("bg-white/10", !active);
+          btn.classList.toggle("bg-white/8", !active);
           btn.classList.toggle("text-white/85", !active);
         });
       }

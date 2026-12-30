@@ -285,6 +285,31 @@
       return scale;
     }
 
+    function invalidateCommentDimensions(target) {
+      if (!target) return;
+      var runningList = Array.isArray(target._?.runningList) ? target._.runningList : [];
+      var runningSet = new Set(runningList);
+      var allComments = Array.isArray(target._mikuAllComments)
+        ? target._mikuAllComments
+        : Array.isArray(target.comments)
+          ? target.comments
+          : [];
+      for (var i = 0; i < allComments.length; i += 1) {
+        var c = allComments[i];
+        if (!c || typeof c !== "object" || runningSet.has(c)) continue;
+        delete c.width;
+        delete c.height;
+      }
+      for (var j = 0; j < runningList.length; j += 1) {
+        var item = runningList[j];
+        if (!item || !item.node) continue;
+        var nextW = item.node.offsetWidth;
+        var nextH = item.node.offsetHeight;
+        if (nextW > 0) item.width = nextW;
+        if (nextH > 0) item.height = nextH;
+      }
+    }
+
     function applyPreferencesToInstance(dm, cfg, reason, options, getScale, getSettings) {
       var target = dm || window.dm;
       if (!options?.skipContainerStyle) {
@@ -294,6 +319,12 @@
       if (typeof target.speed === "number" || target._) {
         target.speed = SPEEDS[cfg.speed] || SPEEDS.normal;
       }
+      var nextFontStyle = cfg.fontStyle || DEFAULT_FONT_STYLE;
+      var fontStyleChanged =
+        reason === "fontStyle" ||
+        (target._mikuAppliedFontStyle !== undefined &&
+          target._mikuAppliedFontStyle !== nextFontStyle);
+      target._mikuAppliedFontStyle = nextFontStyle;
       var shouldRefilter =
         !reason || reason === "filter" || reason === "reset" || reason === "storage";
       var shouldScale =
@@ -334,6 +365,7 @@
         }
       }
       if (shouldScale) applyScaleToInstance(target, getScale, getSettings);
+      if (fontStyleChanged) invalidateCommentDimensions(target);
       if (shouldResize && typeof target.resize === "function") {
         try {
           target.resize();
