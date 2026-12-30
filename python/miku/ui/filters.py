@@ -47,7 +47,7 @@ def _append_bili_resize_suffix(url, suffix: str):
 
 def _unwrap_proxy_pic_url(url):
     """Unwrap ``/proxy/pic/s/<sig>/<target>`` or ``/proxy/pic/<target>`` to ``https://<target>``."""
-    if not url or not isinstance(url, str):
+    if not isinstance(url, str) or not url:
         return url
     trimmed = url.strip()
     if not trimmed.startswith(_PIC_RAW_PREFIX):
@@ -84,6 +84,8 @@ def _build_pic_resize_suffix(width, height=None, crop: bool = False) -> str:
 
 
 def _signed_resized_pic_url(url, suffix: str) -> str:
+    if not isinstance(url, str) or not url:
+        return ""
     unwrapped = _unwrap_proxy_pic_url(url)
     resized = _append_bili_resize_suffix(unwrapped, suffix)
     if unwrapped != url and resized == unwrapped and is_allowed_url_host(unwrapped, ALLOWED_PROXY_DOMAINS) is None:
@@ -98,11 +100,11 @@ def _jinja2_filter_datetime(ts, fmt="%Y-%m-%d %H:%M"):
     # Live rooms (offline / risk-controlled) and other endpoints can yield
     # None/0/"" for timestamps. Never 500 the page on a bad date — render
     # an empty string instead (e.g. /live/1838245893 with no live_start_time).
-    if ts is None or ts == "" or ts == 0:
+    if ts is None or isinstance(ts, (Undefined, bool)) or ts == "" or ts == 0:
         return ""
     try:
         return datetime.fromtimestamp(float(ts)).strftime(fmt)
-    except ValueError, TypeError, OverflowError, OSError:
+    except ValueError, TypeError, OverflowError, OSError, UndefinedError:
         return ""
 
 

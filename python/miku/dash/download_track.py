@@ -3,6 +3,7 @@
 
 import asyncio
 import math
+import os
 import re
 import shutil
 import time
@@ -482,7 +483,12 @@ async def _download_track_to_file(
                 note_cb(None)
             if outcome == "cancelled":
                 return _DOWNLOAD_CANCELLED
-            return total if outcome == "done" else -1
+            if outcome != "done":
+                return -1
+            if file_obj is not None and not await _verify_written_size(file_obj, dest, total):
+                print(f"[DashProxy] track download size mismatch for {dest} (expected {total} bytes)")
+                return -1
+            return total
     except Exception as exc:
         print(f"[DashProxy] track download error: {exc}")
         return -1
@@ -572,11 +578,41 @@ async def _fetch_track_attempt(
                 rewind_cb(total)
             total = 0
         if file_obj is None:
-            file_obj = await asyncio.to_thread(open, dest, "wb" if total == 0 else "ab")
+            file_obj = await _disk_open(dest, "wb" if total == 0 else "ab")
         total, outcome = await _stream_track_body(conn, file_obj, total, max_bytes, progress_cb, cancel_event)
         return total, file_obj, outcome
     finally:
         await conn.close()
+
+
+class _LocalDiskError(Exception):
+    pass
+
+
+async def _disk_open(dest: str, mode: str):
+    try:
+        return await asyncio.to_thread(open, dest, mode)
+    except OSError as exc:
+        raise _LocalDiskError(f"local disk open failed: {exc}") from exc
+
+
+async def _disk_write(file_obj, data: bytes) -> None:
+    try:
+        await asyncio.to_thread(file_obj.write, data)
+    except OSError as exc:
+        raise _LocalDiskError(f"local disk write failed: {exc}") from exc
+
+
+async def _verify_written_size(file_obj, dest: str, expected: int) -> bool:
+    def _check() -> int:
+        file_obj.flush()
+        return os.path.getsize(dest)
+
+    try:
+        actual = await asyncio.to_thread(_check)
+    except OSError as exc:
+        raise _LocalDiskError(f"local disk size check failed: {exc}") from exc
+    return actual == expected
 
 
 async def _stream_track_body(conn, file_obj, total: int, max_bytes: int, progress_cb, cancel_event):
@@ -592,8 +628,8 @@ async def _stream_track_body(conn, file_obj, total: int, max_bytes: int, progres
         if not pending:
             return
         batch = bytes(pending)
+        await _disk_write(file_obj, batch)
         pending.clear()
-        await asyncio.to_thread(file_obj.write, batch)
         total += len(batch)
 
     try:
@@ -808,7 +844,7 @@ async def _download_track_segmented(
     track_best_bps = 0.0  # best completed-segment (or early-window) rate this track
     slow_streak = 0  # consecutive slow trips: indexes _DOWNLOAD_PACE_DELAYS
     try:
-        file_obj = await asyncio.to_thread(open, dest, "wb")
+        file_obj = await _disk_open(dest, "wb")
         while written < total_size:
             if cancel_event is not None and cancel_event.is_set():
                 return _DOWNLOAD_CANCELLED
@@ -1050,17 +1086,27 @@ async def _download_track_segmented(
                 win_bytes = 0
                 conn_bytes = 0
                 stream_complete = False
+
+                async def _flush_seg_pending() -> None:
+                    nonlocal pending_len, seg_done
+                    if not pending_len:
+                        return
+                    batch = b"".join(pending_writes)
+                    await _disk_write(file_obj, batch)
+                    pending_writes.clear()
+                    pending_len = 0
+                    seg_done += len(batch)
+
                 try:
                     try:
                         async for chunk in _yield_dash_body(use_conn):
                             if cancel_event is not None and cancel_event.is_set():
                                 return _DOWNLOAD_CANCELLED
-                            if written + seg_done + len(chunk) > max_bytes:
+                            if written + seg_done + pending_len + len(chunk) > max_bytes:
                                 print(f"[DashProxy] {seg_label} exceeds limit {max_bytes}")
                                 return -1
                             pending_writes.append(chunk)
                             pending_len += len(chunk)
-                            seg_done += len(chunk)
                             conn_bytes += len(chunk)
                             if progress_cb is not None:
                                 progress_cb(len(chunk))
@@ -1087,10 +1133,8 @@ async def _download_track_segmented(
                                         f"(< {_SLOW_WINDOW_KBPS} KB/s)"
                                     )
                             if pending_len >= _DOWNLOAD_WRITE_BATCH:
-                                batch = b"".join(pending_writes)
-                                pending_writes.clear()
-                                pending_len = 0
-                                await asyncio.to_thread(file_obj.write, batch)
+                                await _flush_seg_pending()
+                        await _flush_seg_pending()
                         stream_complete = True
                     finally:
                         if (
@@ -1111,6 +1155,7 @@ async def _download_track_segmented(
                     OSError,
                     TimeoutError,
                 ) as exc:
+                    await _flush_seg_pending()
                     print(f"[DashProxy] {seg_label} cut after {seg_done}/{span} bytes ({exc}), failing over")
                     _note_mirror_bad(seg_host)
                     seg_clean = False
@@ -1146,9 +1191,10 @@ async def _download_track_segmented(
                 print(f"[DashProxy] {seg_label} short body ({seg_done}/{span} bytes), resuming remainder")
             if pending_len:
                 batch = b"".join(pending_writes)
+                await _disk_write(file_obj, batch)
                 pending_writes.clear()
                 pending_len = 0
-                await asyncio.to_thread(file_obj.write, batch)
+                seg_done += len(batch)
             written += seg_done
             seg_el = time.monotonic() - seg_t0
             if seg_el > 0:
@@ -1179,6 +1225,9 @@ async def _download_track_segmented(
                     await asyncio.sleep(pause)
         if note_cb is not None:
             note_cb(None)
+        if written != total_size or not await _verify_written_size(file_obj, dest, written):
+            print(f"[DashProxy] {label} segmented download size mismatch (written={written}, total={total_size})")
+            return -1
         return written
     except Exception as exc:
         print(f"[DashProxy] {label} segmented download error: {exc}")

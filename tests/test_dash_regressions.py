@@ -3462,5 +3462,342 @@ class DashContentTypeSniffingTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(dash_warmup.dash_warmup_cache.get(track_key, 0, len(err_body) - 1))
 
 
+class DashContentLengthCapTests(unittest.IsolatedAsyncioTestCase):
+    async def test_failover_caps_wider_206_when_yielded_positive(self):
+        url_b = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/seg.m4s"
+        full = bytes(range(256)) * 4
+        wider_body = full[100:300]
+        resp_206 = SimpleNamespace(
+            status_code=206,
+            headers={
+                "content-type": "video/mp4",
+                "content-range": "bytes 100-299/1000",
+                "content-length": "200",
+            },
+        )
+        fake_conn = FakeCdnConnection(chunks=[wider_body[:120], wider_body[120:]])
+
+        with patch.object(
+            dash_stream,
+            "_fetch_dash_track",
+            AsyncMock(return_value=(fake_conn, resp_206, url_b, "200", "bytes 100-299/1000")),
+        ):
+            conn, used, _ = await dash_stream._failover_dash_conn(
+                [url_b],
+                {"range": "bytes=0-199"},
+                "",
+                "test-wider-206",
+                "bytes=0-199",
+                100,
+                200,
+                require_full_coverage=True,
+            )
+
+        self.assertEqual(used, url_b)
+        self.assertIsInstance(conn, dash_stream._ResumedDashConn)
+        body = b"".join([c async for c in dash_stream._yield_dash_body(conn, floor_watchdog=False)])
+        self.assertEqual(len(body), 100)
+        self.assertEqual(body, full[100:200])
+
+    async def test_failover_enforces_range_and_limit_when_yielded_zero(self):
+        url_200 = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/seg200.m4s"
+        url_206 = "https://upos-sz-mirrorali.bilivideo.com/upgcxcode/seg206.m4s"
+        full = bytes(i % 251 for i in range(500))
+
+        resp_200 = SimpleNamespace(
+            status_code=200,
+            headers={"content-type": "video/mp4", "content-length": str(len(full))},
+        )
+        with patch.object(
+            dash_stream,
+            "_fetch_dash_track",
+            AsyncMock(return_value=(FakeCdnConnection(chunks=[full]), resp_200, url_200, str(len(full)), None)),
+        ):
+            conn_200, _, _ = await dash_stream._failover_dash_conn(
+                [url_200],
+                {"range": "bytes=100-199"},
+                "",
+                "test-y0-200",
+                "bytes=100-199",
+                0,
+                100,
+                require_full_coverage=True,
+            )
+        body_200 = b"".join([c async for c in dash_stream._yield_dash_body(conn_200, floor_watchdog=False)])
+        self.assertEqual(body_200, full[100:200])
+
+        resp_early_206 = SimpleNamespace(
+            status_code=206,
+            headers={
+                "content-type": "video/mp4",
+                "content-range": "bytes 50-299/500",
+                "content-length": "250",
+            },
+        )
+        with patch.object(
+            dash_stream,
+            "_fetch_dash_track",
+            AsyncMock(
+                return_value=(
+                    FakeCdnConnection(chunks=[full[50:300]]),
+                    resp_early_206,
+                    url_206,
+                    "250",
+                    "bytes 50-299/500",
+                )
+            ),
+        ):
+            conn_206, _, _ = await dash_stream._failover_dash_conn(
+                [url_206],
+                {"range": "bytes=100-199"},
+                "",
+                "test-y0-206",
+                "bytes=100-199",
+                0,
+                100,
+                require_full_coverage=True,
+            )
+        body_206 = b"".join([c async for c in dash_stream._yield_dash_body(conn_206, floor_watchdog=False)])
+        self.assertEqual(body_206, full[100:200])
+
+    async def test_proxy_dash_hard_caps_body_at_declared_content_length_and_skips_banking(self):
+        from miku.app import app
+
+        url_a = "https://upos-sz-mirrorali.bilivideo.com/upgcxcode/overrun.m4s"
+        oversized_conn = FakeCdnConnection(chunks=[b"A" * 60, b"B" * 80, b"C" * 50], connected=True)
+        resp_206 = SimpleNamespace(
+            status_code=206,
+            headers={
+                "content-type": "video/mp4",
+                "content-range": "bytes 0-99/1000",
+                "content-length": "190",
+            },
+        )
+        bank_mock = AsyncMock()
+
+        with (
+            patch.object(dash_stream, "_load_dash_data", AsyncMock(return_value={"dash": {}})),
+            patch.object(dash_stream, "_lookup_track", return_value={"id": 80}),
+            patch.object(dash_stream, "_dash_candidate_urls", return_value=[url_a]),
+            patch.object(dash_stream, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+            patch.object(dash_stream, "_build_dash_cdn_headers", AsyncMock(return_value={})),
+            patch.object(dash_stream, "schedule_next_segment_prefetch", return_value=None),
+            patch.object(dash_stream, "_get_dash_warmup_enabled", return_value=False),
+            patch.object(
+                dash_stream,
+                "_fetch_dash_track",
+                AsyncMock(return_value=(oversized_conn, resp_206, url_a, "100", "bytes 0-99/1000")),
+            ),
+            patch.object(dash_stream.playback_pool, "take", AsyncMock(return_value=None)),
+            patch.object(dash_stream.playback_pool, "give", bank_mock),
+        ):
+            async with app.test_request_context(
+                "/proxy/dash/BV1xx411c7mD/0/video/80/7",
+                headers={"Range": "bytes=0-99"},
+            ):
+                resp = await dash_stream._proxy_dash_impl.__wrapped__("BV1xx411c7mD", 0, "video", 80, 7)
+                self.assertEqual(resp.status_code, 206)
+                self.assertEqual(resp.headers["Content-Length"], "100")
+                body = await resp.get_data()
+
+        self.assertEqual(len(body), 100)
+        self.assertEqual(body, b"A" * 60 + b"B" * 40)
+        bank_mock.assert_not_awaited()
+
+
+class DashDownloadDiskErrorIsolationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_segmented_download_enospc_fails_fast_without_blacklisting_or_failover(self):
+        import errno
+        import tempfile
+
+        from miku.dash import download_track as dash_dl
+
+        url1 = "https://upos-sz-mirrorali.bilivideo.com/upgcxcode/seg1.m4s"
+        url2 = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/seg2.m4s"
+        total_size = 2 * dash_dl._DOWNLOAD_WRITE_BATCH
+        chunk = b"X" * dash_dl._DOWNLOAD_WRITE_BATCH
+        failover_calls: list[str] = []
+
+        async def fake_failover(pending, headers, proxy_url, label, orig_range, yielded, downstream_total, **kwargs):
+            failover_calls.append(pending[0])
+            resp = SimpleNamespace(
+                status_code=206,
+                headers={
+                    "content-length": str(total_size),
+                    "content-range": f"bytes 0-{total_size - 1}/{total_size}",
+                },
+            )
+            return FakeCdnConnection(chunks=[chunk, chunk]), pending[0], resp
+
+        class EnospcFile:
+            def write(self, _data):
+                raise OSError(errno.ENOSPC, "No space left on device")
+
+            def flush(self):
+                pass
+
+            def close(self):
+                pass
+
+        note_bad = AsyncMock()
+        bad_sync_calls: list[str] = []
+        with tempfile.NamedTemporaryFile(delete=True) as tmp:
+            with (
+                patch.object(dash_dl, "_failover_dash_conn", side_effect=fake_failover),
+                patch.object(dash_dl, "_disk_open", AsyncMock(return_value=EnospcFile())),
+                patch.object(dash_dl, "_note_mirror_bad", side_effect=bad_sync_calls.append),
+                patch.object(dash_dl, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+            ):
+                written = await dash_dl._download_track_segmented(
+                    [url1, url2],
+                    {},
+                    "",
+                    tmp.name,
+                    total_size,
+                    max_bytes=total_size * 2,
+                    label="test-enospc-seg",
+                )
+
+        self.assertEqual(written, -1)
+        self.assertEqual(len(failover_calls), 1)
+        self.assertEqual(bad_sync_calls, [])
+        note_bad.assert_not_awaited()
+
+    async def test_single_stream_download_enospc_fails_fast_without_blacklisting_or_rotating(self):
+        import errno
+        import tempfile
+
+        from miku.dash import download_track as dash_dl
+
+        url1 = "https://upos-sz-mirrorali.bilivideo.com/upgcxcode/single1.m4s"
+        url2 = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/single2.m4s"
+        opened_urls: list[str] = []
+
+        async def fake_open_cdn(url, req_headers, proxy_url):
+            opened_urls.append(url)
+            resp = SimpleNamespace(status_code=200, headers={"content-length": "100"})
+            return FakeCdnConnection(chunks=[b"A" * 100]), resp
+
+        class EnospcFile:
+            def write(self, _data):
+                raise OSError(errno.ENOSPC, "No space left on device")
+
+            def flush(self):
+                pass
+
+            def close(self):
+                pass
+
+        bad_calls: list[str] = []
+        with tempfile.NamedTemporaryFile(delete=True) as tmp:
+            with (
+                patch.object(dash_dl, "_open_cdn_track", side_effect=fake_open_cdn),
+                patch.object(dash_dl, "_disk_open", AsyncMock(return_value=EnospcFile())),
+                patch.object(dash_dl, "_note_mirror_bad", side_effect=bad_calls.append),
+                patch.object(dash_dl, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+            ):
+                written = await dash_dl._download_track_to_file(
+                    [url1, url2],
+                    {},
+                    "",
+                    tmp.name,
+                    max_bytes=1024,
+                )
+
+        self.assertEqual(written, -1)
+        self.assertEqual(opened_urls, [url1])
+        self.assertEqual(bad_calls, [])
+
+    async def test_truncated_file_on_disk_fails_final_size_check(self):
+        import tempfile
+
+        from miku.dash import download_track as dash_dl
+
+        url1 = "https://upos-sz-mirrorali.bilivideo.com/upgcxcode/trunc.m4s"
+
+        async def fake_open_cdn(url, req_headers, proxy_url):
+            resp = SimpleNamespace(status_code=200, headers={"content-length": "64"})
+            return FakeCdnConnection(chunks=[b"B" * 64]), resp
+
+        class TruncatingFile:
+            def __init__(self, path: str):
+                self._f = open(path, "wb")
+
+            def write(self, data: bytes):
+                return self._f.write(data[:16])
+
+            def flush(self):
+                self._f.flush()
+
+            def close(self):
+                self._f.close()
+
+        with tempfile.NamedTemporaryFile(delete=True) as tmp:
+            with (
+                patch.object(dash_dl, "_open_cdn_track", side_effect=fake_open_cdn),
+                patch.object(dash_dl, "_disk_open", AsyncMock(side_effect=lambda p, _m: TruncatingFile(p))),
+                patch.object(dash_dl, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+            ):
+                written = await dash_dl._download_track_to_file(
+                    [url1],
+                    {},
+                    "",
+                    tmp.name,
+                    max_bytes=1024,
+                )
+
+        self.assertEqual(written, -1)
+
+    async def test_network_connection_reset_still_fails_over_and_resumes_accurately(self):
+        import tempfile
+
+        from miku.dash import download_track as dash_dl
+
+        url1 = "https://upos-sz-mirrorali.bilivideo.com/upgcxcode/net1.m4s"
+        url2 = "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/net2.m4s"
+        full_data = b"0123456789" * 10
+        seen_ranges: list[str | None] = []
+
+        class CutConn(FakeCdnConnection):
+            async def iter_chunks(self):
+                yield full_data[:40]
+                raise ConnectionResetError("peer reset")
+
+        async def fake_open_cdn(url, req_headers, proxy_url):
+            seen_ranges.append(req_headers.get("Range"))
+            if len(seen_ranges) == 1:
+                return CutConn(), SimpleNamespace(status_code=200, headers={"content-length": str(len(full_data))})
+            return FakeCdnConnection(chunks=[full_data[40:]]), SimpleNamespace(
+                status_code=206,
+                headers={
+                    "content-length": str(len(full_data) - 40),
+                    "content-range": f"bytes 40-{len(full_data) - 1}/{len(full_data)}",
+                },
+            )
+
+        bad_calls: list[str] = []
+        with tempfile.NamedTemporaryFile(delete=True) as tmp:
+            with (
+                patch.object(dash_dl, "_open_cdn_track", side_effect=fake_open_cdn),
+                patch.object(dash_dl, "_note_mirror_bad", side_effect=bad_calls.append),
+                patch.object(dash_dl, "_await_track_retry", AsyncMock(return_value="retry")),
+                patch.object(dash_dl, "_is_safe_dash_url_async", AsyncMock(return_value=True)),
+            ):
+                written = await dash_dl._download_track_to_file(
+                    [url1, url2],
+                    {},
+                    "",
+                    tmp.name,
+                    max_bytes=1024,
+                )
+            with open(tmp.name, "rb") as f:
+                on_disk = f.read()
+
+        self.assertEqual(written, len(full_data))
+        self.assertEqual(on_disk, full_data)
+        self.assertEqual(seen_ranges, [None, "bytes=40-"])
+        self.assertEqual(bad_calls, ["upos-sz-mirrorali.bilivideo.com"])
+
+
 if __name__ == "__main__":
     unittest.main()

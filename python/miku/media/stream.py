@@ -528,7 +528,10 @@ class CdnConnection:
             raise CdnProtocolError("Missing target host")
         _validate_http_field(self._path, allow_space=False, allow_colon=True, label="request path")
         headers = {k.lower(): v for k, v in self._headers.items()}
-        headers.setdefault("host", self._host)
+        default_port = 443 if self._use_tls else 80
+        host_literal = format_host_literal(self._host)
+        default_host = f"{host_literal}:{self._port}" if self._port != default_port else host_literal
+        headers.setdefault("host", default_host)
         headers.setdefault("accept", "*/*")
         headers.setdefault("accept-encoding", "identity")
         headers.setdefault("connection", "keep-alive")

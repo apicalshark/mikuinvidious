@@ -2203,6 +2203,7 @@ async def proxy_main(subpath):
             async def generate_from_manager():
                 nonlocal started
                 started = True
+                sent_any = False
                 reason = "Stream ended"
                 try:
                     while True:
@@ -2212,10 +2213,11 @@ async def proxy_main(subpath):
                                 chunk = await q.get()
                             if chunk is None:
                                 break
+                            sent_any = True
                             yield chunk
                         except TimeoutError:
                             # Send a minimal valid FLV Script Data tag if we have already sent headers
-                            if stream.header_ready.is_set():
+                            if sent_any and stream.header_ready.is_set():
                                 # Type 18, Size 0, Time 0, PrevSize 11
                                 yield b"\x12\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x0b"
                             else:

@@ -170,6 +170,19 @@ def check_subset(root: Path) -> list[str]:
         errors.append("No ion-* icon classes found in modern theme templates or scripts.")
         return errors
 
+    ionicons_pkg = root / "node_modules" / "ionicons"
+    if ionicons_pkg.is_dir():
+        src_css = ionicons_pkg / "dist" / "css" / "ionicons.min.css"
+        src_font = ionicons_pkg / "dist" / "fonts" / "ionicons.woff2"
+        if not src_css.is_file():
+            errors.append(
+                f"Installed node_modules/ionicons is missing {src_css.relative_to(root)} (Ionicons v4.6.3 is required for build:icons)."
+            )
+        if not src_font.is_file():
+            errors.append(
+                f"Installed node_modules/ionicons is missing {src_font.relative_to(root)} (Ionicons v4.6.3 is required for build:icons)."
+            )
+
     base_html = root / "templates" / "themes" / "modern" / "base.html"
     if not base_html.is_file():
         errors.append(f"Missing base template: {base_html}")

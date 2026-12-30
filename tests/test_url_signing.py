@@ -643,6 +643,24 @@ class TestNamedPicResizeFilters(unittest.TestCase):
         finally:
             app.secret_key = orig_key
 
+    def test_non_string_pic_urls_return_empty_string(self):
+        from jinja2 import StrictUndefined, Undefined
+        from miku.core.url_signing import resign_pic_url
+
+        bad_values = [None, "", 123, ["https://i0.hdslb.com/a.jpg"], {"url": "x"}, True, Undefined(name="cover")]
+        for val in bad_values:
+            with self.subTest(val=val):
+                self.assertEqual(build_signed_pic_url(val), "")
+                self.assertEqual(sign_pic_target(val), "")
+                self.assertEqual(resign_pic_url(val), "")
+                for flt in ("pic", "pic_poster", "pic_thumb_sm", "pic_avatar", "pic_pendant", "pic_backdrop"):
+                    self.assertEqual(app.jinja_env.filters[flt](val), "")
+                self.assertEqual(app.jinja_env.filters["pic_resized"](val, 200), "")
+
+        strict_undef = StrictUndefined(name="cover")
+        self.assertEqual(build_signed_pic_url(strict_undef), "")
+        self.assertEqual(app.jinja_env.filters["pic_poster"](strict_undef), "")
+
 
 if __name__ == "__main__":
     unittest.main()

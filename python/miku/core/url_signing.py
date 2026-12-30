@@ -109,6 +109,8 @@ def _sign_pic_target_cached(subkey: bytes, cleaned: str) -> str:
 
 def sign_pic_target(target: str) -> str:
     """Sign a scheme-less ``<host><path>[?query]`` target as ``/proxy/pic/s/<sig>/<target>``."""
+    if not isinstance(target, str):
+        return ""
     cleaned = target.lstrip("/")
     if not cleaned:
         return ""
@@ -117,7 +119,7 @@ def sign_pic_target(target: str) -> str:
 
 def build_signed_pic_url(raw_url: str) -> str:
     """Normalize an upstream image URL (or host/path) and return a signed ``/proxy/pic/s/...`` URL."""
-    if not raw_url:
+    if not isinstance(raw_url, str) or not raw_url:
         return ""
     cleaned = raw_url.split("#", 1)[0]
     scheme_match = _SCHEME_PREFIX_RE.match(cleaned)
@@ -153,6 +155,8 @@ def verify_signed_pic_subpath(subpath: str, query_string: str = "") -> str | Non
 
 def resign_pic_url(pic_url: str) -> str:
     """Re-sign a single ``/proxy/pic/...`` URL string if it matches the proxy prefix."""
+    if not isinstance(pic_url, str):
+        return ""
     if not pic_url or not pic_url.startswith(_PIC_RAW_PREFIX):
         return pic_url
     rest = pic_url[len(_PIC_RAW_PREFIX) :]

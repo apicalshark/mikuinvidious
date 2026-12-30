@@ -1,6 +1,7 @@
 # Copyright (c) 2023-2026 MikuInvidious Team
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+import json
 import shutil
 import sys
 import tempfile
@@ -92,6 +93,20 @@ class TestIoniconsSubset(unittest.TestCase):
             )
             errors = subset_ionicons.check_subset(tmp_root)
             self.assertTrue(any("font-display: swap" in err for err in errors), errors)
+
+    def test_package_json_pins_ionicons_v4(self):
+        pkg = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
+        version = pkg.get("devDependencies", {}).get("ionicons", "")
+        self.assertTrue(version.startswith("4."), f"Expected ionicons 4.x pin, got {version!r}")
+
+    def test_check_fails_when_installed_ionicons_missing_v4_assets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            self._copy_fixture(tmp_root)
+            (tmp_root / "node_modules" / "ionicons" / "dist").mkdir(parents=True)
+            errors = subset_ionicons.check_subset(tmp_root)
+            self.assertTrue(any("ionicons.min.css" in err for err in errors), errors)
+            self.assertTrue(any("ionicons.woff2" in err for err in errors), errors)
 
 
 if __name__ == "__main__":
