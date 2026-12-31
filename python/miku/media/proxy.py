@@ -2194,9 +2194,12 @@ async def proxy_main(subpath):
             except BaseException:
                 live_slot.release()
                 raise
-            if not q:
+            if not q or (stream.status_code or 0) >= 400:
+                if q is not None:
+                    stream.remove_client(client_id, reason="Upstream error status", expected_queue=q)
                 live_slot.release()
-                return Response("Upstream Error", status=502)
+                err_status = stream.status_code if (stream and (stream.status_code or 0) >= 400) else 502
+                return Response("Upstream Error", status=err_status)
 
             started = False
 

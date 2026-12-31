@@ -107,6 +107,78 @@ class TransformersNullNestedDictTests(unittest.TestCase):
         self.assertEqual(bangumi_card["season_id"], 28770)
         self.assertEqual(bangumi_card["url"], "/bangumi/view/28770")
 
+    def test_transform_article_card_normalizes_image_urls(self):
+        cases = [
+            ("https://i0.hdslb.com/a.jpg", ["https://i0.hdslb.com/a.jpg"]),
+            ("  https://i0.hdslb.com/b.jpg  ", ["https://i0.hdslb.com/b.jpg"]),
+            ("", []),
+            ("   ", []),
+            (
+                ["https://i0.hdslb.com/1.jpg", "https://i0.hdslb.com/2.jpg"],
+                ["https://i0.hdslb.com/1.jpg", "https://i0.hdslb.com/2.jpg"],
+            ),
+            (["", "   ", 123, None, "https://i0.hdslb.com/ok.jpg"], ["https://i0.hdslb.com/ok.jpg"]),
+            (("https://i0.hdslb.com/t.jpg", None), ["https://i0.hdslb.com/t.jpg"]),
+            ({"url": "https://i0.hdslb.com/m.jpg"}, []),
+            (42, []),
+            (None, []),
+        ]
+        for raw_images, expected in cases:
+            with self.subTest(raw_images=raw_images):
+                card = transform_article_card({"id": 1001, "title": "Art", "image_urls": raw_images})
+                self.assertIsNotNone(card)
+                self.assertEqual(card["image_urls"], expected)
+
+    def test_search_article_template_guards_string_and_mapping_image_urls(self):
+        import asyncio
+
+        from miku.app import app
+        from miku.ui.renderer import render_template_with_theme
+
+        async def _render():
+            async with app.test_request_context("/search?q=test&t=article"):
+                return await render_template_with_theme(
+                    "search_article.html",
+                    q="test",
+                    sort="totalrank",
+                    category_id=0,
+                    active_filter_count=0,
+                    sinfo={"numResults": 3, "page": 1, "numPages": 1},
+                    rs=[
+                        {
+                            "id": 1,
+                            "title": "BareString",
+                            "image_urls": "https://i0.hdslb.com/str.jpg",
+                            "author": "A",
+                            "mid": 1,
+                            "pub_time": 1700000000,
+                            "view": 10,
+                        },
+                        {
+                            "id": 2,
+                            "title": "MappingImg",
+                            "image_urls": {"0": "https://i0.hdslb.com/map.jpg"},
+                            "author": "B",
+                            "mid": 2,
+                            "pub_time": 1700000000,
+                            "view": 20,
+                        },
+                        {
+                            "id": 3,
+                            "title": "ListImg",
+                            "image_urls": ["https://i0.hdslb.com/valid.jpg"],
+                            "author": "C",
+                            "mid": 3,
+                            "pub_time": 1700000000,
+                            "view": 30,
+                        },
+                    ],
+                )
+
+        html = asyncio.run(_render())
+        self.assertNotIn('/h"', html)
+        self.assertIn("valid.jpg", html)
+
 
 if __name__ == "__main__":
     unittest.main()

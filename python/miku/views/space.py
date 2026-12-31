@@ -1553,6 +1553,8 @@ async def read_view(cid):
 
     if "redirect_opus_id" in outcome:
         return redirect(url_for("opus_view", cid=outcome["redirect_opus_id"]))
+    if want_format is None and not is_opus and outcome.get("resolved_opus_id"):
+        return redirect(url_for("opus_view", cid=outcome["resolved_opus_id"]))
     if "error_status" in outcome:
         err_status = outcome["error_status"]
         return await render_error_page(

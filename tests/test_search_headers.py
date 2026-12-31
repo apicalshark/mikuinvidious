@@ -164,3 +164,30 @@ class SearchAndHomeNullPayloadTests(unittest.IsolatedAsyncioTestCase):
         body = await resp.get_data(as_text=True)
         self.assertIn("Stale Search Result", body)
         cache_set_mock.assert_not_awaited()
+
+    async def test_search_rejects_empty_and_whitespace_queries_locally_and_strips_valid_queries(self):
+        import miku.views.home as views_home
+
+        client = app.test_client()
+        for raw_q in (None, "", "   ", "\t\n ", "\u3000  \u3000"):
+            with self.subTest(raw_q=raw_q):
+                search_mock = AsyncMock(side_effect=AssertionError("upstream search must not be called"))
+                with patch.object(views_home.search, "search_by_type", search_mock):
+                    qs = {} if raw_q is None else {"q": raw_q}
+                    resp = await client.get("/search", query_string=qs)
+                self.assertEqual(resp.status_code, 400)
+                search_mock.assert_not_awaited()
+
+        captured_keywords: list[str] = []
+
+        async def fake_search(keyword, **_kwargs):
+            captured_keywords.append(keyword)
+            return {"result": [], "page": 1, "numPages": 0, "numResults": 0}
+
+        with (
+            patch.object(views_home.search, "search_by_type", AsyncMock(side_effect=fake_search)),
+            patch.object(views_home, "cache_minutes", return_value=0),
+        ):
+            resp = await client.get("/search", query_string={"q": "  hatsune miku  ", "t": "video"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(captured_keywords, ["hatsune miku"])

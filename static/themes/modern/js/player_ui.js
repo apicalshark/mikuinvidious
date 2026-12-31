@@ -2586,10 +2586,16 @@
         );
         if (settingsMenu && settingsList && !isAudio) positionSettingsMenu(name);
       };
-      if (targetView?.dataset.lazySubView && !targetView.querySelector("button:not(:disabled)")) {
-        hydrateLazySubView(name, () => {
-          if (token === menuNavToken && settingsOpen) apply();
-        });
+      if (targetView?.dataset.lazySubView) {
+        hydrateLazySubView(
+          name,
+          () => {
+            if (token === menuNavToken && settingsOpen) apply();
+          },
+          () => {
+            if (token === menuNavToken) menuInvoker = null;
+          }
+        );
         return;
       }
       apply();
@@ -3092,8 +3098,11 @@
       return placeholder;
     }
 
-    function hydrateLazySubView(viewName, onHydrated) {
-      if (!settingsList) return;
+    function hydrateLazySubView(viewName, onHydrated, onFail) {
+      if (!settingsList) {
+        onFail?.();
+        return;
+      }
       const sel = `[data-menu-view="${viewName}"]`;
       const el = settingsList.querySelector(sel);
       if (!el?.dataset.lazySubView) {
@@ -3102,28 +3111,57 @@
       }
       const builderName = el.dataset.lazySubView;
       const onSync = el._onSync;
-      withMenus(() => {
-        const cur = settingsList.querySelector(sel);
-        if (!cur?.dataset.lazySubView) {
-          onHydrated?.();
-          return;
-        }
-        const ctrl = getExtraSubViewsCtrl();
-        if (typeof ctrl?.[builderName] !== "function") return;
-        const wasVisible = !cur.hidden;
-        const hadFocus = cur.contains?.(document.activeElement);
-        const fresh = ctrl[builderName]();
-        fresh.hidden = cur.hidden;
-        cur.replaceWith(fresh);
-        onSync?.();
-        onHydrated?.();
-        if (wasVisible && settingsOpen) {
-          if (settingsMenu && !isAudio) positionSettingsMenu(viewName);
-          if (hadFocus || !settingsList.contains(document.activeElement)) {
-            visibleMenuItemsIn(settingsList)[0]?.focus?.();
+      withMenus(
+        () => {
+          const cur = settingsList.querySelector(sel);
+          if (!cur?.dataset.lazySubView) {
+            onHydrated?.();
+            return;
           }
-        }
-      });
+          if (builderName === "danmaku-settings") {
+            const ctrl = getDanmakuSettingsCtrl();
+            if (!ctrl?.openDesktopDanmakuSettingsSubView) {
+              onFail?.();
+              return;
+            }
+            ctrl.openDesktopDanmakuSettingsSubView();
+            if (!cur.querySelector("[data-danmaku-settings-body]")) {
+              onFail?.();
+              return;
+            }
+            delete cur.dataset.lazySubView;
+            onHydrated?.();
+            if (!cur.hidden && settingsOpen) {
+              if (settingsMenu && !isAudio) positionSettingsMenu(viewName);
+              if (!settingsList.contains(document.activeElement)) {
+                visibleMenuItemsIn(settingsList)[0]?.focus?.();
+              }
+            }
+            return;
+          }
+          const ctrl = getExtraSubViewsCtrl();
+          if (typeof ctrl?.[builderName] !== "function") {
+            onFail?.();
+            return;
+          }
+          const wasVisible = !cur.hidden;
+          const hadFocus = cur.contains?.(document.activeElement);
+          const fresh = ctrl[builderName]();
+          fresh.hidden = cur.hidden;
+          cur.replaceWith(fresh);
+          onSync?.();
+          onHydrated?.();
+          if (wasVisible && settingsOpen) {
+            if (settingsMenu && !isAudio) positionSettingsMenu(viewName);
+            if (hadFocus || !settingsList.contains(document.activeElement)) {
+              visibleMenuItemsIn(settingsList)[0]?.focus?.();
+            }
+          }
+        },
+        undefined,
+        undefined,
+        onFail
+      );
     }
 
     function getDanmakuSettingsCtrl() {
@@ -3201,17 +3239,14 @@
     function buildDanmakuSettingsSubViewPlaceholder() {
       const view = document.createElement("div");
       view.dataset.menuView = "danmaku-settings";
+      view.dataset.lazySubView = "danmaku-settings";
       view.className = "flex flex-col gap-1";
       view.hidden = true;
       return view;
     }
 
     function openDanmakuSettingsSubView() {
-      withMenus(() => {
-        if (getDanmakuSettingsCtrl()?.openDesktopDanmakuSettingsSubView() && settingsOpen) {
-          switchMenuView("danmaku-settings");
-        }
-      });
+      hydrateLazySubView("danmaku-settings", undefined, () => {});
     }
 
     function syncSleepUI() {

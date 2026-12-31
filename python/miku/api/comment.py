@@ -331,10 +331,11 @@ async def get_sub_comments(
     Uses /x/v2/reply/reply which returns paginated sub-comments.
     """
     page_index = _validate_page_index(page_index)
+    type_value = type_.value if isinstance(type_, Enum) else type_
     oid_numeric = await _ensure_numeric_oid(oid)
     params = {
         "oid": oid_numeric,
-        "type": type_,
+        "type": type_value,
         "root": root_rpid,
         "pn": page_index,
         "ps": 20,

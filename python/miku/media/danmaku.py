@@ -31,7 +31,8 @@ def parse_danmaku(xml_text: str | None) -> list[dict]:
 
 @lru_cache(maxsize=512)
 def _danmaku_style(fontsize: int, color: int) -> dict:
-    ftcolor = f"{color:06x}" if color >= 0 else hex(color)[2:].zfill(6)
+    masked = color & 0xFFFFFF
+    ftcolor = f"{masked:06x}"
     is_black = ftcolor == "000000"
     hex_color = f"#{ftcolor}"
     return {
@@ -70,7 +71,7 @@ def _build_danmaku_entry(time_sec: float, mode: int, fontsize: int, color: int, 
         "text": text,
         "mode": m,
         "time": time_sec,
-        "style": _danmaku_style(ftsize, color),
+        "style": _danmaku_style(ftsize, color & 0xFFFFFF),
     }
 
 

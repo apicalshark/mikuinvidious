@@ -621,6 +621,132 @@ class TestProxyPicTDD(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(stream.peak_in_flight, 3)
         self.assertGreater(conn._max_streams, 1)
 
+    async def test_http2_concurrent_waiter_after_failed_init_raises_connection_not_available_and_pool_retries(self):
+        import h2.config
+        import h2.connection
+        import h2.events
+        import h2.exceptions
+        import httpcore
+        import httpcore._async.http2 as h2_mod
+        from miku.services.network import _ensure_safe_httpcore_http2
+
+        _ensure_safe_httpcore_http2()
+
+        write_started = asyncio.Event()
+        write_release = asyncio.Event()
+
+        class FakeSSLObject:
+            def selected_alpn_protocol(self):
+                return "h2"
+
+        class FailingInitStream(httpcore.AsyncNetworkStream):
+            async def read(self, max_bytes, timeout=None):
+                return b""
+
+            async def write(self, buffer, timeout=None):
+                write_started.set()
+                await write_release.wait()
+                raise httpcore.WriteError("handshake broken")
+
+            async def aclose(self):
+                return None
+
+            async def start_tls(self, *a, **kw):
+                return self
+
+            def get_extra_info(self, info):
+                if info == "ssl_object":
+                    return FakeSSLObject()
+                return None
+
+        conn = h2_mod.AsyncHTTP2Connection(httpcore.Origin(b"https", b"i0.hdslb.com", 443), FailingInitStream())
+        req = httpcore.Request(b"GET", b"https://i0.hdslb.com/pic.webp", headers=[(b"host", b"i0.hdslb.com")])
+
+        t1 = asyncio.create_task(conn.handle_async_request(req))
+        await asyncio.wait_for(write_started.wait(), timeout=2.0)
+        t2 = asyncio.create_task(conn.handle_async_request(req))
+        await asyncio.sleep(0.02)
+        write_release.set()
+
+        r1, r2 = await asyncio.gather(t1, t2, return_exceptions=True)
+        self.assertIsInstance(r1, httpcore.WriteError)
+        self.assertIsInstance(r2, httpcore.ConnectionNotAvailable)
+        self.assertNotIsInstance(r2, h2.exceptions.ProtocolError)
+
+        class HealthyH2Stream(httpcore.AsyncNetworkStream):
+            def __init__(self):
+                self.srv = h2.connection.H2Connection(config=h2.config.H2Configuration(client_side=False))
+                self.srv.initiate_connection()
+                self.srv.data_to_send()
+                self.out_q: asyncio.Queue[bytes] = asyncio.Queue()
+                self.out_q.put_nowait(b"\x00\x00\x00\x04\x00\x00\x00\x00\x00")
+
+            async def read(self, max_bytes, timeout=None):
+                return await self.out_q.get()
+
+            async def write(self, buffer, timeout=None):
+                for ev in self.srv.receive_data(buffer):
+                    if isinstance(ev, h2.events.RequestReceived) and ev.stream_id in self.srv.streams:
+                        self.srv.send_headers(ev.stream_id, [(b":status", b"200")])
+                        self.srv.send_data(ev.stream_id, b"retried-ok", end_stream=True)
+                data = self.srv.data_to_send()
+                if data:
+                    self.out_q.put_nowait(data)
+
+            async def aclose(self):
+                return None
+
+            async def start_tls(self, *a, **kw):
+                return self
+
+            def get_extra_info(self, info):
+                if info == "ssl_object":
+                    return FakeSSLObject()
+                return None
+
+        pool_write_started = asyncio.Event()
+        pool_write_release = asyncio.Event()
+
+        class FailingFirstInitStream(FailingInitStream):
+            async def write(self, buffer, timeout=None):
+                pool_write_started.set()
+                await pool_write_release.wait()
+                raise httpcore.WriteError("first conn failed")
+
+        class FakeBackend(httpcore.AsyncNetworkBackend):
+            def __init__(self):
+                self.connects = 0
+
+            async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+                self.connects += 1
+                if self.connects == 1:
+                    return FailingFirstInitStream()
+                return HealthyH2Stream()
+
+            async def sleep(self, seconds):
+                await asyncio.sleep(seconds)
+
+        backend = FakeBackend()
+        async with httpcore.AsyncConnectionPool(http2=True, network_backend=backend) as pool:
+
+            async def pool_fetch():
+                resp = await pool.handle_async_request(req)
+                try:
+                    return resp.status, b"".join([c async for c in resp.stream])
+                finally:
+                    await resp.aclose()
+
+            p1 = asyncio.create_task(pool_fetch())
+            await asyncio.wait_for(pool_write_started.wait(), timeout=2.0)
+            p2 = asyncio.create_task(pool_fetch())
+            await asyncio.sleep(0.02)
+            pool_write_release.set()
+            res1, res2 = await asyncio.gather(p1, p2, return_exceptions=True)
+
+        self.assertIsInstance(res1, httpcore.WriteError)
+        self.assertEqual(res2, (200, b"retried-ok"))
+        self.assertEqual(backend.connects, 2)
+
 
 class TestProxyPicShardingAndRetry(unittest.IsolatedAsyncioTestCase):
     async def test_retry_once_on_html_response_succeeds_and_caches_original_url(self):

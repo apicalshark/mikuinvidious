@@ -215,8 +215,15 @@ def _ensure_safe_httpcore_http2() -> None:
                 else:
                     raise ConnectionNotAvailable()
 
+            closed_during_init = False
             async with self._init_lock:
-                if not self._sent_connection_init:
+                if (
+                    self._state == h2_mod.HTTPConnectionState.CLOSED
+                    or self._connection_error
+                    or self._h2_state.state_machine.state == h2.connection.ConnectionState.CLOSED
+                ):
+                    closed_during_init = True
+                elif not self._sent_connection_init:
                     try:
                         sci_kwargs = {"request": request}
                         async with Trace("send_connection_init", h2_mod.logger, request, sci_kwargs):
@@ -229,6 +236,11 @@ def _ensure_safe_httpcore_http2() -> None:
                         with AsyncShieldCancellation():
                             await self.aclose()
                         raise exc
+
+            if closed_during_init:
+                async with self._state_lock:
+                    self._request_count = max(0, self._request_count - 1)
+                raise ConnectionNotAvailable()
 
             await self._max_streams_semaphore.acquire()
             if self._state == h2_mod.HTTPConnectionState.CLOSED or self._connection_error:

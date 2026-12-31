@@ -266,10 +266,18 @@ def transform_article_card(data):
         if article_id is None:
             return None
         title = strip_search_highlight(data.get("title", ""))
+        raw_images = data.get("image_urls")
+        if isinstance(raw_images, str):
+            stripped = raw_images.strip()
+            image_urls = [stripped] if stripped else []
+        elif isinstance(raw_images, (list, tuple)):
+            image_urls = [img.strip() for img in raw_images if isinstance(img, str) and img.strip()]
+        else:
+            image_urls = []
         return {
             "id": article_id,
             "title": title,
-            "image_urls": data.get("image_urls", []),
+            "image_urls": image_urls,
             "mid": data.get("mid"),
             "author": data.get("author"),
             "pub_time": data.get("pub_time"),

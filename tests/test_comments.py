@@ -1625,6 +1625,23 @@ class SubCommentsAndNullAuthorTests(unittest.IsolatedAsyncioTestCase):
                 await comment_service.get_sub_comments_cached(201, 99, 1, 1, timeout=0.05)
             await asyncio.wait_for(sub_cancelled.wait(), timeout=1.0)
 
+    async def test_get_sub_comments_unwraps_resource_type_enum(self):
+        captured: list[dict] = []
+
+        async def handler(_url, params, _kwargs):
+            captured.append(dict(params))
+            return {"page": {"count": 1, "num": 1, "size": 20}, "replies": []}
+
+        with patch.object(api_comment, "Api", _make_api_router(handler)):
+            await api_comment.get_sub_comments(170001, 999, type_=api_comment.CommentResourceType.VIDEO)
+            await api_comment.get_sub_comments(170001, 999, type_=api_comment.CommentResourceType.ARTICLE)
+            await api_comment.get_sub_comments(170001, 999, type_=17)
+            await api_comment.get_sub_comments(170001, 999)
+
+        self.assertEqual([p["type"] for p in captured], [1, 12, 17, 1])
+        for params in captured:
+            self.assertIsInstance(params["type"], int)
+
 
 if __name__ == "__main__":
     unittest.main()

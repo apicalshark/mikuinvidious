@@ -470,6 +470,55 @@ class TestDanmakuEndpointCaching(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(max_in_flight, 1)
         self.assertLessEqual(max_in_flight, res._DANMAKU_PARSE_CONCURRENCY)
 
+    def test_danmaku_masks_negative_and_overflow_colors_to_24bit_hex(self):
+        from miku.media.danmaku import _danmaku_style, parse_danmaku_pb
+
+        def encode_varint(val: int) -> bytes:
+            out = bytearray()
+            while True:
+                b = val & 0x7F
+                val >>= 7
+                if val:
+                    out.append(b | 0x80)
+                else:
+                    out.append(b)
+                    return bytes(out)
+
+        def encode_elem(color_val: int, text: str) -> bytes:
+            body = bytearray()
+            body += encode_varint((2 << 3) | 0) + encode_varint(1500)
+            body += encode_varint((3 << 3) | 0) + encode_varint(1)
+            body += encode_varint((4 << 3) | 0) + encode_varint(25)
+            body += encode_varint((5 << 3) | 0) + encode_varint(color_val)
+            raw_text = text.encode("utf-8")
+            body += encode_varint((7 << 3) | 2) + encode_varint(len(raw_text)) + raw_text
+            return encode_varint((1 << 3) | 2) + encode_varint(len(body)) + bytes(body)
+
+        cases = [
+            (-1, "#ffffff", "#000"),
+            (0, "#000000", "#fff"),
+            (0xFFFFFF, "#ffffff", "#000"),
+            (0x1000000, "#000000", "#fff"),
+            (0xFFFFFFFF, "#ffffff", "#000"),
+        ]
+        for raw_color, expected_hex, expected_stroke in cases:
+            with self.subTest(raw_color=raw_color):
+                style = _danmaku_style(25, raw_color)
+                self.assertEqual(style["color"], expected_hex)
+                self.assertEqual(style["fillStyle"], expected_hex)
+                self.assertEqual(style["strokeStyle"], expected_stroke)
+
+                xml_entries = parse_danmaku(f'<i><d p="1.5,1,25,{raw_color}">c</d></i>')
+                self.assertEqual(len(xml_entries), 1)
+                self.assertEqual(xml_entries[0]["style"]["color"], expected_hex)
+                self.assertEqual(xml_entries[0]["style"]["strokeStyle"], expected_stroke)
+
+                if raw_color >= 0:
+                    pb_entries = parse_danmaku_pb(encode_elem(raw_color, "pb"))
+                    self.assertEqual(len(pb_entries), 1)
+                    self.assertEqual(pb_entries[0]["style"]["color"], expected_hex)
+                    self.assertEqual(pb_entries[0]["style"]["strokeStyle"], expected_stroke)
+
 
 if __name__ == "__main__":
     unittest.main()

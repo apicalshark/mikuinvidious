@@ -3071,6 +3071,205 @@ const ctrl = window.MikuPlayerUI.mount(root, video, {{ isLive: false }});
 """
         assert_node_script(self, script)
 
+    def test_lazy_settings_submenus_stay_on_main_on_load_failure_and_open_with_back_once_hydrated(self):
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const {{ MockEl, createMockElement }} = require({str(DOM_MOCK_PATH)!r});
+
+const playerUiSrc = fs.readFileSync({str(PLAYER_UI_JS)!r}, "utf8");
+const playerUiMenusSrc = fs.readFileSync({str(PLAYER_UI_MENUS_JS)!r}, "utf8");
+const helpersSrc = fs.readFileSync({str(HELPERS_JS)!r}, "utf8");
+const dmSettingsSrc = fs.readFileSync({str(HELPERS_JS.with_name("danmaku_settings.js"))!r}, "utf8");
+
+function buildHarness(failMode) {{
+  const doc = new globalThis.EventTarget();
+  doc.body = new MockEl("body");
+  doc.activeElement = doc.body;
+  doc.createElement = (tag) => {{
+    const el = createMockElement(tag);
+    el.replaceWith = (next) => {{
+      const p = el.parentNode;
+      if (!p || !Array.isArray(p.children)) return;
+      const idx = p.children.indexOf(el);
+      if (idx === -1) return;
+      p.children.splice(idx, 1, next);
+      el.parentNode = null;
+      if (next) next.parentNode = p;
+    }};
+    return el;
+  }};
+  doc.createDocumentFragment = () => new MockEl("#fragment");
+  doc.getElementById = () => null;
+
+  let shouldFail = Boolean(failMode);
+  const pendingLoads = [];
+  const win = new globalThis.EventTarget();
+  win.document = doc;
+  win.innerWidth = 1024;
+  win.innerHeight = 768;
+  win.matchMedia = () => ({{ matches: false, addEventListener() {{}}, removeEventListener() {{}} }});
+  win.requestAnimationFrame = (cb) => {{ cb(0); return 1; }};
+  win.cancelAnimationFrame = () => {{}};
+  win.localStorage = {{ getItem: () => null, setItem() {{}}, removeItem() {{}} }};
+  win.I18n = {{ t: (s) => s }};
+
+  const sandbox = {{
+    window: win,
+    document: doc,
+    I18n: win.I18n,
+    localStorage: win.localStorage,
+    Event: globalThis.Event,
+    CustomEvent: globalThis.CustomEvent,
+    AbortController: globalThis.AbortController,
+    URL,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    requestAnimationFrame: win.requestAnimationFrame,
+    cancelAnimationFrame: win.cancelAnimationFrame,
+    matchMedia: win.matchMedia,
+    console,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Promise,
+    Date,
+    Set,
+    Map,
+  }};
+  sandbox.self = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(helpersSrc, sandbox);
+  vm.runInNewContext(dmSettingsSrc, sandbox);
+  sandbox.helpers = win.helpers;
+  win.helpers.loadScript = (src) => {{
+    if (shouldFail) return Promise.reject(new Error("offline load failure: " + src));
+    return new Promise((resolve) => pendingLoads.push(resolve));
+  }};
+  vm.runInNewContext(playerUiSrc, sandbox);
+
+  const root = doc.createElement("div");
+  root.className = "miku-player-root";
+  root.dataset.playerUiMenusSrc = "/static/player_ui_menus.js";
+  root.getBoundingClientRect = () => ({{ top: 0, left: 0, right: 1000, bottom: 560, width: 1000, height: 560 }});
+
+  const controls = doc.createElement("div");
+  controls.className = "miku-controls";
+  controls.getBoundingClientRect = () => ({{ top: 510, left: 0, right: 1000, bottom: 560, width: 1000, height: 50 }});
+  root.appendChild(controls);
+
+  const settingsBtn = doc.createElement("button");
+  settingsBtn.id = "quality-btn";
+  settingsBtn.getBoundingClientRect = () => ({{ top: 520, left: 940, right: 980, bottom: 556, width: 40, height: 36 }});
+  controls.appendChild(settingsBtn);
+
+  const settingsMenu = doc.createElement("div");
+  settingsMenu.id = "quality-menu";
+  settingsMenu.inert = true;
+  settingsMenu.className = "opacity-0 pointer-events-none scale-95";
+  const settingsList = doc.createElement("div");
+  settingsList.id = "quality-list";
+  settingsMenu.appendChild(settingsList);
+  root.appendChild(settingsMenu);
+
+  const dmContainer = doc.createElement("div");
+  dmContainer.className = "miku-danmaku";
+  root.appendChild(dmContainer);
+  doc.body.appendChild(root);
+
+  const video = doc.createElement("video");
+  video.playbackRate = 1;
+  video.volume = 1;
+  video.muted = false;
+  video.duration = 120;
+  video.currentTime = 0;
+  video.paused = true;
+  video.ended = false;
+  video.buffered = {{ length: 0 }};
+
+  win.MikuPlayerUI.mount(root, video, {{ isAudio: false, isLive: false, hasDanmaku: true }});
+  win.MikuPlayerUI.setupVodMenu({{
+    sources: [{{ quality: 80, new_description: "1080P" }}],
+    isDash: false,
+    isAudio: false,
+  }});
+
+  const collectText = (el) => {{
+    let out = String(el.textContent || "");
+    if (Array.isArray(el.children)) {{
+      for (const ch of el.children) out += " " + collectText(ch);
+    }}
+    return out;
+  }};
+  const findRowByText = (needle) =>
+    settingsList.querySelectorAll("button").find((b) => collectText(b).toLowerCase().includes(needle.toLowerCase()));
+  const getView = (name) => settingsList.querySelector(`[data-menu-view="${{name}}"]`);
+  const resolveMenus = async () => {{
+    vm.runInNewContext(playerUiMenusSrc, sandbox);
+    while (pendingLoads.length) pendingLoads.shift()();
+    await new Promise((r) => setTimeout(r, 15));
+  }};
+
+  return {{
+    ctrl: win.MikuPlayerUI,
+    settingsBtn,
+    settingsList,
+    findRowByText,
+    getView,
+    resolveMenus,
+    setFail(v) {{ shouldFail = v; }},
+  }};
+}}
+
+(async () => {{
+  const h = buildHarness(true);
+  h.settingsBtn.dispatchEvent(new globalThis.Event("click", {{ bubbles: true }}));
+
+  for (const [label, viewName] of [
+    ["Sleep timer", "sleep"],
+    ["Danmaku settings", "danmaku-settings"],
+    ["Playback speed", "speed"],
+  ]) {{
+    const row = h.findRowByText(label);
+    assert.ok(row, "Expected row " + label);
+    row.dispatchEvent(new globalThis.Event("click", {{ bubbles: true }}));
+    await new Promise((r) => setTimeout(r, 15));
+    assert.strictEqual(h.getView("main").hidden, false, label + " failure must keep main view visible");
+    assert.strictEqual(h.getView(viewName).hidden, true, label + " failure must keep " + viewName + " hidden");
+  }}
+
+  h.setFail(false);
+  h.findRowByText("Danmaku settings").dispatchEvent(new globalThis.Event("click", {{ bubbles: true }}));
+  assert.strictEqual(h.getView("main").hidden, false, "Danmaku must stay on main while script is pending");
+  assert.strictEqual(h.getView("danmaku-settings").hidden, true, "Danmaku must stay hidden while script is pending");
+  await h.resolveMenus();
+  assert.strictEqual(h.getView("danmaku-settings").hidden, false, "Danmaku must open after hydration");
+  assert.ok(h.getView("danmaku-settings").querySelector("[data-menu-back]"), "Hydrated Danmaku must have Back button");
+  assert.strictEqual(h.getView("danmaku-settings").dataset.lazySubView, undefined);
+
+  h.getView("danmaku-settings").querySelector("[data-menu-back]").dispatchEvent(new globalThis.Event("click", {{ bubbles: true }}));
+  assert.strictEqual(h.getView("main").hidden, false);
+
+  h.findRowByText("Playback speed").dispatchEvent(new globalThis.Event("click", {{ bubbles: true }}));
+  await new Promise((r) => setTimeout(r, 15));
+  assert.strictEqual(h.getView("speed").hidden, false, "Playback speed must open after hydration");
+  assert.ok(h.getView("speed").querySelector("[data-menu-back]"), "Hydrated Playback speed must have Back button");
+  assert.ok(h.getView("speed").querySelector("[data-speed-slider]"), "Hydrated Playback speed must have slider");
+
+  h.ctrl.destroy();
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)
+
 
 if __name__ == "__main__":
     unittest.main()

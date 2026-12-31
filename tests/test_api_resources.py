@@ -673,6 +673,76 @@ class TestVideoInfoCoalescing(unittest.IsolatedAsyncioTestCase):
         self.assertIs(second, first)
         self.assertEqual(fresh["title"], "call-2")
 
+    async def test_video_get_info_and_cache_isolate_locales_and_coalesce_normalized_variants(self):
+        import json
+
+        en_started = asyncio.Event()
+        ja_started = asyncio.Event()
+        release = asyncio.Event()
+        calls: list[str | None] = []
+
+        async def locale_handler(api):
+            raw_loc = api.params.get("x-bili-locale-json")
+            lang = json.loads(raw_loc)["c_locale"]["language"] if raw_loc else None
+            calls.append(lang)
+            if lang == "en":
+                en_started.set()
+            elif lang == "ja":
+                ja_started.set()
+            await release.wait()
+            return {"bvid": "BV17x411w7KC", "title": f"title-{lang or 'default'}", "pages": [{"cid": 1}]}
+
+        v = video.Video(bvid="BV17x411w7KC")
+        with patch.object(video, "Api", FakeApi.factory(handler=locale_handler)):
+            t_en_1 = asyncio.create_task(v.get_info(bili_locale="en"))
+            t_en_2 = asyncio.create_task(v.get_info(bili_locale="EN"))
+            t_ja = asyncio.create_task(v.get_info(bili_locale="ja"))
+            await asyncio.wait_for(asyncio.gather(en_started.wait(), ja_started.wait()), timeout=2.0)
+            release.set()
+            r_en_1, r_en_2, r_ja = await asyncio.gather(t_en_1, t_en_2, t_ja)
+
+            self.assertEqual(r_en_1["title"], "title-en")
+            self.assertEqual(r_en_2["title"], "title-en")
+            self.assertEqual(r_ja["title"], "title-ja")
+            self.assertEqual(sorted(calls), ["en", "ja"])
+
+            cached_en = await v.get_info_cached(bili_locale="EN")
+            cached_ja = await v.get_info_cached(bili_locale="ja")
+            self.assertIs(cached_en, r_en_1)
+            self.assertIs(cached_ja, r_ja)
+            self.assertEqual(len(calls), 2)
+
+            cached_default = await v.get_info_cached()
+            self.assertEqual(cached_default["title"], "title-default")
+            self.assertEqual(len(calls), 3)
+
+        en_cancel_started = asyncio.Event()
+        ja_keep_started = asyncio.Event()
+        ja_keep_release = asyncio.Event()
+
+        async def cancel_handler(api):
+            raw_loc = api.params.get("x-bili-locale-json")
+            lang = json.loads(raw_loc)["c_locale"]["language"] if raw_loc else None
+            if lang == "en":
+                en_cancel_started.set()
+                await asyncio.sleep(10)
+            elif lang == "ja":
+                ja_keep_started.set()
+                await ja_keep_release.wait()
+            return {"bvid": "BV17x411w7KC", "title": f"title-{lang}"}
+
+        v2 = video.Video(bvid="BV17x411w7KC")
+        with patch.object(video, "Api", FakeApi.factory(handler=cancel_handler)):
+            en_task = asyncio.create_task(v2.get_info(bili_locale="en"))
+            ja_task = asyncio.create_task(v2.get_info(bili_locale="ja"))
+            await asyncio.wait_for(asyncio.gather(en_cancel_started.wait(), ja_keep_started.wait()), timeout=2.0)
+            en_task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await en_task
+            ja_keep_release.set()
+            ja_res = await asyncio.wait_for(ja_task, timeout=2.0)
+            self.assertEqual(ja_res["title"], "title-ja")
+
     async def test_get_cid_by_index_rejects_malformed_info_pages_and_cid(self):
         bad_infos = [
             "not-a-dict",
