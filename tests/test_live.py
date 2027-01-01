@@ -2969,6 +2969,48 @@ class LiveStreamBurstAndErrorStatusTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(released)
         self.assertNotIn("c-proxy", err_stream.clients)
 
+    async def test_proxy_streams_buffered_chunks_during_transient_upstream_error(self):
+        import miku.media.proxy as media_proxy
+        from miku.app import app
+        from miku.media.live_manager import LiveStream
+
+        url = "https://d1--cn-gotcha01.bilivideo.com/live-bvc/buffered-reconnect.flv"
+        buffered_stream = LiveStream(url, {}, {})
+        buffered_stream.status_code = 502
+        buffered_stream.flv_header = b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"
+        buffered_stream.chunk_buffer.append(b"buffered-flv-tag")
+        buffered_q = buffered_stream.add_client("c-buffered")
+        buffered_q.put_nowait(None)
+
+        released = False
+
+        class FakeSlot:
+            def release(self):
+                nonlocal released
+                released = True
+
+        client = app.test_client()
+        with (
+            patch.object(media_proxy, "_safe_redis_mget", AsyncMock(return_value=[url.encode(), None, None, None])),
+            patch.object(media_proxy.TicketManager, "attach_cdn_headers", AsyncMock()),
+            patch.object(media_proxy, "live_stream_slots", MagicMock(try_acquire=MagicMock(return_value=FakeSlot()))),
+            patch.object(
+                media_proxy,
+                "_resolve_safe_proxy_ips",
+                AsyncMock(return_value=(True, "d1--cn-gotcha01.bilivideo.com", ("1.2.3.4",))),
+            ),
+            patch.object(media_proxy.live_manager, "subscribe", AsyncMock(return_value=(buffered_stream, buffered_q))),
+        ):
+            resp = await client.get("/proxy/live/12345?format=flv&cid=c-buffered")
+            body = await resp.get_data()
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers.get("Content-Type"), "video/x-flv")
+        self.assertIn(b"FLV", body)
+        self.assertIn(b"buffered-flv-tag", body)
+        self.assertTrue(released)
+        self.assertNotIn("c-buffered", buffered_stream.clients)
+
 
 if __name__ == "__main__":
     unittest.main()

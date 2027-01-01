@@ -3245,10 +3245,6 @@
       return view;
     }
 
-    function openDanmakuSettingsSubView() {
-      hydrateLazySubView("danmaku-settings", undefined, () => {});
-    }
-
     function syncSleepUI() {
       const ctrl = getExtrasCtrl();
       if (ctrl) {
@@ -3366,7 +3362,9 @@
             I18n.t("Danmaku settings"),
             "data-danmaku-settings-value",
             "danmaku-settings",
-            openDanmakuSettingsSubView
+            () => {
+              if (danmakuSettingsCtrl) syncDanmakuSettingsPanels();
+            }
           )
         );
       }

@@ -3104,6 +3104,7 @@ function buildHarness(failMode) {{
   doc.getElementById = () => null;
 
   let shouldFail = Boolean(failMode);
+  let loadScriptCalls = 0;
   const pendingLoads = [];
   const win = new globalThis.EventTarget();
   win.document = doc;
@@ -3149,6 +3150,7 @@ function buildHarness(failMode) {{
   vm.runInNewContext(dmSettingsSrc, sandbox);
   sandbox.helpers = win.helpers;
   win.helpers.loadScript = (src) => {{
+    loadScriptCalls += 1;
     if (shouldFail) return Promise.reject(new Error("offline load failure: " + src));
     return new Promise((resolve) => pendingLoads.push(resolve));
   }};
@@ -3223,6 +3225,7 @@ function buildHarness(failMode) {{
     findRowByText,
     getView,
     resolveMenus,
+    getLoadScriptCalls() {{ return loadScriptCalls; }},
     setFail(v) {{ shouldFail = v; }},
   }};
 }}
@@ -3245,7 +3248,9 @@ function buildHarness(failMode) {{
   }}
 
   h.setFail(false);
+  const callsBeforeDanmaku = h.getLoadScriptCalls();
   h.findRowByText("Danmaku settings").dispatchEvent(new globalThis.Event("click", {{ bubbles: true }}));
+  assert.strictEqual(h.getLoadScriptCalls(), callsBeforeDanmaku + 1, "Danmaku click must trigger a single lazy load");
   assert.strictEqual(h.getView("main").hidden, false, "Danmaku must stay on main while script is pending");
   assert.strictEqual(h.getView("danmaku-settings").hidden, true, "Danmaku must stay hidden while script is pending");
   await h.resolveMenus();
