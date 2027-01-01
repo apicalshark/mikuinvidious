@@ -188,5 +188,172 @@ class TestDashTrackHelpers(unittest.TestCase):
         )
 
 
+class DashDownloadCloseErrorTests(unittest.IsolatedAsyncioTestCase):
+    async def test_download_track_to_file_handles_close_oserror_cleanly(self):
+        import asyncio
+        import errno
+        import os
+        import tempfile
+        from unittest.mock import AsyncMock
+
+        import miku.dash.download_track as dash_dl
+
+        class FailingCloseFile:
+            def __init__(self, path: str):
+                self._buf = bytearray()
+                self._path = path
+                self.close_calls = 0
+
+            def write(self, data: bytes):
+                self._buf.extend(data)
+                with open(self._path, "wb") as real:
+                    real.write(self._buf)
+                return len(data)
+
+            def flush(self):
+                return None
+
+            def close(self):
+                self.close_calls += 1
+                raise OSError(errno.ENOSPC, "No space left on device")
+
+        class FakeConn:
+            async def iter_chunks(self):
+                yield b"abcd"
+
+            async def close(self):
+                return None
+
+        class FakeRespHeaders:
+            status_code = 200
+            headers = {"content-length": "4"}
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            dest = os.path.join(tmpdir, "track.m4s")
+            fake_file = FailingCloseFile(dest)
+            with (
+                patch.object(dash_dl, "_open_cdn_track", AsyncMock(return_value=(FakeConn(), FakeRespHeaders()))),
+                patch.object(dash_dl, "_disk_open", AsyncMock(return_value=fake_file)),
+            ):
+                rc = await dash_dl._download_track_to_file(
+                    ["https://upos-sz-mirrorali.bilivideo.com/a.m4s"],
+                    {},
+                    "",
+                    dest,
+                    max_bytes=1024,
+                )
+            self.assertEqual(rc, -1)
+            self.assertGreaterEqual(fake_file.close_calls, 1)
+
+            cancel_ev = asyncio.Event()
+            cancel_ev.set()
+            fake_cancel_file = FailingCloseFile(dest)
+            with (
+                patch.object(dash_dl, "_open_cdn_track", AsyncMock(return_value=(FakeConn(), FakeRespHeaders()))),
+                patch.object(dash_dl, "_disk_open", AsyncMock(return_value=fake_cancel_file)),
+            ):
+                rc_cancel = await dash_dl._download_track_to_file(
+                    ["https://upos-sz-mirrorali.bilivideo.com/a.m4s"],
+                    {},
+                    "",
+                    dest,
+                    max_bytes=1024,
+                    cancel_event=cancel_ev,
+                )
+            self.assertEqual(rc_cancel, dash_dl._DOWNLOAD_CANCELLED)
+
+    async def test_fetch_track_attempt_restart_close_oserror_raises_local_disk_error(self):
+        import errno
+        from unittest.mock import AsyncMock
+
+        import miku.dash.download_track as dash_dl
+
+        class FailingCloseFile:
+            def close(self):
+                raise OSError(errno.EIO, "I/O error")
+
+        class FakeConn:
+            async def close(self):
+                return None
+
+        class FakeRespHeaders:
+            status_code = 200
+            headers = {}
+
+        with patch.object(dash_dl, "_open_cdn_track", AsyncMock(return_value=(FakeConn(), FakeRespHeaders()))):
+            with self.assertRaises(dash_dl._LocalDiskError):
+                await dash_dl._fetch_track_attempt(
+                    "https://upos-sz-mirrorali.bilivideo.com/a.m4s",
+                    {},
+                    "",
+                    "/tmp/unused.m4s",
+                    FailingCloseFile(),
+                    total=10,
+                    max_bytes=1024,
+                    progress_cb=None,
+                    cancel_event=None,
+                    rewind_cb=None,
+                )
+
+    async def test_download_track_segmented_handles_close_oserror_cleanly(self):
+        import errno
+        import os
+        import tempfile
+        from unittest.mock import AsyncMock
+
+        import miku.dash.download_track as dash_dl
+
+        class FailingCloseFile:
+            def __init__(self, path: str):
+                self._path = path
+                self.close_calls = 0
+
+            def write(self, data: bytes):
+                with open(self._path, "wb") as real:
+                    real.write(data)
+                return len(data)
+
+            def flush(self):
+                return None
+
+            def close(self):
+                self.close_calls += 1
+                raise OSError(errno.ENOSPC, "No space left on device")
+
+        class FakeSegConn:
+            async def iter_chunks(self):
+                yield b"12345678"
+
+            async def close(self):
+                return None
+
+        class FakeSegHeaders:
+            status_code = 206
+            headers = {"content-range": "bytes 0-7/8", "content-length": "8"}
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            dest = os.path.join(tmpdir, "seg.m4s")
+            fake_file = FailingCloseFile(dest)
+            url = "https://upos-sz-mirrorali.bilivideo.com/seg.m4s"
+            with (
+                patch.object(dash_dl, "_disk_open", AsyncMock(return_value=fake_file)),
+                patch.object(
+                    dash_dl,
+                    "_failover_dash_conn",
+                    AsyncMock(return_value=(FakeSegConn(), url, FakeSegHeaders())),
+                ),
+            ):
+                rc = await dash_dl._download_track_segmented(
+                    [url],
+                    {},
+                    "",
+                    dest,
+                    total_size=8,
+                    label="video",
+                )
+            self.assertEqual(rc, -1)
+            self.assertGreaterEqual(fake_file.close_calls, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

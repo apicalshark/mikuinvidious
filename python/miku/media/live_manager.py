@@ -134,6 +134,8 @@ class LiveStream:
     CHUNK_READ_TIMEOUT = 5.0
     CHUNK_BUFFER_MAXLEN = 1024
     CHUNK_BUFFER_MAX_BYTES = 1536 * 1024
+    CLIENT_QUEUE_HEADROOM = 64
+    CLIENT_QUEUE_MAXLEN = CHUNK_BUFFER_MAXLEN + 4 + CLIENT_QUEUE_HEADROOM
 
     def __init__(self, url, headers, cookies, backup_urls=None, *, on_client_added=None, on_client_removed=None):
         self.url = url
@@ -338,7 +340,7 @@ class LiveStream:
 
         return emitted
 
-    def _broadcast_unit(self, unit: bytes) -> None:
+    def _broadcast_unit(self, unit: bytes, *, overflowed_in_batch: set[str] | None = None) -> None:
         disconnected_client_ids: list[str] | None = None
         for cid, q in self.clients.items():
             cur_size = q.qsize()
@@ -348,6 +350,13 @@ class LiveStream:
                 q.put_nowait(unit)
                 self._client_prev_qsize[cid] = cur_size + 1
             except asyncio.QueueFull:
+                if overflowed_in_batch is not None and cid in overflowed_in_batch:
+                    self._drain_queue(q)
+                    self._send_burst(q, send_flv_header=False)
+                    self._client_prev_qsize[cid] = q.qsize()
+                    continue
+                if overflowed_in_batch is not None:
+                    overflowed_in_batch.add(cid)
                 overflows = self._client_overflows.get(cid, 0) + 1
                 if overflows >= self.MAX_CLIENT_OVERFLOWS:
                     if disconnected_client_ids is None:
@@ -607,7 +616,6 @@ class LiveStream:
                                         if len(self._candidates) > 1:
                                             self._dead_urls.add(candidate_url)
                                             break
-                                        self.header_ready.set()
                                         retry_count += 1
                                         if retry_count >= max_retries:
                                             return
@@ -673,8 +681,9 @@ class LiveStream:
                                             if not self.header_ready.is_set():
                                                 self.header_ready.set()
 
+                                            overflowed_in_batch: set[str] = set()
                                             for unit in units:
-                                                self._broadcast_unit(unit)
+                                                self._broadcast_unit(unit, overflowed_in_batch=overflowed_in_batch)
                                     finally:
                                         if next_chunk_task is not None and not next_chunk_task.done():
                                             next_chunk_task.cancel()
@@ -751,15 +760,21 @@ class LiveStream:
     def _send_burst(self, q, send_flv_header=True):
         """Sends the latest headers and buffer to a client."""
         try:
-            # Send FLV signature first (Only for NEW clients)
+            headers = []
             if send_flv_header and self.flv_header:
-                q.put_nowait(self.flv_header)
-            # Send metadata and sequence headers (Video/Audio Config)
-            for h in [self.metadata_tag, self.video_seq_header, self.audio_seq_header]:
+                headers.append(self.flv_header)
+            for h in (self.metadata_tag, self.video_seq_header, self.audio_seq_header):
                 if h:
-                    q.put_nowait(h)
-            # Send the recent chunks
-            for chunk in list(self.chunk_buffer):
+                    headers.append(h)
+            for h in headers:
+                q.put_nowait(h)
+            if q.maxsize > 0:
+                headroom = self.CLIENT_QUEUE_HEADROOM if q.maxsize > self.CLIENT_QUEUE_HEADROOM + len(headers) else 0
+                chunk_budget = max(0, q.maxsize - headroom - q.qsize())
+                chunks = list(self.chunk_buffer)[-chunk_budget:] if chunk_budget > 0 else []
+            else:
+                chunks = list(self.chunk_buffer)
+            for chunk in chunks:
                 q.put_nowait(chunk)
         except asyncio.QueueFull:
             print("[LiveManager] Burst delivery failed: queue full again.")
@@ -770,7 +785,7 @@ class LiveStream:
             self._force_put_nowait(prev_q, None)
             self._client_overflows.pop(client_id, None)
             self._client_prev_qsize.pop(client_id, None)
-        q = asyncio.Queue(maxsize=1024)
+        q = asyncio.Queue(maxsize=self.CLIENT_QUEUE_MAXLEN)
         self._send_burst(q, send_flv_header=True)
         self.clients[client_id] = q
         if self._on_client_added is not None:
@@ -867,20 +882,25 @@ class LiveStreamManager:
             print(f"[LiveManager] Subscribing client to: {url[:50]}")
             q = stream.add_client(client_id)
 
+        timed_out = False
         try:
-            # Efficiently wait for headers from the now-active stream
             print(f"[LiveManager] Waiting for headers from upstream: {url[:50]}...")
             async with asyncio.timeout(20.0):
                 await stream.header_ready.wait()
         except TimeoutError:
-            print(f"[LiveManager] Timeout waiting for headers (Returning partial stream): {url[:50]}")
+            timed_out = True
+            print(f"[LiveManager] Timeout waiting for headers: {url[:50]}")
         except BaseException:
             stream.remove_client(client_id, reason="Subscription cancelled", expected_queue=q)
             raise
 
-        if not stream.is_running and not stream.chunk_buffer:
-            print("[LiveManager] Subscription failed: Stream not running and buffer empty.")
-            # Clean up the client if subscription failed
+        status_code = stream.status_code or 0
+        if (
+            timed_out
+            or (not stream.is_running and not stream.chunk_buffer)
+            or (status_code >= 400 and not stream.chunk_buffer)
+        ):
+            print("[LiveManager] Subscription failed: Stream unavailable or returned error status.")
             stream.remove_client(client_id, reason="Subscription timeout/failure", expected_queue=q)
             return stream, None
 

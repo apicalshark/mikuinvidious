@@ -3128,7 +3128,7 @@ function buildWatchHistoryPayload(video, completedOverride) {
   const position =
     Number.isFinite(video.currentTime) && video.currentTime >= 0 ? video.currentTime : 0;
   const completed = Boolean(completedOverride) || Boolean(video.ended);
-  if (!completed && position < 1 && duration <= 0) return null;
+  if (!completed && position < 1) return null;
   return {
     vid,
     idx,
@@ -5139,6 +5139,11 @@ function setupAutoNext(video) {
 function teardownMikuPlayerForBfcache() {
   const video = typeof document !== "undefined" ? document.getElementById("player") : null;
   if (video && !window.is_live) {
+    try {
+      saveWatchProgress(video, false);
+    } catch {
+      /* ignore */
+    }
     const pos = Number(video.currentTime);
     window._mikuBfcacheResumeTime = Number.isFinite(pos) && pos > 0 ? pos : null;
     delete video._initialStartSeekScheduled;
@@ -5221,7 +5226,6 @@ function teardownMikuPlayerForBfcache() {
   window.MikuPlayerUI?.setVolumeBoost?.(1, false);
   if (video) {
     try {
-      saveWatchProgress(video, false);
       if (typeof video.pause === "function") video.pause();
       const rawSrc = String(video.src || video.currentSrc || "");
       if (rawSrc.startsWith("blob:")) {

@@ -1506,3 +1506,204 @@ const basePagehideCount = pagehideCount;
 }});
 """
         assert_node_script(self, script)
+
+    def test_pagehide_teardown_preserves_dash_and_flv_progress_and_guards_zero_overwrites(self):
+        script = f"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+
+const playerSrc = fs.readFileSync({str(PLAYER_JS)!r}, "utf8");
+const helpersSrc = fs.readFileSync({str(HELPERS_JS)!r}, "utf8");
+const watchHistorySrc = fs.readFileSync({str(WATCH_HISTORY_JS)!r}, "utf8");
+
+function createMockIndexedDB() {{
+  const stores = new Map();
+  function makeStore(name) {{
+    if (!stores.has(name)) stores.set(name, new Map());
+    const data = stores.get(name);
+    return {{
+      createIndex() {{}},
+      put(val) {{
+        const req = {{ onsuccess: null, result: val.key }};
+        data.set(val.key, JSON.parse(JSON.stringify(val)));
+        queueMicrotask(() => req.onsuccess && req.onsuccess());
+        return req;
+      }},
+      get(key) {{
+        const req = {{ onsuccess: null, result: data.has(key) ? JSON.parse(JSON.stringify(data.get(key))) : undefined }};
+        queueMicrotask(() => req.onsuccess && req.onsuccess());
+        return req;
+      }},
+      getAll() {{
+        const req = {{ onsuccess: null, result: Array.from(data.values()).map((v) => JSON.parse(JSON.stringify(v))) }};
+        queueMicrotask(() => req.onsuccess && req.onsuccess());
+        return req;
+      }},
+      delete(key) {{
+        const req = {{ onsuccess: null, result: undefined }};
+        data.delete(key);
+        queueMicrotask(() => req.onsuccess && req.onsuccess());
+        return req;
+      }},
+      clear() {{
+        const req = {{ onsuccess: null, result: undefined }};
+        data.clear();
+        queueMicrotask(() => req.onsuccess && req.onsuccess());
+        return req;
+      }},
+    }};
+  }}
+  const db = {{
+    objectStoreNames: {{ contains: (n) => stores.has(n) }},
+    createObjectStore: (n) => makeStore(n),
+    transaction(name) {{
+      const tx = {{ oncomplete: null, onerror: null, onabort: null, objectStore: () => makeStore(name) }};
+      queueMicrotask(() => queueMicrotask(() => tx.oncomplete && tx.oncomplete()));
+      return tx;
+    }},
+    close() {{}},
+  }};
+  return {{
+    open() {{
+      const req = {{ result: db, onupgradeneeded: null, onsuccess: null, onerror: null, onblocked: null }};
+      queueMicrotask(() => {{
+        if (!stores.has("history") && req.onupgradeneeded) req.onupgradeneeded({{ target: req }});
+        if (req.onsuccess) req.onsuccess();
+      }});
+      return req;
+    }},
+  }};
+}}
+
+function makeEnv() {{
+  const lsMap = new Map();
+  const win = new globalThis.EventTarget();
+  let currentVideo = null;
+  const doc = new globalThis.EventTarget();
+  doc.title = "Test Video - MikuInvidious";
+  doc.cookie = "";
+  doc.getElementById = (id) => (id === "player" ? currentVideo : null);
+  win.document = doc;
+  win.location = {{ href: "http://localhost:8000/video/BV1xx411c7mD", search: "" }};
+  win.localStorage = {{
+    getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+    setItem: (k, v) => lsMap.set(k, String(v)),
+    removeItem: (k) => lsMap.delete(k),
+  }};
+  win.indexedDB = createMockIndexedDB();
+  win.is_live = false;
+  win.current_vid = "BV1xx411c7mD";
+  win.idx = 0;
+  win.video_meta = {{ title: "Test Video", duration: 600, author: "Miku", authorId: "39" }};
+  const sandbox = {{
+    window: win,
+    document: doc,
+    localStorage: win.localStorage,
+    indexedDB: win.indexedDB,
+    location: win.location,
+    URL,
+    URLSearchParams,
+    Event: globalThis.Event,
+    CustomEvent: globalThis.CustomEvent,
+    console,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    queueMicrotask,
+    Promise,
+    Date,
+    Number,
+    Math,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Map,
+    Set,
+  }};
+  sandbox.self = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(helpersSrc, sandbox);
+  sandbox.helpers = win.helpers;
+  sandbox.I18n = win.I18n;
+  vm.runInNewContext(watchHistorySrc, sandbox);
+  vm.runInNewContext(playerSrc, sandbox);
+  win.MikuWatchHistory.setEnabled(true);
+  return {{
+    win,
+    sandbox,
+    setVideo(v) {{
+      currentVideo = v;
+    }},
+  }};
+}}
+
+function makeVideo(time, duration, ended) {{
+  const v = new globalThis.EventTarget();
+  v.currentTime = time;
+  v.duration = duration;
+  v.ended = Boolean(ended);
+  v.src = "blob:http://localhost/media";
+  v.pause = () => {{}};
+  v.removeAttribute = (attr) => {{
+    if (attr === "src") v.src = "";
+  }};
+  v.load = () => {{
+    v.currentTime = 0;
+    v.duration = NaN;
+    v.ended = false;
+  }};
+  return v;
+}}
+
+(async () => {{
+  // 1. DASH mid-playback pagehide preserves timestamp
+  const env1 = makeEnv();
+  const v1 = makeVideo(185.4, 600, false);
+  env1.setVideo(v1);
+  env1.win.dashManager = {{ destroy: () => v1.load() }};
+  env1.sandbox.setupWatchHistoryAndResume(v1);
+  env1.win.dispatchEvent(new globalThis.Event("pagehide"));
+  await new Promise((r) => setTimeout(r, 20));
+  const rec1 = await env1.win.MikuWatchHistory.getEntry("BV1xx411c7mD", 0);
+  assert.ok(rec1);
+  assert.ok(Math.abs(rec1.position - 185.4) < 0.1, "Expected DASH position 185.4, got " + rec1.position);
+  assert.strictEqual(rec1.completed, false);
+
+  // 2. DASH completed pagehide preserves completed=true and full duration
+  const env2 = makeEnv();
+  const v2 = makeVideo(600, 600, true);
+  env2.setVideo(v2);
+  env2.win.dashManager = {{ destroy: () => v2.load() }};
+  env2.sandbox.setupWatchHistoryAndResume(v2);
+  env2.win.dispatchEvent(new globalThis.Event("pagehide"));
+  await new Promise((r) => setTimeout(r, 20));
+  const rec2 = await env2.win.MikuWatchHistory.getEntry("BV1xx411c7mD", 0);
+  assert.ok(rec2);
+  assert.strictEqual(rec2.completed, true);
+  assert.strictEqual(rec2.position, 600);
+
+  // 3. FLV mid-playback pagehide preserves timestamp
+  const env3 = makeEnv();
+  const v3 = makeVideo(240, 600, false);
+  env3.setVideo(v3);
+  env3.win.vodManager = {{ url: "http://localhost/flv", destroy: () => v3.load() }};
+  env3.sandbox.setupWatchHistoryAndResume(v3);
+  env3.win.dispatchEvent(new globalThis.Event("pagehide"));
+  await new Promise((r) => setTimeout(r, 20));
+  const rec3 = await env3.win.MikuWatchHistory.getEntry("BV1xx411c7mD", 0);
+  assert.ok(rec3);
+  assert.strictEqual(rec3.position, 240);
+  assert.strictEqual(rec3.completed, false);
+
+  // 4. buildWatchHistoryPayload returns null for unstarted/zeroed non-completed video even when meta.duration > 0
+  const tornDown = makeVideo(0, NaN, false);
+  assert.strictEqual(env3.sandbox.buildWatchHistoryPayload(tornDown, false), null);
+}})().catch((err) => {{
+  console.error(err);
+  process.exit(1);
+}});
+"""
+        assert_node_script(self, script)

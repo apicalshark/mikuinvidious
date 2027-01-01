@@ -15,7 +15,7 @@ import math
 import random
 
 from miku.api.bvid import av2bv, bv2av
-from miku.core.bili_locale import build_bili_locale_params
+from miku.core.bili_locale import build_bili_locale_params, normalize_bili_locale
 from miku.core.coercion import coerce_int
 
 from .client import (
@@ -121,7 +121,9 @@ class Video:
             raise ArgsException("Provide at least one of bvid and aid.")
         self.credential = credential if credential is not None else Credential()
         self._info = None
+        self._info_by_locale: dict[str | None, dict] = {}
         self._info_task: asyncio.Task | None = None
+        self._info_tasks: dict[str | None, asyncio.Task] = {}
         self._info_waiters: dict[asyncio.Task, int] = {}
 
     def set_bvid(self, bvid: str) -> None:
@@ -142,6 +144,7 @@ class Video:
         return self._aid
 
     async def _fetch_info(self, *, bili_locale: str | None = None) -> dict:
+        locale_key = normalize_bili_locale(bili_locale)
         try:
             api = {
                 "url": "https://api.bilibili.com/x/web-interface/wbi/view",
@@ -150,21 +153,29 @@ class Video:
                 "wbi": True,
             }
             params = {"bvid": self._bvid}
-            locale_params = build_bili_locale_params(bili_locale)
+            locale_params = build_bili_locale_params(locale_key)
             if locale_params:
                 params.update(locale_params)
             resp = await Api(**api, credential=self.credential).update_params(**params).result
-            self._info = resp
+            self._info_by_locale[locale_key] = resp
+            if locale_key is None:
+                self._info = resp
             return resp
         finally:
-            if self._info_task is asyncio.current_task():
+            current = asyncio.current_task()
+            if self._info_tasks.get(locale_key) is current:
+                self._info_tasks.pop(locale_key, None)
+            if locale_key is None and self._info_task is current:
                 self._info_task = None
 
     async def get_info(self, *, bili_locale: str | None = None) -> dict:
-        task = self._info_task
+        locale_key = normalize_bili_locale(bili_locale)
+        task = self._info_tasks.get(locale_key)
         if task is None or task.done():
-            task = asyncio.create_task(self._fetch_info(bili_locale=bili_locale))
-            self._info_task = task
+            task = asyncio.create_task(self._fetch_info(bili_locale=locale_key))
+            self._info_tasks[locale_key] = task
+            if locale_key is None:
+                self._info_task = task
             self._info_waiters[task] = 0
             task.add_done_callback(
                 lambda t: (self._info_waiters.pop(t, None), None if t.cancelled() else t.exception())
@@ -177,16 +188,22 @@ class Video:
             if remaining <= 0:
                 self._info_waiters.pop(task, None)
                 if not task.done():
-                    if self._info_task is task:
+                    if self._info_tasks.get(locale_key) is task:
+                        self._info_tasks.pop(locale_key, None)
+                    if locale_key is None and self._info_task is task:
                         self._info_task = None
                     task.cancel()
             else:
                 self._info_waiters[task] = remaining
 
-    async def get_info_cached(self) -> dict:
-        if self._info is not None:
+    async def get_info_cached(self, *, bili_locale: str | None = None) -> dict:
+        locale_key = normalize_bili_locale(bili_locale)
+        cached = self._info_by_locale.get(locale_key)
+        if cached is not None:
+            return cached
+        if locale_key is None and self._info is not None:
             return self._info
-        return await self.get_info()
+        return await self.get_info(bili_locale=locale_key)
 
     async def get_tags(self, page_index=0, cid=None) -> list:
         cid = await self._resolve_cid(page_index, cid)
@@ -457,7 +474,10 @@ class Video:
         self._danmaku_pb_exceeded_limit = False
         duration = 0
         cid = await self._resolve_cid(page_index, cid)
-        info = self._info if isinstance(self._info, dict) else await self.get_info_cached()
+        locale_key = normalize_bili_locale(bili_locale)
+        info = self._info_by_locale.get(locale_key)
+        if not isinstance(info, dict):
+            info = self._info if isinstance(self._info, dict) else await self.get_info_cached(bili_locale=bili_locale)
         if isinstance(info, dict):
             pages = info.get("pages")
             if isinstance(pages, list):

@@ -2427,3 +2427,86 @@ class TestViewSingleflight(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(off_resp, "<html>off</html>")
         disabled_get_mock.assert_not_awaited()
         disabled_set_mock.assert_not_awaited()
+
+    async def test_read_view_html_waiter_behind_export_leader_redirects_to_canonical_opus(self):
+        import miku.views.space as views_space
+
+        gate = _SlowGate()
+        resolve_calls = 0
+
+        async def fake_resolve_cv_opus_id(_client, _cvid, _cookie):
+            nonlocal resolve_calls
+            resolve_calls += 1
+            return "999888777"
+
+        class FakeResp:
+            status_code = 200
+            text = "<html><title>Opus</title></html>"
+
+            async def aclose(self):
+                return None
+
+        class FakeClient:
+            def build_request(self, method, url, headers=None):
+                return (method, url, headers)
+
+            async def send(self, _req, follow_redirects=True):
+                gate.calls += 1
+                gate.started.set()
+                await gate.release.wait()
+                return FakeResp()
+
+        parsed_arinfo = {"title": "Migrated", "opus_id": "999888777", "covers": []}
+        comments_mock = AsyncMock(return_value=([], "999888777", 11, False, False))
+
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.dict(views_space.appconf["render"], {"use_pandoc": True, "article_allowed_formats": ["markdown"]}),
+            patch.object(views_space, "cache_minutes", return_value=0),
+            patch.object(views_space, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b"})),
+            patch.object(views_space.Network, "get_async_client", AsyncMock(return_value=FakeClient())),
+            patch.object(views_space, "_resolve_cv_opus_id", AsyncMock(side_effect=fake_resolve_cv_opus_id)),
+            patch.object(views_space.opus.Opus, "get_info", AsyncMock(return_value={})),
+            patch.object(views_space, "article_to_html", return_value="<p>body</p>"),
+            patch.object(views_space, "get_article_info", return_value=parsed_arinfo),
+            patch.object(views_space, "_export_article_cached", AsyncMock(return_value=b"# Migrated\n")),
+            patch.object(views_space, "_fetch_article_comments", comments_mock),
+        ):
+            views_space._article_neg_cache.clear()
+
+            async def run_export():
+                async with app.test_request_context("/read/cv123456?format=markdown"):
+                    return await views_space.read_view("cv123456")
+
+            async def run_html():
+                async with app.test_request_context("/read/cv123456"):
+                    return await views_space.read_view("cv123456")
+
+            export_task = asyncio.create_task(run_export())
+            await asyncio.wait_for(gate.started.wait(), timeout=2.0)
+            html_task = asyncio.create_task(run_html())
+            await asyncio.sleep(0.02)
+            gate.release.set()
+            export_resp, html_resp = await asyncio.gather(export_task, html_task)
+
+        self.assertEqual(resolve_calls, 1)
+        self.assertEqual(export_resp.status_code, 200)
+        self.assertEqual(html_resp.status_code, 302)
+        self.assertEqual(html_resp.headers.get("Location"), "/opus/999888777")
+        comments_mock.assert_not_awaited()
+
+        with (
+            patch.dict(rate_limit.appconf["rate_limit"], {"enabled": False}),
+            patch.object(views_space, "cache_minutes", return_value=0),
+            patch.object(views_space, "_get_anonymous_cookies", AsyncMock(return_value={"buvid3": "b"})),
+            patch.object(views_space.Network, "get_async_client", AsyncMock(return_value=FakeClient())),
+            patch.object(views_space.opus.Opus, "get_info", AsyncMock(return_value={})),
+            patch.object(views_space, "article_to_html", return_value="<p>body</p>"),
+            patch.object(views_space, "get_article_info", return_value=parsed_arinfo),
+            patch.object(views_space, "_fetch_article_comments", comments_mock),
+            patch.object(views_space, "render_template_with_theme", AsyncMock(return_value="<html>opus</html>")),
+        ):
+            async with app.test_request_context("/opus/999888777"):
+                opus_resp = await views_space.read_view("999888777")
+        self.assertEqual(opus_resp, "<html>opus</html>")
+        comments_mock.assert_awaited_once()

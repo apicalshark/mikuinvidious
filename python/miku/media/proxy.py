@@ -2194,9 +2194,14 @@ async def proxy_main(subpath):
             except BaseException:
                 live_slot.release()
                 raise
-            if not q:
+            if not q or (
+                stream is not None and (stream.status_code or 0) >= 400 and not getattr(stream, "chunk_buffer", None)
+            ):
+                if q is not None and stream is not None:
+                    stream.remove_client(client_id, reason="Upstream error status", expected_queue=q)
                 live_slot.release()
-                return Response("Upstream Error", status=502)
+                err_status = stream.status_code if (stream and (stream.status_code or 0) >= 400) else 502
+                return Response("Upstream Error", status=err_status)
 
             started = False
 
@@ -2242,7 +2247,8 @@ async def proxy_main(subpath):
                     stream.remove_client(client_id, "Response discarded", expected_queue=q)
 
             weakref.finalize(live_gen, _discard_cleanup)
-            proxy_resp = Response(live_gen, status=stream.status_code or 200)
+            resp_status = stream.status_code if (stream.status_code and 200 <= stream.status_code < 400) else 200
+            proxy_resp = Response(live_gen, status=resp_status)
             proxy_resp.headers["Access-Control-Allow-Origin"] = "*"
             proxy_resp.headers["Content-Type"] = "video/x-flv"
             proxy_resp.headers["X-Miku-Proxy"] = "LiveManager"

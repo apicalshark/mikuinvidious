@@ -20,10 +20,11 @@
     {% else %}
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
             {% for ar in rs %}
+                {% set ar_images = ar.get('image_urls') if ar.get('image_urls') is iterable and ar.get('image_urls') is not string and ar.get('image_urls') is not mapping else [] %}
                 {{ m3_article_card(
                     title=ar['title'],
                     url=('/opus/' ~ ar['opus_id'] if ar.get('opus_id') else '/read/cv' ~ ar['id']),
-                    pic=(ar['image_urls'][0] if ar.get('image_urls') else ''),
+                    pic=(ar_images[0] if ar_images else ''),
                     author=ar['author'],
                     author_id=ar['mid'],
                     published=ar['pub_time'],

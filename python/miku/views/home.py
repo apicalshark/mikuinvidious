@@ -215,7 +215,7 @@ async def render_b23_error_response(res: dict):
 @app.route("/search")
 @rate_limit(**RATE_LIMITS["search"])
 async def search_view():
-    q = request.args.get("q")
+    q = (request.args.get("q") or "").strip()
     try:
         i = max(int(request.args.get("i") or 1), 1)
     except TypeError, ValueError:
@@ -243,17 +243,16 @@ async def search_view():
             q = q.replace(extracted_url, cleaned["clean_url"], 1)
 
     if not extracted_url and not re.search(r"https?://", q, re.I):
-        q_stripped = q.strip()
-        m = re.fullmatch(r"(?:(bv)([a-zA-Z0-9]{10})|(av)(\d+))", q_stripped, re.I)
+        m = re.fullmatch(r"(?:(bv)([a-zA-Z0-9]{10})|(av)(\d+))", q, re.I)
         if m:
             vid = f"BV{m.group(2)}" if m.group(1) else f"av{m.group(4)}"
             return redirect(url_for("video_view", vid=vid))
 
-        m = re.fullmatch(r"cv(\d+)", q_stripped, re.I)
+        m = re.fullmatch(r"cv(\d+)", q, re.I)
         if m:
             return redirect(url_for("read_view", cid=f"cv{m.group(1)}"))
 
-        m = re.fullmatch(r"opus(\d+)", q_stripped, re.I)
+        m = re.fullmatch(r"opus(\d+)", q, re.I)
         if m:
             return redirect(url_for("opus_view", cid=m.group(1)))
 

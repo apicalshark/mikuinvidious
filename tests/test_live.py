@@ -2794,5 +2794,223 @@ class TestLiveArea(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(params["w_webid"], "window-webid-1")
 
 
+class LiveStreamBurstAndErrorStatusTests(unittest.IsolatedAsyncioTestCase):
+    async def test_full_buffer_join_and_multi_tag_batch_keep_healthy_viewer_connected(self):
+        from miku.media.live_manager import LiveStream
+
+        stream = LiveStream("https://d1--cn-gotcha01.bilivideo.com/live-bvc/1.flv", {}, {})
+        stream.flv_header = b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"
+        stream.metadata_tag = b"META"
+        stream.video_seq_header = b"VSEQ"
+        stream.audio_seq_header = b"ASEQ"
+        for i in range(LiveStream.CHUNK_BUFFER_MAXLEN):
+            stream.chunk_buffer.append(f"chunk-{i}".encode())
+
+        q = stream.add_client("viewer-1")
+        self.assertGreater(q.maxsize, LiveStream.CHUNK_BUFFER_MAXLEN + 4)
+        self.assertEqual(q.qsize(), LiveStream.CHUNK_BUFFER_MAXLEN + 4)
+        self.assertGreaterEqual(q.maxsize - q.qsize(), LiveStream.CLIENT_QUEUE_HEADROOM)
+
+        batch_overflows: set[str] = set()
+        for i in range(10):
+            stream._broadcast_unit(f"live-{i}".encode(), overflowed_in_batch=batch_overflows)
+
+        self.assertIn("viewer-1", stream.clients)
+        self.assertEqual(stream._client_overflows.get("viewer-1", 0), 0)
+
+        for i in range(LiveStream.CLIENT_QUEUE_HEADROOM + 20):
+            stream._broadcast_unit(f"burst-{i}".encode(), overflowed_in_batch=batch_overflows)
+
+        self.assertIn("viewer-1", stream.clients)
+        self.assertEqual(stream._client_overflows.get("viewer-1", 0), 1)
+
+        stalled_q = stream.clients["viewer-1"]
+        while not stalled_q.full():
+            stalled_q.put_nowait(b"fill")
+        stream._broadcast_unit(b"overflow-2")
+        self.assertIn("viewer-1", stream.clients)
+        while not stalled_q.full():
+            stalled_q.put_nowait(b"fill")
+        stream._broadcast_unit(b"overflow-3")
+        self.assertNotIn("viewer-1", stream.clients)
+        drained = []
+        while not stalled_q.empty():
+            drained.append(stalled_q.get_nowait())
+        self.assertIn(None, drained)
+
+    async def test_live_manager_defers_header_ready_on_transient_502_and_recovers_with_200(self):
+        from miku.media.live_manager import LiveStreamManager
+        from miku.services.network import Network
+
+        flv_header = b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"
+        flv_tag = b"\x12\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x0b"
+        attempts = 0
+        hold_open = asyncio.Event()
+        orig_sleep = asyncio.sleep
+
+        async def fast_sleep(_delay):
+            await orig_sleep(0)
+
+        class FakeResp:
+            def __init__(self, status_code: int, chunks: list[bytes], keep_open: bool = False):
+                self.status_code = status_code
+                self.headers = {}
+                self._chunks = chunks
+                self._keep_open = keep_open
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_args):
+                return False
+
+            async def aiter_bytes(self, chunk_size=None):
+                for c in self._chunks:
+                    yield c
+                if self._keep_open:
+                    await hold_open.wait()
+
+        class FakeClient:
+            def stream(self, _method, _url, **_kwargs):
+                nonlocal attempts
+                attempts += 1
+                if attempts == 1:
+                    return FakeResp(502, [])
+                return FakeResp(200, [flv_header + flv_tag], keep_open=True)
+
+        mgr = LiveStreamManager()
+        url = "https://d1--cn-gotcha01.bilivideo.com/live-bvc/recover.flv"
+        with (
+            patch.object(Network, "get_media_async_client", AsyncMock(return_value=FakeClient())),
+            patch("miku.media.live_manager.asyncio.sleep", side_effect=fast_sleep),
+            patch(
+                "miku.media.proxy._resolve_safe_proxy_ips",
+                AsyncMock(return_value=(True, "d1--cn-gotcha01.bilivideo.com", ("1.2.3.4",))),
+            ),
+        ):
+            stream, q = await mgr.subscribe(url, {}, {}, "c1")
+            try:
+                self.assertIsNotNone(q)
+                self.assertEqual(stream.status_code, 200)
+                first = await asyncio.wait_for(q.get(), timeout=2.0)
+                self.assertTrue(first.startswith(b"FLV"))
+            finally:
+                stream.is_running = False
+                hold_open.set()
+                if stream.task:
+                    stream.task.cancel()
+                    await asyncio.gather(stream.task, return_exceptions=True)
+
+    async def test_live_manager_and_proxy_reject_persistent_error_and_release_live_slot(self):
+        import miku.media.proxy as media_proxy
+        from miku.app import app
+        from miku.media.live_manager import LiveStream, LiveStreamManager
+        from miku.services.network import Network
+
+        orig_sleep = asyncio.sleep
+
+        async def fast_sleep(_delay):
+            await orig_sleep(0)
+
+        class ErrorResp:
+            status_code = 403
+            headers = {}
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_args):
+                return False
+
+        class ErrorClient:
+            def stream(self, _method, _url, **_kwargs):
+                return ErrorResp()
+
+        mgr = LiveStreamManager()
+        url = "https://d1--cn-gotcha01.bilivideo.com/live-bvc/forbidden.flv"
+        with (
+            patch.object(Network, "get_media_async_client", AsyncMock(return_value=ErrorClient())),
+            patch("miku.media.live_manager.asyncio.sleep", side_effect=fast_sleep),
+            patch(
+                "miku.media.proxy._resolve_safe_proxy_ips",
+                AsyncMock(return_value=(True, "d1--cn-gotcha01.bilivideo.com", ("1.2.3.4",))),
+            ),
+        ):
+            stream, q = await mgr.subscribe(url, {}, {}, "c-err")
+            self.assertIsNone(q)
+            self.assertEqual(stream.status_code, 403)
+            self.assertNotIn("c-err", stream.clients)
+
+        err_stream = LiveStream(url, {}, {})
+        err_stream.status_code = 502
+        err_q = err_stream.add_client("c-proxy")
+        released = False
+
+        class FakeSlot:
+            def release(self):
+                nonlocal released
+                released = True
+
+        client = app.test_client()
+        with (
+            patch.object(media_proxy, "_safe_redis_mget", AsyncMock(return_value=[url.encode(), None, None, None])),
+            patch.object(media_proxy.TicketManager, "attach_cdn_headers", AsyncMock()),
+            patch.object(media_proxy, "live_stream_slots", MagicMock(try_acquire=MagicMock(return_value=FakeSlot()))),
+            patch.object(
+                media_proxy,
+                "_resolve_safe_proxy_ips",
+                AsyncMock(return_value=(True, "d1--cn-gotcha01.bilivideo.com", ("1.2.3.4",))),
+            ),
+            patch.object(media_proxy.live_manager, "subscribe", AsyncMock(return_value=(err_stream, err_q))),
+        ):
+            resp = await client.get("/proxy/live/12345?format=flv&cid=c-proxy")
+        self.assertEqual(resp.status_code, 502)
+        self.assertNotEqual(resp.headers.get("Content-Type"), "video/x-flv")
+        self.assertTrue(released)
+        self.assertNotIn("c-proxy", err_stream.clients)
+
+    async def test_proxy_streams_buffered_chunks_during_transient_upstream_error(self):
+        import miku.media.proxy as media_proxy
+        from miku.app import app
+        from miku.media.live_manager import LiveStream
+
+        url = "https://d1--cn-gotcha01.bilivideo.com/live-bvc/buffered-reconnect.flv"
+        buffered_stream = LiveStream(url, {}, {})
+        buffered_stream.status_code = 502
+        buffered_stream.flv_header = b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"
+        buffered_stream.chunk_buffer.append(b"buffered-flv-tag")
+        buffered_q = buffered_stream.add_client("c-buffered")
+        buffered_q.put_nowait(None)
+
+        released = False
+
+        class FakeSlot:
+            def release(self):
+                nonlocal released
+                released = True
+
+        client = app.test_client()
+        with (
+            patch.object(media_proxy, "_safe_redis_mget", AsyncMock(return_value=[url.encode(), None, None, None])),
+            patch.object(media_proxy.TicketManager, "attach_cdn_headers", AsyncMock()),
+            patch.object(media_proxy, "live_stream_slots", MagicMock(try_acquire=MagicMock(return_value=FakeSlot()))),
+            patch.object(
+                media_proxy,
+                "_resolve_safe_proxy_ips",
+                AsyncMock(return_value=(True, "d1--cn-gotcha01.bilivideo.com", ("1.2.3.4",))),
+            ),
+            patch.object(media_proxy.live_manager, "subscribe", AsyncMock(return_value=(buffered_stream, buffered_q))),
+        ):
+            resp = await client.get("/proxy/live/12345?format=flv&cid=c-buffered")
+            body = await resp.get_data()
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers.get("Content-Type"), "video/x-flv")
+        self.assertIn(b"FLV", body)
+        self.assertIn(b"buffered-flv-tag", body)
+        self.assertTrue(released)
+        self.assertNotIn("c-buffered", buffered_stream.clients)
+
+
 if __name__ == "__main__":
     unittest.main()

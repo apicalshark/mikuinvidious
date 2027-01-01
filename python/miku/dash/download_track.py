@@ -488,13 +488,16 @@ async def _download_track_to_file(
             if file_obj is not None and not await _verify_written_size(file_obj, dest, total):
                 print(f"[DashProxy] track download size mismatch for {dest} (expected {total} bytes)")
                 return -1
+            if file_obj is not None:
+                closing_file = file_obj
+                file_obj = None
+                await _disk_close(closing_file)
             return total
     except Exception as exc:
         print(f"[DashProxy] track download error: {exc}")
         return -1
     finally:
-        if file_obj is not None:
-            await asyncio.to_thread(file_obj.close)
+        await _disk_close_quiet(file_obj)
 
 
 def _validate_track_response(resp_headers, total: int, max_bytes: int) -> str:
@@ -572,8 +575,9 @@ async def _fetch_track_attempt(
             return total, file_obj, "fatal"
         if action == "restart":
             if file_obj is not None:
-                await asyncio.to_thread(file_obj.close)
+                closing_file = file_obj
                 file_obj = None
+                await _disk_close(closing_file)
             if rewind_cb is not None:
                 rewind_cb(total)
             total = 0
@@ -601,6 +605,22 @@ async def _disk_write(file_obj, data: bytes) -> None:
         await asyncio.to_thread(file_obj.write, data)
     except OSError as exc:
         raise _LocalDiskError(f"local disk write failed: {exc}") from exc
+
+
+async def _disk_close(file_obj) -> None:
+    try:
+        await asyncio.to_thread(file_obj.close)
+    except OSError as exc:
+        raise _LocalDiskError(f"local disk close failed: {exc}") from exc
+
+
+async def _disk_close_quiet(file_obj) -> None:
+    if file_obj is None:
+        return
+    try:
+        await asyncio.to_thread(file_obj.close)
+    except OSError as exc:
+        print(f"[DashProxy] local disk close error during cleanup: {exc}")
 
 
 async def _verify_written_size(file_obj, dest: str, expected: int) -> bool:
@@ -1228,6 +1248,10 @@ async def _download_track_segmented(
         if written != total_size or not await _verify_written_size(file_obj, dest, written):
             print(f"[DashProxy] {label} segmented download size mismatch (written={written}, total={total_size})")
             return -1
+        if file_obj is not None:
+            closing_file = file_obj
+            file_obj = None
+            await _disk_close(closing_file)
         return written
     except Exception as exc:
         print(f"[DashProxy] {label} segmented download error: {exc}")
@@ -1239,8 +1263,7 @@ async def _download_track_segmented(
             except Exception:
                 pass
             keepalive = None
-        if file_obj is not None:
-            await asyncio.to_thread(file_obj.close)
+        await _disk_close_quiet(file_obj)
 
 
 async def _download_track_file(
